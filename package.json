@@ -1,6 +1,6 @@
 {
   "name": "dsh-workspace-library",
-  "version": "1.15.0",
+  "version": "1.16.0",
   "private": false,
   "license": "MIT",
   "author": "CaiCai",
@@ -16,7 +16,7 @@
     "access": "public"
   },
   "type": "module",
-  "description": "Workspace-global skills and a local-first Markdown knowledge base for DSH, with a native card/list browser, local literature import and document management, optional local OCR, and bilingual hybrid search using Nemotron embeddings and Qwen3 reranking, shared by the browser and chat tools.",
+  "description": "Workspace-global skills and a local-first Markdown knowledge base for DSH, with a native card/list browser, local literature import and document management, optional local OCR, bilingual hybrid search using Nemotron embeddings and Qwen3 reranking, numeric citation screening, read-only vector index diagnostics, and shared search across the browser and chat tools.",
   "keywords": [
     "deepseek-harness",
     "dsh",
@@ -31,6 +31,8 @@
     "semantic-search",
     "reranking",
     "knowledge-management",
+    "citation-check",
+    "index-diagnostics",
     "ocr"
   ],
   "os": ["win32"],

@@ -1,7 +1,9 @@
 /** DSH native tool definitions for the workspace skill and knowledge libraries. */
 
+import { checkCitations, diagnoseKnowledgeIndex } from './knowledge-quality.js';
+
 const SKILL_ACTIONS = ['list', 'status', 'read', 'validate', 'create', 'update', 'delete'];
-const KNOWLEDGE_ACTIONS = ['status', 'collections', 'documents', 'search', 'read', 'create', 'update', 'append', 'delete', 'rebuild'];
+const KNOWLEDGE_ACTIONS = ['status', 'collections', 'documents', 'search', 'cite_check', 'diagnose', 'read', 'create', 'update', 'append', 'delete', 'rebuild'];
 const INGEST_ACTIONS = ['status', 'convert', 'embed', 'search'];
 const SEARCH_MODES = ['hybrid', 'semantic', 'lexical'];
 const DEFAULT_CHAT_SEARCH_LIMIT = 20;
@@ -51,6 +53,45 @@ function prettySearch(value) {
 function prettyReading(value) {
   const head = `${value.path} — 第 ${value.offset}–${value.end_line} 行 / 共 ${value.total_lines} 行${value.truncated ? `（已截断，继续读取请传 offset=${value.next_offset}）` : '（已读完）'}`;
   return [{ type: 'text', text: `${head}\n标题：${value.title}\n\n${value.text}` }];
+}
+
+function prettyCitations(value) {
+  const s = value.summary;
+  const lines = [
+    `引用核验（启发式）：共识别 ${value.citations_found} 条正文引用，涉及 ${value.unique_sources} 个来源；本次返回 ${value.returned_evidence} 条证据。`,
+    `强重合 ${s.strong_overlap}，部分重合 ${s.partial_overlap}，弱或无重合 ${s.weak_or_unsupported}，编号越界 ${s.citation_out_of_range}。`,
+  ];
+  if (value.semantic_warning) lines.push(`提示：${value.semantic_warning}`);
+  for (const c of value.citations) {
+    const score = `关键词覆盖 ${c.lexical_coverage ?? '—'}${c.semantic_similarity !== null && c.semantic_similarity !== undefined ? `，语义相似度 ${c.semantic_similarity}` : ''}`;
+    lines.push('', `[${c.source}] ${c.assessment}（${score}）`, c.evidence ? `来源：${c.evidence.path} 第 ${c.evidence.line} 行 — ${c.evidence.title}\n${c.evidence.snippet}` : c.reason);
+    lines.push(`所支持的陈述：${c.claim}`);
+  }
+  lines.push('', ...value.notes.map((note) => `- ${note}`));
+  return [{ type: 'text', text: lines.join('\n') }];
+}
+
+function prettyDiagnosis(value) {
+  const s = value.summary;
+  const lines = [
+    `向量索引诊断：${s.status}（${s.errors} 个错误，${s.warnings} 个警告）`,
+    `文档 ${s.documents} 篇；manifest ${s.indexed_documents} 篇；片段 ${s.chunks} 块；向量文件 ${s.vector_bytes} bytes；就绪=${s.indexed_ready}。`,
+    `陈旧 ${s.stale_documents} 篇；未索引 ${s.unindexed_documents} 篇；丢失 ${s.missing_documents} 篇；孤立片段 ${s.orphan_chunks} 块；完全重复组 ${s.duplicate_groups} 组；无效槽位 ${s.invalid_offsets}。`,
+  ];
+  const c = value.chunks;
+  if (c.count > 0) lines.push(`片段字符数：最短 ${c.min_chars}，中位 ${c.p50_chars}，P90 ${c.p90_chars}，最长 ${c.max_chars}，均值 ${c.average_chars}。`);
+  lines.push('', '问题列表：');
+  if (value.issues.length === 0) lines.push('未发现索引结构、文档哈希或片段重复问题。');
+  for (const issue of value.issues) lines.push(`- [${issue.severity}] ${issue.code}：${issue.message}`);
+  if (value.samples.duplicate_groups.length > 0) {
+    lines.push('', '重复片段样例：');
+    for (const group of value.samples.duplicate_groups) lines.push(`- ${group.count} 次 × ${group.chars} 字符：${group.preview}`);
+  }
+  if (s.stale_documents + s.unindexed_documents > 0) {
+    lines.push('', '未纳入语义检索的文档样例：', ...value.samples.stale_documents.slice(0, 10).map((p) => `- 已修改：${p}`), ...value.samples.unindexed_documents.slice(0, 10).map((p) => `- 未索引：${p}`));
+  }
+  lines.push('', ...value.notes.map((note) => `- ${note}`));
+  return [{ type: 'text', text: lines.join('\n') }];
 }
 
 export function createWorkspaceSkillTool(library) {
@@ -114,20 +155,21 @@ export function createWorkspaceSkillTool(library) {
 export function createWorkspaceKnowledgeTool(library, embedding = null) {
   return {
     name: 'workspace_knowledge',
-    description: '检索并维护工作目录中的全局 Markdown 知识库（本机所有 DSH 会话共享，不依赖云端）。回答技术、工程或文献类问题前，先用 search 检索已有知识：默认 hybrid，与知识库浏览器共用本地 Nemotron 语义+BM25 混合检索、中英双语扩展、复排候选语言均衡和 Qwen3 复排，默认返回 20 篇；再 read 相关段落，documents 可浏览目录。只有快速精确关键词查询才显式传 mode:"lexical"（不调用模型）；mode 还可选 "semantic" 或传 rerank:false。新生成、总结或导入的知识用 create / update / append 保存到这个工作区知识库（不要写到 C 盘）。path 是相对知识库根目录的 .md 路径，可带子目录；search/documents 返回的 path 可直接用作 read/update/append/delete 的 path。delete 必须显式 confirm:true。',
+    description: '检索并维护工作目录中的全局 Markdown 知识库（本机所有 DSH 会话共享，不依赖云端）。回答技术、工程或文献类问题前，先用 search 检索已有知识：默认 hybrid，与知识库浏览器共用本地 Nemotron 语义+BM25 混合检索、中英双语扩展、复排候选语言均衡和 Qwen3 复排，默认返回 20 篇；再 read 相关段落，documents 可浏览目录。只有快速精确关键词查询才显式传 mode:"lexical"（不调用模型）；mode 还可选 "semantic" 或传 rerank:false。cite_check 对已经写好的回答做引用核验：重新执行同一检索，解析正文数字引用[n]（支持 [1,2] 与 [1-3]），将每条陈述映射到返回证据，并报告关键词覆盖、语义相似度与越界编号；这是启发式筛查，不是事实核验。diagnose 只读检查向量索引一致性、陈旧/未索引文档、片段长度和完全重复块，不改动索引。新生成、总结或导入的知识用 create / update / append 保存到这个工作区知识库（不要写到 C 盘）。path 是相对知识库根目录的 .md 路径，可带子目录；search/documents 返回的 path 可直接用作 read/update/append/delete 的 path。delete 必须显式 confirm:true。',
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: KNOWLEDGE_ACTIONS, description: '状态/浏览：status、collections、documents、rebuild；检索：search、read；写入：create、update、append、delete。' },
-        query: { type: 'string', description: 'search 必填：要查的问题或关键词（中文两字词、LS-DYNA 术语、英文单词均可，支持多词）。documents 可选：按标题/路径子串过滤。' },
+        action: { type: 'string', enum: KNOWLEDGE_ACTIONS, description: '状态/浏览：status、collections、documents、rebuild；检索：search、read；核验/诊断：cite_check、diagnose；写入：create、update、append、delete。' },
+        query: { type: 'string', description: 'search/cite_check 必填：要查的问题或关键词（中文两字词、LS-DYNA 术语、英文单词均可，支持多词）。cite_check 会用同一 query、collection、mode 重新检索。documents 可选：按标题/路径子串过滤。' },
+        answer: { type: 'string', description: '仅 cite_check 必填：要核验的 Markdown 回答正文，最多 30000 字符；其中的 [1]、[1,2]、[1-3] 按本次检索结果从 1 开始编号，代码块/行内代码中的方括号不参与。' },
         path: { type: 'string', description: '文档的相对路径（如 DYNA2/xxx.md 或 通用/笔记.md）。read/update/append/delete 必填；create 可选，省略时保存到 collection/标题.md。' },
         collection: { type: 'string', description: '可选：集合目录名（如 DYNA、DYNA2、文献、通用）。documents/search 用它限定范围；create 省略 path 时用它决定保存目录（默认 通用）。' },
-        mode: { type: 'string', enum: SEARCH_MODES, description: '仅 search：默认 hybrid（BM25+本地 Nemotron 语义，带中英扩展、语言均衡与 Qwen3 复排）；semantic 只用语义；lexical 只用本地关键词，不调用模型。' },
-        rerank: { type: 'boolean', description: '仅 search 的 hybrid/semantic：默认 true，用 Qwen3-Reranker-0.6B 复排；false 只看融合/向量顺序。' },
-        rerank_candidates: { type: 'integer', description: '仅 search 的 hybrid/semantic：复排候选数，默认 20，范围 2–50，仅影响本次临时排序。' },
+        mode: { type: 'string', enum: SEARCH_MODES, description: 'search/cite_check：默认 hybrid（BM25+本地 Nemotron 语义，带中英扩展、语言均衡与 Qwen3 复排）；semantic 只用语义；lexical 只用本地关键词，不调用模型。' },
+        rerank: { type: 'boolean', description: '仅 search/cite_check 的 hybrid/semantic：默认 true，用 Qwen3-Reranker-0.6B 复排；false 只看融合/向量顺序。' },
+        rerank_candidates: { type: 'integer', description: '仅 search/cite_check 的 hybrid/semantic：复排候选数，默认 20，范围 2–50，仅影响本次临时排序。' },
         title: { type: 'string', description: 'create 必填：文档标题；正文没有一级标题时会自动加上 "# 标题"。' },
         content: { type: 'string', description: 'Markdown 正文。create/update/append 必填；update 是整体替换，append 是追加到文末。' },
-        limit: { type: 'integer', description: '数量上限：documents 默认 50（最大 500）；search 默认 20（最大 30）；read 默认 200 行（最大 1000）。' },
+        limit: { type: 'integer', description: '数量上限：documents 默认 50（最大 500）；search/cite_check 默认 20（最大 30）；diagnose 可选重复组样例数 1–30（默认 10）；read 默认 200 行（最大 1000）。' },
         offset: { type: 'integer', description: 'read 的起始行号（从 1 开始，默认 1）；documents 的起始偏移（从 0 开始，默认 0）。' },
         context_chars: { type: 'integer', description: '仅 search 的 lexical 模式：每个关键词命中片段的大致字符数，默认 260，最大 800。' },
         confirm: { type: 'boolean', description: 'delete 必须显式传 true，才会删除对应 Markdown 文档（不可恢复）。' },
@@ -145,27 +187,47 @@ export function createWorkspaceKnowledgeTool(library, embedding = null) {
         if (args.action === 'read' && value && typeof value.text === 'string') return prettyReading(value);
         if (args.action === 'documents' && value && Array.isArray(value.documents)) return prettyDocuments(value);
         if (args.action === 'collections' && value && Array.isArray(value.collections)) return prettyCollections(value);
+        if (args.action === 'cite_check' && value && Array.isArray(value.citations)) return prettyCitations(value);
+        if (args.action === 'diagnose' && value && value.summary) return prettyDiagnosis(value);
         return jsonText(value);
       },
     },
     async execute(args) {
       const action = args.action;
       if (!KNOWLEDGE_ACTIONS.includes(action)) throw new Error(`未知的 action: ${action}`);
+      const runSearch = async () => {
+        const mode = chatSearchMode(args.mode);
+        const limit = args.limit ?? DEFAULT_CHAT_SEARCH_LIMIT;
+        if (mode === 'lexical' || !embedding || typeof embedding.search !== 'function') {
+          const result = await library.search({ query: args.query, collection: args.collection, limit, context_chars: args.context_chars });
+          return { ...result, requested_mode: mode };
+        }
+        const result = await embedding.search({
+          query: args.query, collection: args.collection, mode, limit,
+          rerank: args.rerank, rerank_candidates: args.rerank_candidates,
+        });
+        return { ...result, requested_mode: mode };
+      };
       if (action === 'status') return library.status();
       if (action === 'collections') return library.collections();
       if (action === 'documents') {
         return library.documents({ collection: args.collection, query: args.query, limit: args.limit, offset: args.offset });
       }
       if (action === 'search') {
-        const mode = chatSearchMode(args.mode);
-        const limit = args.limit ?? DEFAULT_CHAT_SEARCH_LIMIT;
-        if (mode === 'lexical' || !embedding || typeof embedding.search !== 'function') {
-          return library.search({ query: args.query, collection: args.collection, limit, context_chars: args.context_chars });
-        }
-        return embedding.search({
-          query: args.query, collection: args.collection, mode, limit,
-          rerank: args.rerank, rerank_candidates: args.rerank_candidates,
+        return runSearch();
+      }
+      if (action === 'cite_check') {
+        if (typeof args.answer !== 'string' || args.answer.trim() === '') throw new Error('cite_check 必填：answer');
+        if (typeof args.query !== 'string' || args.query.trim() === '') throw new Error('cite_check 必填：query');
+        const searched = await runSearch();
+        return checkCitations({
+          answer: args.answer, query: args.query, results: searched.results ?? [],
+          requestedMode: searched.mode ?? searched.requested_mode ?? 'hybrid',
+          embedding: searched.mode === 'lexical-fallback' ? null : embedding,
         });
+      }
+      if (action === 'diagnose') {
+        return diagnoseKnowledgeIndex(library, embedding, { maxDuplicateGroups: args.limit ?? 10 });
       }
       if (action === 'read') return library.read(args.path, { offset: args.offset, limit: args.limit });
       if (action === 'create') {

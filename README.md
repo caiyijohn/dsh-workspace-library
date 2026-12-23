@@ -2,7 +2,7 @@
 
 一个面向 **DeepSeek Harness（DSH）** 的本地优先插件：把全局技能、Markdown 知识库、文献导入和本地检索放在可配置的工作区中，并提供原生知识库浏览器。
 
-> 当前版本：**1.15.0**（Windows / DSH `0.3.0-rc.4` 已验证）。源码与下载见 [GitHub 仓库](https://github.com/caiyijohn/dsh-workspace-library) 和 [Releases](https://github.com/caiyijohn/dsh-workspace-library/releases)。
+> 当前版本：**1.16.0**（Windows / DSH `0.3.0-rc.4` 已验证）。源码与下载见 [GitHub 仓库](https://github.com/caiyijohn/dsh-workspace-library) 和 [Releases](https://github.com/caiyijohn/dsh-workspace-library/releases)。
 > 可选模型、Python 环境和用户知识库**不包含**在发布包中。本版本通过 GitHub 公开分享，尚未发布到 npm registry 或 DSH 插件市场索引。
 
 ## 它能做什么
@@ -13,6 +13,7 @@
 - **原生知识库浏览器**：侧栏「知识库」提供集合、分类、格式与全文筛选、卡片/列表视图、摘要、详情和打开原始文件。「新增知识」支持选文件或整个文件夹；详情「管理」可移动或确认删除知识库副本。
 - **从徽标直接筛选**：点击卡片或列表中的分类标签、集合徽标，查看全部同标签或同集合文档；不误触发详情或双击打开原文。
 - **多种检索入口**：浏览器支持本地关键词、真实语义与混合检索；聊天工具默认共用中英双语的混合检索栈，并根据索引状态如实提示结果或降级。
+- **引用核验与索引诊断**：`cite_check` 把回答里的数字引用重新映射到当前检索证据并显示关键词覆盖、语义相似度和越界编号；`diagnose` 只读检查向量索引一致性、陈旧或未索引文档、索引缺失与重复文本块。
 - **可选本地 AI**：MinerU 扫描 PDF OCR、Nemotron 嵌入和 Qwen3 复排；旧的 Qwen3-Embedding ONNX/DirectML 栈仍可切换。未准备可选运行时，技能、知识管理、导入、关键词检索和浏览器仍可使用。
 
 ## 平台与兼容性
@@ -28,14 +29,14 @@
 
 ## 安装与首次配置
 
-从 [GitHub Releases](https://github.com/caiyijohn/dsh-workspace-library/releases) 下载 `dsh-workspace-library-1.15.0.tgz`，或在已安装 DSH 且可访问 GitHub 的终端中使用插件命令（将 `web` 换成你自己的 profile）：
+从 [GitHub Releases](https://github.com/caiyijohn/dsh-workspace-library/releases) 下载 `dsh-workspace-library-1.16.0.tgz`，或在已安装 DSH 且可访问 GitHub 的终端中使用插件命令（将 `web` 换成你自己的 profile）：
 
 ```powershell
 # 方式一：直接安装 GitHub 源码（跟随默认分支）
 dsh plugin --profile web add github:caiyijohn/dsh-workspace-library
 
 # 方式二：安装下载好的 Release 包，路径按实际位置替换
-dsh plugin --profile web add D:\Downloads\dsh-workspace-library-1.15.0.tgz
+dsh plugin --profile web add D:\Downloads\dsh-workspace-library-1.16.0.tgz
 ```
 
 插件市场索引不是 DSH 内置功能，因此目前不能在官方发现页直接搜索安装；`npm` 上也可能尚无同名包。
@@ -82,8 +83,12 @@ dsh plugin --profile web add D:\Downloads\dsh-workspace-library-1.15.0.tgz
 - `status`、`collections`、`documents` 浏览知识库。
 - `search` **默认 hybrid**（与浏览器语义/混合检索共用引擎）：本地双语扩展、BM25 + Nemotron 向量 RRF 融合、Qwen3 复排，默认 `limit=20`、`rerank=true`、`rerank_candidates=20`，结果最多 30 篇。可选 `mode: "semantic"`、`rerank: false`、`rerank_candidates`（2–50）、`collection`；显式 **`mode: "lexical"`** 才是不加载模型的本地关键词检索，可用 `context_chars`（≤800）调整片段。
 - `read` 按相对 `path` 读取上下文；`create`、`update`、`append` 写入当前工作区；`delete` 需要 `confirm: true`，只删除知识库副本。
+- `cite_check` 对已写好的回答执行同一检索并解析 `[n]`、`[n,m]`、`[n-m]`（忽略代码块和行内代码），把每条陈述映射到检索证据并给出关键词覆盖、语义相似度、`strong_overlap` / `partial_overlap` / `weak_or_unsupported` 或 `citation_out_of_range`。这是可复核的启发式筛查，**不是事实核验或蕴含证明**，仍须打开原文核对。
+- `diagnose` 只读检查当前索引：向量维度与类型、文件偏移、清单/SHA-256 陈旧或未索引文档、缺失向量、孤儿块及完全重复文本块，不重建、不修复、不删除索引或知识文档。
 
 模型不可用或索引缺失时，混合/语义检索会按实际结果与 warning 说明降级，不把关键词回退伪装成正常语义结果。`query_expansion` 与 `language_balance` 返回实际扩展词和候选语言计数。引用结果时请保留返回的相对 `path` 和行号。
+
+`cite_check` 的阈值是保守的经验规则：例如只共享“活性破片”等主题词并不能支持具体工艺断言。弱重合只表示证据不足，不等于原陈述为假；越界编号表示本次证据集里没有对应来源。回答经编辑或重新检索后，编号可能指向不同证据，应再次核验。
 
 ### `workspace_ingest`
 

@@ -25,6 +25,7 @@ const { DocumentManager } = await import(pathToFileURL(path.join(pluginDir, 'src
 const { EmbeddingIndex, selectBalancedShortlist } = await import(pathToFileURL(path.join(pluginDir, 'src', 'embedding-index.js')).href);
 const { expandQuery } = await import(pathToFileURL(path.join(pluginDir, 'src', 'query-expansion.js')).href);
 const { buildBrowserCache } = await import(pathToFileURL(path.join(pluginDir, 'scripts', 'build-knowledge-browser-cache.mjs')).href);
+const { extractCitedClaims, checkCitations, diagnoseKnowledgeIndex } = await import(pathToFileURL(path.join(pluginDir, 'src', 'knowledge-quality.js')).href);
 
 let passed = 0;
 const failures = [];
@@ -462,7 +463,7 @@ await check('knowledge browser: cached overview, excerpts, traversal guard and s
   fs.mkdirSync(path.join(state, 'embedding-nemotron'), { recursive: true });
   fs.writeFileSync(target, '# 样例文档\n\nAbstract: A short extractive preview about shock-wave propagation.\n\nBody with **Markdown** text and more detail.\n', 'utf8');
   fs.writeFileSync(path.join(root, 'DSHKnowledge', '文献分类清单.json'), JSON.stringify({
-    source_root: path.join(root, 'reference-library'), categories: [{ name: '01_爆炸力学与冲击波', total: 1, legacy: 1, new: 0 }],
+    source_root: 'D:\\文献', categories: [{ name: '01_爆炸力学与冲击波', total: 1, legacy: 1, new: 0 }],
     items: [{ rel, pages: 2, chars: 100, kind: 'legacy' }],
   }), 'utf8');
   fs.writeFileSync(path.join(state, 'import-manifest.json'), JSON.stringify({ sources: {} }), 'utf8');
@@ -1175,19 +1176,19 @@ await check('knowledge browser: imported docs keep originals from their own sour
   const rel = '文献/05_活性材料与含能结构/外部导入样例.md';
   const state = path.join(root, 'DSHKnowledge', '.workspace-library');
   const target = path.join(root, 'DSHKnowledge', 'knowledge', ...rel.split('/'));
-  const sourceRoot = path.join(root, 'references', 'external');
-  const sourceFile = path.join(sourceRoot, 'sample-paper.pdf');
+  const sourceRoot = path.join(root, '其他来源', '外部文献');
+  const sourceFile = path.join(sourceRoot, '外部导入样例_附录.pdf');
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.mkdirSync(sourceRoot, { recursive: true });
   fs.mkdirSync(path.join(state, 'embedding-nemotron'), { recursive: true });
-  fs.writeFileSync(target, '# 外部导入样例\n\nAbstract: An imported paper stored outside the default literature directory.\n', 'utf8');
+  fs.writeFileSync(target, '# 外部导入样例\n\nAbstract: An imported paper stored outside D:\\文献.\n', 'utf8');
   fs.writeFileSync(sourceFile, '%PDF-test-only', 'utf8');
   fs.writeFileSync(path.join(root, 'DSHKnowledge', '文献分类清单.json'), JSON.stringify({
-    source_root: path.join(root, 'reference-library'),
+    source_root: 'D:\\文献',
     categories: [{ name: '05_活性材料与含能结构', total: 1, legacy: 0, new: 1 }],
     items: [{
       rel, pages: 8, chars: 9000, kind: 'imported', source_kind: 'pdf',
-      source_root: sourceRoot, source_rel: 'sample-paper.pdf', batch: 'external-import-test',
+      source_root: sourceRoot, source_rel: '外部导入样例_附录.pdf', batch: 'external-refs-2026-12-22',
     }],
   }), 'utf8');
   fs.writeFileSync(path.join(state, 'import-manifest.json'), JSON.stringify({ sources: {} }), 'utf8');
@@ -1236,6 +1237,93 @@ await check('MinerU lifecycle: import uses a plugin-owned API server with preloa
   assert.equal(ingest.includes('mineruApiUrl: this.modelRuntime?.mineruUrl ?? null'), true);
   assert.equal(extractor.includes('command.extend(["--remote-url", str(api_url)])'), true);
   assert.equal(extractor.includes('mineru_api_url=job.get("mineruApiUrl")'), true);
+});
+
+await check('citation quality: numeric citations are mapped to claims, ignore code, and screen evidence overlap', async () => {
+  const answer = '结论一[1]。结论二[2,3]。\n```js\nconst ignored = [9];\n```\n这段不受事实支持[1-2]。';
+  const claims = extractCitedClaims(answer);
+  assert.deepEqual(claims.map((item) => item.source), [1, 2, 3, 1, 2]);
+  assert.equal(claims[0].claim.startsWith('结论一'), true);
+  assert.equal(claims.some((item) => item.source === 9), false);
+  const trailing = extractCitedClaims('第一句已经结束。[2]\n\n第二句紧贴引用[1]。\n\n第三句。[9]');
+  assert.deepEqual(trailing.map((item) => item.source), [2, 1, 9]);
+  assert.deepEqual(trailing.map((item) => item.claim.startsWith('第一句') || item.claim.startsWith('第二句') || item.claim.startsWith('第三句')), [true, true, true]);
+  const results = [
+    { path: '测试/证据一.md', title: '证据一', line: 3, snippet: '结论一 说明对象的主要性能与实验结果。' },
+    { path: '测试/证据二.md', title: '证据二', line: 8, snippet: '无关的天气记录。' },
+  ];
+  const checked = await checkCitations({ answer, query: '测试问题', results, requestedMode: 'lexical' });
+  assert.equal(checked.citations_found, 5);
+  assert.equal(checked.summary.strong_overlap + checked.summary.partial_overlap + checked.summary.weak_or_unsupported + checked.summary.citation_out_of_range, 5);
+  assert.equal(checked.citations.find((item) => item.source === 3).assessment, 'citation_out_of_range');
+  assert.equal(checked.citations.some((item) => item.assessment === 'strong_overlap' || item.assessment === 'partial_overlap'), true);
+  assert.equal(checked.citations[0].evidence.path, '测试/证据一.md');
+  const generic = await checkCitations({
+    answer: '活性破片全部采用3D打印工艺制造。[1]',
+    query: '测试问题', requestedMode: 'lexical',
+    results: [{ path: '测试/背景.md', title: '背景', line: 1, snippet: '研究表明，活性破片的配方与制备是主要方向，活性破片撞击目标后具有动能侵彻作用，但该段没有提到增材制造。'.repeat(2) }],
+  });
+  assert.equal(generic.citations[0].assessment, 'weak_or_unsupported', 'shared topic words alone must not count as support for a specific unsupported claim');
+  const fakeEmbedding = {
+    dim: 2, formatQuery: (query) => query,
+    embedTexts: async () => Buffer.from(new Float32Array([1, 0, 1, 0]).buffer),
+  };
+  const semantic = await checkCitations({ answer: '无关键词重合[1]。', query: '语义测试', results, requestedMode: 'hybrid', embedding: fakeEmbedding });
+  assert.equal(semantic.citations[0].semantic_similarity, 1);
+  assert.equal(semantic.citations[0].assessment, 'strong_overlap');
+  await assert.rejects(() => checkCitations({ answer: '   ', query: 'x', results }), /answer/);
+});
+
+await check('index diagnostics: validates vectors and detects stale and duplicate chunks without mutation', async () => {
+  const root = tempDir('quality-index');
+  const knowledge = new KnowledgeLibrary(root);
+  await knowledge.create({ title: '诊断测试', collection: '测试', content: '# 诊断测试\n\n' + '正文内容。'.repeat(30) });
+  await knowledge.refresh();
+  const doc = [...knowledge.docs.values()][0];
+  const vectorsFile = path.join(tempDir('quality-vectors'), 'vectors.f32');
+  fs.writeFileSync(vectorsFile, Buffer.alloc(2 * 2 * 4));
+  const manifest = { version: 1, model: { id: 'test-embed', dim: 2, maxLength: 8 }, provider: 'fake', nextOffset: 2, docs: { [doc.rel]: { sha256: createHash('sha256').update(doc.raw).digest('hex') } } };
+  const chunks = [
+    { path: doc.rel, title: doc.title, index: 0, startLine: 1, text: 'alpha '.repeat(20), offset: 0 },
+    { path: doc.rel, title: doc.title, index: 1, startLine: 4, text: 'beta '.repeat(20), offset: 1 },
+  ];
+  const embedding = { dir: path.dirname(vectorsFile), vectorsFile, dim: 2, modelId: 'test-embed', provider: 'fake', _manifest: () => manifest, _chunks: () => chunks, status: () => ({ ready: true }) };
+  const healthy = await diagnoseKnowledgeIndex(knowledge, embedding);
+  assert.equal(healthy.summary.status, 'healthy');
+  assert.equal(healthy.summary.chunks, 2);
+  assert.equal(healthy.summary.vector_bytes, 16);
+  manifest.docs[doc.rel].sha256 = createHash('sha1').update(doc.raw).digest('hex');
+  assert.equal((await diagnoseKnowledgeIndex(knowledge, embedding)).summary.stale_documents, 1, 'manifest SHA-256 must not be compared with a SHA-1 digest');
+  manifest.docs[doc.rel].sha256 = createHash('sha256').update(doc.raw).digest('hex');
+  manifest.docs[doc.rel].sha256 = 'changed';
+  chunks[1].offset = 0;
+  const bad = await diagnoseKnowledgeIndex(knowledge, embedding);
+  assert.equal(bad.summary.status, 'error');
+  assert.equal(bad.summary.stale_documents, 1);
+  assert.equal(bad.summary.invalid_offsets, 1);
+  assert.equal(bad.issues.some((item) => item.code === 'invalid_offsets'), true);
+  await assert.rejects(() => diagnoseKnowledgeIndex(knowledge, embedding, { maxDuplicateGroups: 31 }), /limit/);
+});
+
+await check('quality tools: workspace_knowledge exposes cite_check and diagnose and routes them to the active index', async () => {
+  const root = tempDir('quality-route');
+  const knowledge = new KnowledgeLibrary(root);
+  await knowledge.create({ title: '路由测试', collection: '测试', content: '# 路由测试\n\n' + '知识库测试内容。'.repeat(20) });
+  const plain = createWorkspaceKnowledgeTool(knowledge);
+  for (const action of ['cite_check', 'diagnose']) assert.equal(plain.parameters.properties.action.enum.includes(action), true);
+  assert.equal(plain.parameters.properties.answer.type, 'string');
+  await assert.rejects(() => plain.execute({ action: 'cite_check', query: '测试' }, {}), /answer/);
+  await assert.rejects(() => plain.execute({ action: 'diagnose' }, {}), /向量索引/);
+  const embedding = {
+    dim: 2, formatQuery: (query) => query, embedTexts: async () => Buffer.from(new Float32Array([1, 0, 1, 0]).buffer),
+    async search() { return { action: 'searched', mode: 'semantic', query: '路由测试', results: [{ path: [...knowledge.docs.keys()][0], title: '路由测试', line: 1, snippet: '知识库测试内容。知识库测试内容。', score: 1 }], returned: 1, took_ms: 1 }; },
+  };
+  const tool = createWorkspaceKnowledgeTool(knowledge, embedding);
+  const checked = await tool.execute({ action: 'cite_check', query: '路由测试', answer: '存在该测试文档[1]。' }, {});
+  assert.equal(checked.action, 'cited');
+  assert.equal(checked.citations_found, 1);
+  assert.equal(typeof textOf(tool.output.render({ action: 'cite_check' }, checked)), 'string');
+  assert.equal(typeof textOf(tool.output.render({ action: 'diagnose' }, { action: 'diagnosed', summary: { status: 'healthy', errors: 0, warnings: 0, documents: 0, indexed_documents: 0, chunks: 0, vector_bytes: 0, indexed_ready: false, stale_documents: 0, unindexed_documents: 0, missing_documents: 0, orphan_chunks: 0, duplicate_groups: 0, invalid_offsets: 0 }, chunks: { count: 0 }, issues: [], samples: { duplicate_groups: [] }, notes: [] })), 'string');
 });
 
 try {
