@@ -1,0 +1,16 @@
+# Default local embedding + reranking runtime (CUDA GPU, Python 3.12).
+# Create a dedicated venv inside the plugin directory, never in the C: profile:
+#   python -m venv .venv-nemotron
+#   .venv-nemotron\Scripts\python.exe -m pip install -r requirements-nemotron.txt
+#
+# The torch build below is the CUDA 12.6 build used on the RTX 3080 Ti host.
+# The model files are local only and are not installed by pip.
+--extra-index-url https://download.pytorch.org/whl/cu126
+torch==2.14.1+cu126
+transformers==5.27.1
+tokenizers==0.23.3
+safetensors==0.8.0
+huggingface-hub==2.8.0
+numpy==2.5.5
+packaging==26.4
+sympy==1.14.0

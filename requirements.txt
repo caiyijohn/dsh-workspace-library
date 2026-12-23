@@ -1,0 +1,9 @@
+# Local extraction / CPU embedding worker dependencies.
+# Install into the plugin-local .pydeps directory (not a C: drive profile):
+#   uv pip install --python <DSH runtime python.exe> --target .pydeps -r requirements.txt
+# For the optional, faster Windows DirectML GPU backend, see requirements-dml.txt;
+# install it into a separate target (.pydeps-dml), never on top of .pydeps.
+pymupdf==2.3
+onnxruntime==1.32.0
+tokenizers==0.23.3
+numpy==2.5.5

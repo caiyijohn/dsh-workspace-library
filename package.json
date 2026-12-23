@@ -1,0 +1,79 @@
+{
+  "name": "dsh-workspace-library",
+  "version": "1.15.0",
+  "private": false,
+  "license": "MIT",
+  "author": "CaiCai",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/caiyijohn/dsh-workspace-library.git"
+  },
+  "homepage": "https://github.com/caiyijohn/dsh-workspace-library#readme",
+  "bugs": {
+    "url": "https://github.com/caiyijohn/dsh-workspace-library/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "description": "Workspace-global skills and a local-first Markdown knowledge base for DSH, with a native card/list browser, local literature import and document management, optional local OCR, and bilingual hybrid search using Nemotron embeddings and Qwen3 reranking, shared by the browser and chat tools.",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-bundle",
+    "dsh-plugin",
+    "knowledge-base",
+    "agent-skills",
+    "markdown",
+    "local-first",
+    "local-rag",
+    "hybrid-search",
+    "semantic-search",
+    "reranking",
+    "knowledge-management",
+    "ocr"
+  ],
+  "os": ["win32"],
+  "engines": {
+    "dsh": "^0.3.0-rc.4"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "scripts": {
+    "test": "node test/run.mjs",
+    "test:ingest": "node test/run-ingest.mjs"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "src",
+    "scripts",
+    "test",
+    "py/*.py",
+    "requirements.txt",
+    "requirements-dml.txt",
+    "requirements-nemotron.txt",
+    "icon.svg",
+    "locale",
+    "cordis.patch.yml",
+    "README.md",
+    "CHANGELOG.md",
+    "SECURITY.md",
+    "THIRD_PARTY_NOTICES.md",
+    "docs"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-renderer"]
+    }
+  }
+}

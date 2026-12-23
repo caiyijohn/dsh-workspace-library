@@ -1,0 +1,21 @@
+# Local dependencies and optional runtime assets (never publish)
+node_modules/
+.pydeps/
+.pydeps-dml/
+.venv-nemotron/
+venv/
+__pycache__/
+*.py[cod]
+models/
+
+# Local build / test output
+dist/
+coverage/
+*.tgz
+*.log
+
+# Local validation evidence and private data
+_evidence/
+DSHSkills/
+DSHKnowledge/
+mineru-ocr/

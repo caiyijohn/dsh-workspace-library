@@ -1,0 +1,12 @@
+# Optional DirectML GPU embedding runtime (Windows). It MUST live in its own
+# target directory so its numpy/onnxruntime build never shadows the CPU one:
+#   uv pip install --python <DSH runtime python.exe> --target .pydeps-dml -r requirements-dml.txt
+# When embeddingProvider is "auto" (the default), the plugin selects this
+# backend only when <plugin>/.pydeps-dml exists; otherwise it uses .pydeps.
+onnxruntime-directml==1.24.4
+numpy==2.5.5
+protobuf==7.37.1
+flatbuffers==26.12.11
+packaging==26.4
+sympy==1.14.0
+mpmath==1.3.0

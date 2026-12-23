@@ -1,0 +1,702 @@
+/**
+ * Read-only browser API for the workspace knowledge base.
+ *
+ * The browser only receives metadata and bounded excerpts. Opening a source
+ * file is a POST keyed by a document id: the path is resolved from the cache
+ * that this plugin built, never accepted from the request body.
+ */
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+import { buildBrowserCache } from '../scripts/build-knowledge-browser-cache.mjs';
+import { sanitizeCollectionName } from './knowledge-library.js';
+import { SourcePicker } from './source-picker.js';
+import { DocumentManager } from './document-manager.js';
+
+export const API_PREFIX = '/api/workspace-library';
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PREVIEW_CHARS = 20000;
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+    },
+  });
+}
+
+function fail(message, status = 400) {
+  const error = new Error(message);
+  error.status = status;
+  throw error;
+}
+
+/**
+ * Turn the local service's raw probes into the status contract consumed by
+ * the browser. `ready` on an index only means its files are internally
+ * consistent; semantic search also needs the model/runtime and a matching
+ * vector space. Keep those checks separate so the header never shows a
+ * misleading green light.
+ */
+export function runtimeFromStatus(status) {
+  const e = status?.embedding ?? {};
+  const configuredProvider = e.provider ?? null;
+  const indexedProvider = e.indexed_provider ?? null;
+  const embeddingProblems = [];
+  if (!e.ready) embeddingProblems.push('向量索引尚未就绪或文件不完整');
+  if (!e.model_available) embeddingProblems.push('本地嵌入模型或运行环境不可用');
+  if (e.backend === 'qwen' && !e.python_available) embeddingProblems.push('本地 Python 环境不可用');
+  if (configuredProvider && indexedProvider && configuredProvider !== indexedProvider) {
+    embeddingProblems.push(`索引后端 ${indexedProvider} 与当前配置 ${configuredProvider} 不一致`);
+  }
+  const embeddingReady = embeddingProblems.length === 0;
+  const lifeState = (lifecycle) => lifecycle && typeof lifecycle.state === 'string' ? lifecycle.state : null;
+  const eLife = lifeState(e.lifecycle);
+  let eState = embeddingReady ? 'ready' : 'unavailable';
+  let eReason = embeddingReady ? null : embeddingProblems.join('；');
+  // Nemotron is a per-session resident process. Its installed/valid files do
+  // not mean that the model is currently loaded; report the live phase and any
+  // startup error separately from the index integrity checks.
+  if (embeddingReady && eLife && e.backend === 'nemotron') {
+    eState = ['loading', 'error', 'unloaded', 'stopping'].includes(eLife) ? eLife : eLife === 'ready' ? 'ready' : 'unloaded';
+    if (eState === 'error') eReason = `常驻模型加载失败：${e.lifecycle?.error || '未知错误'}`;
+  }
+  const embedding = {
+    state: eState,
+    available: embeddingReady,
+    reason: eReason,
+    lifecycle: eLife ?? null,
+    lifecycleError: e.lifecycle?.error ?? null,
+    loadedAt: e.lifecycle?.readyAt ?? null,
+    loadMs: e.lifecycle?.loadMs ?? null,
+    model: e.model?.id ?? e.model ?? 'Nemotron-3-Embed-1B-BF16',
+    backend: e.backend ?? null,
+    provider: indexedProvider ?? configuredProvider ?? 'torch-cuda-bf16',
+    configuredProvider,
+    indexedProvider,
+    ready: Boolean(e.ready),
+    modelAvailable: Boolean(e.model_available),
+    pythonAvailable: Boolean(e.python_available),
+    documents: e.documents ?? null,
+    chunks: e.chunks ?? null,
+    vectorBytes: e.vector_bytes ?? null,
+    updatedAt: e.updated_at ?? null,
+    dimension: e.model?.dim ?? null,
+    maxLength: e.model?.maxLength ?? null,
+  };
+
+  const rr = e.reranker ?? {};
+  const rerankerEnabled = Boolean(rr.enabled);
+  const rerankerReady = rerankerEnabled && Boolean(rr.available);
+  const rLife = lifeState(rr.lifecycle);
+  let rerankerState = !rerankerEnabled ? 'disabled' : rerankerReady ? 'ready' : 'unavailable';
+  let rerankerReason = rerankerState === 'unavailable' ? '已启用，但本地重排模型或运行环境不可用' : null;
+  if (rerankerEnabled && rerankerReady && rLife) {
+    rerankerState = ['loading', 'error', 'unloaded', 'stopping'].includes(rLife) ? rLife : rLife === 'ready' ? 'ready' : 'unloaded';
+    if (rerankerState === 'error') rerankerReason = `常驻模型加载失败：${rr.lifecycle?.error || '未知错误'}`;
+  }
+  const reranker = {
+    state: rerankerState,
+    available: rerankerReady,
+    enabled: rerankerEnabled,
+    reason: rerankerReason,
+    lifecycle: rLife ?? null,
+    lifecycleError: rr.lifecycle?.error ?? null,
+    loadedAt: rr.lifecycle?.readyAt ?? null,
+    loadMs: rr.lifecycle?.loadMs ?? null,
+    model: rr.model_id ?? 'Qwen3-Reranker-0.6B',
+    maxLength: rr.max_length ?? null,
+    candidates: rr.candidates ?? null,
+  };
+
+  const ocrStatus = status?.ocr ?? {};
+  const ocrEnabled = ocrStatus.enabled !== false;
+  const ocrReady = ocrEnabled && Boolean(ocrStatus.available);
+  const oLife = lifeState(ocrStatus.lifecycle);
+  let ocrState = !ocrEnabled ? 'disabled' : ocrReady ? 'ready' : 'unavailable';
+  let ocrReason = ocrState === 'unavailable' ? '已启用，但本地 MinerU 程序或模型不完整' : null;
+  if (ocrEnabled && ocrReady && oLife) {
+    // MinerU is on demand: stopped/stopped-idle are its normal resting states,
+    // not an error. starting/stopping are transitions; error carries detail.
+    const ocrMap = { ready: 'ready', starting: 'loading', stopping: 'stopping', error: 'error' };
+    ocrState = ocrMap[oLife] || 'stopped';
+    if (ocrState === 'error') ocrReason = `本地 OCR 服务异常：${ocrStatus.lifecycle?.error || '未知错误'}`;
+  }
+  const ocr = {
+    state: ocrState,
+    available: ocrReady,
+    enabled: ocrEnabled,
+    reason: ocrReason,
+    lifecycle: oLife ?? null,
+    lifecycleError: ocrStatus.lifecycle?.error ?? null,
+    engine: ocrStatus.engine ?? null,
+  };
+
+  return {
+    checkedAt: new Date().toISOString(),
+    status: embeddingReady && !['unavailable', 'error'].includes(rerankerState) && !['unavailable', 'error'].includes(ocrState) ? 'ready' : 'degraded',
+    error: null,
+    embedding,
+    reranker,
+    ocr,
+    issues: Array.isArray(status?.issues) ? status.issues.length : 0,
+  };
+}
+
+export function failedRuntimeStatus(error) {
+  const message = String(error?.message || error || '未知错误');
+  const reason = `状态检测失败：${message}`;
+  const unavailable = { state: 'error', available: false, enabled: true, reason };
+  return {
+    checkedAt: new Date().toISOString(),
+    status: 'error',
+    error: message,
+    embedding: { ...unavailable, model: null, backend: null, provider: null, configuredProvider: null, indexedProvider: null, ready: false, modelAvailable: false, pythonAvailable: false, documents: null, chunks: null, vectorBytes: null, updatedAt: null, dimension: null, maxLength: null },
+    reranker: { ...unavailable, model: null, maxLength: null, candidates: null },
+    ocr: { ...unavailable, engine: null },
+    issues: 0,
+  };
+}
+
+export class KnowledgeBrowser {
+  constructor({ workspaceRoot, knowledge, ingest, picker, manager }) {
+    this.workspaceRoot = path.resolve(workspaceRoot);
+    this.knowledgeRoot = path.join(this.workspaceRoot, 'DSHKnowledge', 'knowledge');
+    this.cachePath = path.join(this.workspaceRoot, 'DSHKnowledge', '.workspace-library', 'knowledge-browser-cache.json');
+    this.preferencesPath = path.join(this.workspaceRoot, 'DSHKnowledge', '.workspace-library', 'browser-preferences.json');
+    this.knowledge = knowledge;
+    this.ingest = ingest;
+    this.cached = null;
+    this.rebuilding = null;
+    this.importJob = null;
+    this.picker = picker ?? new SourcePicker({ workspaceRoot: this.workspaceRoot });
+    this.manager = manager ?? new DocumentManager({ workspaceRoot: this.workspaceRoot, knowledge, ingest });
+  }
+
+  async getPreferences() {
+    try {
+      const saved = JSON.parse(await fsp.readFile(this.preferencesPath, 'utf8'));
+      return { view: saved?.view === 'list' ? 'list' : 'card' };
+    } catch { return { view: 'card' }; }
+  }
+
+  async setViewPreference(view) {
+    if (view !== 'card' && view !== 'list') fail('布局偏好必须是 card 或 list', 400);
+    const preferences = { view };
+    await fsp.mkdir(path.dirname(this.preferencesPath), { recursive: true });
+    const tmp = `${this.preferencesPath}.tmp-${process.pid}-${Date.now()}`;
+    await fsp.writeFile(tmp, `${JSON.stringify({ ...preferences, updatedAt: new Date().toISOString() }, null, 2)}\n`, 'utf8');
+    await fsp.rename(tmp, this.preferencesPath);
+    return { ok: true, preferences };
+  }
+
+  async _readDiskCache() {
+    try {
+      const text = await fsp.readFile(this.cachePath, 'utf8');
+      const cache = JSON.parse(text);
+      if (cache && cache.version === 1 && cache.docs) return cache;
+    } catch { /* the first request or Refresh rebuilds it */ }
+    return null;
+  }
+
+  async ensureCache(force = false) {
+    if (force) {
+      if (this.rebuilding) return this.rebuilding;
+      this.rebuilding = (async () => {
+        try {
+          const cache = await buildBrowserCache(this.workspaceRoot);
+          await fsp.mkdir(path.dirname(this.cachePath), { recursive: true });
+          const tmp = `${this.cachePath}.tmp-${process.pid}-${Date.now()}`;
+          await fsp.writeFile(tmp, `${JSON.stringify(cache)}\n`, 'utf8');
+          await fsp.rename(tmp, this.cachePath);
+          this.cached = cache;
+          return cache;
+        } finally {
+          this.rebuilding = null;
+        }
+      })();
+      return this.rebuilding;
+    }
+    if (this.cached) return this.cached;
+    this.cached = await this._readDiskCache();
+    if (this.cached) return this.cached;
+    return this.ensureCache(true);
+  }
+
+  async overview(force = false) {
+    if (force === true) await this.knowledge.refresh();
+    const cache = await this.ensureCache(force === true);
+    let runtime;
+    try {
+      // Calling overview is the browser-panel entry point. Touching it starts
+      // the resident workloads once, or refreshes their idle deadline.
+      this.ingest.modelRuntime?.touchBrowser?.();
+      runtime = runtimeFromStatus(await this.ingest.status());
+    } catch (error) {
+      runtime = failedRuntimeStatus(error);
+    }
+    return { ...cache, runtime, preferences: await this.getPreferences() };
+  }
+
+  /**
+   * Search inside the browser's current collection/domain/format scope.
+   * `keyword` stays client-side; this endpoint is used for semantic/hybrid
+   * ranking and deliberately returns only the top `limit` scored documents,
+   * never an invented corpus-wide hit count.
+   */
+  async search(body = {}) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) fail('搜索请求必须是 JSON 对象', 400);
+    const query = typeof body.query === 'string' ? body.query.trim() : '';
+    if (query === '') fail('请输入要检索的内容', 400);
+    if (query.length > 1000) fail('检索内容最多 1000 个字符', 400);
+    const requested = body.mode === undefined ? 'hybrid' : body.mode;
+    const modes = { keyword: 'lexical', semantic: 'semantic', hybrid: 'hybrid' };
+    if (typeof requested !== 'string' || !Object.prototype.hasOwnProperty.call(modes, requested)) {
+      fail('检索模式只能是 keyword、semantic 或 hybrid', 400);
+    }
+    const mode = modes[requested];
+    const limit = body.limit === undefined ? 20 : body.limit;
+    if (!Number.isInteger(limit) || limit < 1 || limit > 20) fail('limit 必须是 1–20 的整数', 400);
+    const sort = body.sort === undefined ? 'relevance' : body.sort;
+    if (!['relevance', 'newest', 'oldest', 'title', 'title_desc'].includes(sort)) fail('排序方式无效', 400);
+    const readFilter = (key, label) => {
+      const raw = body[key];
+      if (raw === undefined || raw === null) return 'all';
+      if (typeof raw !== 'string' || raw.length > 100) fail(`${label}筛选条件无效`, 400);
+      const value = raw.trim();
+      if (value === '' || value === 'all') return 'all';
+      return value;
+    };
+    const collection = readFilter('collection', '集合');
+    const domain = readFilter('domain', '领域标签');
+    const format = readFilter('format', '格式');
+    const cache = await this.ensureCache(false);
+    const docs = Object.values(cache.docs || {});
+    const allowedPaths = new Set(docs.filter((doc) =>
+      (collection === 'all' || doc.collection === collection)
+      && (domain === 'all' || (doc.domain || '未分类') === domain)
+      && (format === 'all' || doc.format === format)
+      && typeof doc.id === 'string').map((doc) => doc.id));
+    const meta = { query, requested_mode: requested, filters: { collection, domain, format }, sort, limit };
+    if (allowedPaths.size === 0) {
+      return {
+        ...meta, action: 'searched', mode, returned: 0, total_matches: 0, results: [],
+        took_ms: 0, scope_documents: 0, warning: '当前筛选范围内没有可检索的文档。',
+      };
+    }
+    const embedding = this.ingest?.embedding;
+    if (!embedding || typeof embedding.search !== 'function') fail('语义检索服务暂时不可用', 503);
+    let searched;
+    try {
+      searched = await embedding.search({
+        query, mode, limit, allowed_paths: allowedPaths,
+        ...(collection === 'all' ? {} : { collection }),
+      });
+    } catch (error) {
+      const wrapped = new Error(String(error?.message || '检索失败，请稍后重试'));
+      wrapped.status = Number.isInteger(error?.status) ? error.status : 503;
+      throw wrapped;
+    }
+    const compareText = (a, b) => String(a || '').localeCompare(String(b || ''), 'zh-CN');
+    const compareDate = (a, b, newest) => {
+      const left = String(a.updatedAt || '');
+      const right = String(b.updatedAt || '');
+      if (left === '' && right === '') return compareText(a.title, b.title);
+      if (left === '') return 1;
+      if (right === '') return -1;
+      return (newest ? right.localeCompare(left) : left.localeCompare(right)) || compareText(a.title, b.title);
+    };
+    const results = (searched.results || []).map((hit) => {
+      const doc = cache.docs[hit.path] || {};
+      return {
+        ...hit,
+        id: hit.path,
+        title: hit.title || doc.title || hit.path,
+        collection: hit.collection || doc.collection || '',
+        domain: doc.domain || '',
+        tags: Array.isArray(doc.tags) ? doc.tags : [],
+        format: doc.format || '',
+        hasSource: Boolean(doc.hasSource),
+        pages: doc.pages ?? null,
+        updatedAt: doc.updatedAt || '',
+        abstract: doc.abstract || '',
+      };
+    });
+    const sorted = sort === 'relevance' ? results : [...results].sort((a, b) => {
+      if (sort === 'title') return compareText(a.title, b.title);
+      if (sort === 'title_desc') return compareText(b.title, a.title);
+      if (sort === 'newest') return compareDate(a, b, true);
+      return compareDate(a, b, false);
+    });
+    return {
+      ...meta,
+      ...searched,
+      results: sorted,
+      returned: sorted.length,
+      total_matches: Number.isFinite(searched.total_matches) ? searched.total_matches : null,
+      requested_mode: requested,
+      mode: searched.mode || mode,
+      scope_documents: allowedPaths.size,
+      filters: { collection, domain, format },
+      sort,
+      limit,
+    };
+  }
+
+  _entry(id) {
+    if (typeof id !== 'string' || id.trim() === '') fail('缺少文档 id', 400);
+    const cache = this.cached;
+    if (!cache?.docs || !Object.prototype.hasOwnProperty.call(cache.docs, id)) fail('文档不存在或缓存已过期，请刷新', 404);
+    return cache.docs[id];
+  }
+
+  async document(id) {
+    const entry = this._entry(id);
+    const absolute = path.resolve(this.knowledgeRoot, ...entry.id.split('/'));
+    const relative = path.relative(this.knowledgeRoot, absolute);
+    if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) fail('文档路径无效', 400);
+    let text;
+    try { text = await fsp.readFile(absolute, 'utf8'); } catch { fail('读取文档失败，可能已被移动；请刷新目录', 404); }
+    return {
+      id: entry.id, title: entry.title, collection: entry.collection, domain: entry.domain,
+      tags: entry.tags, abstract: entry.abstract, abstractSource: entry.abstractSource,
+      pages: entry.pages, chars: text.length, format: entry.format, sourcePath: entry.sourcePath,
+      updatedAt: entry.updatedAt, indexed: entry.indexed, chunks: entry.chunks,
+      text: text.slice(0, PREVIEW_CHARS), truncated: text.length > PREVIEW_CHARS, previewChars: PREVIEW_CHARS,
+    };
+  }
+
+  async openSource(id) {
+    const entry = this._entry(id);
+    if (!entry.sourcePath) fail('该文档没有记录可打开的原始文件（部分早期整理文档只保留了 Markdown）', 409);
+    const source = path.resolve(entry.sourcePath);
+    let stat;
+    try { stat = await fsp.stat(source); } catch { fail('原始文件不存在，可能已被移动或删除', 410); }
+    if (!stat.isFile()) fail('记录的原始路径不是文件', 409);
+    if (!/\.(?:pdf|caj|docx?|pptx?|xlsx?|xlsm|html?|csv|tsv|txt|md)$/i.test(source)) fail('该原始文件类型不允许由浏览器打开', 409);
+    const command = process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
+    await new Promise((resolve, reject) => {
+      let child;
+      try { child = spawn(command, [source], { detached: true, stdio: 'ignore' }); }
+      catch (error) { reject(error); return; }
+      child.once('error', reject);
+      child.once('spawn', () => { child.unref(); resolve(); });
+    });
+    return { ok: true, id: entry.id, opened: path.basename(source) };
+  }
+
+  /** Open the native picker. The browser receives only paths the user selected. */
+  async pickSources(body = {}) {
+    const mode = body.mode === undefined ? 'files' : body.mode;
+    if (mode !== 'files' && mode !== 'folder') fail('选择模式只能是 files 或 folder', 400);
+    return this.picker.pick(mode, typeof body.initialPath === 'string' ? body.initialPath : this.workspaceRoot);
+  }
+
+  _importSnapshot(job) {
+    return {
+      id: job.id, state: job.state, phase: job.phase, collection: job.collection,
+      startedAt: job.startedAt, finishedAt: job.finishedAt, current: job.current,
+      totalPaths: job.totalPaths, totals: { ...job.totals },
+      items: job.items.slice(-120), index: job.index ? { ...job.index } : null,
+      embeddingError: job.embeddingError || null, ocrError: job.ocrError || null,
+      error: job.error || null, message: job.message,
+    };
+  }
+
+  /** Lightweight heartbeat: refreshes the idle deadline without rescanning or
+   * hashing the entire Markdown knowledge base. */
+  runtimeHeartbeat() {
+    return this.ingest?.modelRuntime?.heartbeat?.() ?? null;
+  }
+
+  leaveRuntime() {
+    return this.ingest?.modelRuntime?.leaveBrowser?.() ?? null;
+  }
+
+  /** Start an asynchronous local-only import and return its polling descriptor. */
+  async startImport(body = {}) {
+    if (this.importJob?.state === 'running') fail('已有一项新增知识任务正在运行，请等待完成', 409);
+    let collection;
+    try { collection = sanitizeCollectionName(body.collection ?? '文献'); }
+    catch (error) { fail(error.message || String(error), 400); }
+    if (!Array.isArray(body.paths) || body.paths.length === 0) fail('请先选择要导入的文献文件或文件夹', 400);
+    if (body.paths.length > 500) fail('一次选择的路径过多（最多 500 个）', 400);
+    const paths = [];
+    const seen = new Set();
+    for (const input of body.paths) {
+      if (typeof input !== 'string' || input.trim() === '' || !path.isAbsolute(input.trim())) fail('选择结果包含无效路径', 400);
+      const resolved = path.resolve(input.trim());
+      const key = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+      if (seen.has(key)) continue;
+      let stat;
+      try { stat = await fsp.stat(resolved); } catch { fail(`所选路径不存在：${resolved}`, 400); }
+      if (!stat.isFile() && !stat.isDirectory()) fail(`所选路径不是普通文件或文件夹：${resolved}`, 400);
+      seen.add(key); paths.push(resolved);
+    }
+    if (paths.length === 0) fail('请先选择要导入的文献文件或文件夹', 400);
+    const job = {
+      id: crypto.randomUUID(), state: 'running', phase: 'extracting', collection,
+      startedAt: new Date().toISOString(), finishedAt: null, current: null, totalPaths: paths.length,
+      totals: { scanned: 0, processed: 0, imported: 0, updated: 0, unchanged: 0, duplicates: 0, conflicts: 0, failed: 0 },
+      items: [], index: null, embeddingError: null, ocrError: null, error: null,
+      message: `准备处理 ${paths.length} 项选择…`,
+    };
+    const details = { paths };
+    this.importJob = job;
+    void this._runImport(job, details);
+    return this._importSnapshot(job);
+  }
+
+  async _runImport(job, details) {
+    const modelRuntime = this.ingest?.modelRuntime;
+    try {
+      // MinerU is intentionally not kept around between imports: it is the
+      // largest local model, so bring its server up only for extraction and
+      // shut it down before semantic indexing/delivery. A missing OCR runtime
+      // must not prevent text-layer PDFs or Office files from importing.
+      if (modelRuntime) {
+        job.phase = 'preparing';
+        job.message = '正在按需加载本地 OCR 服务…';
+        try { await modelRuntime.beginImport(); }
+        catch (error) { job.ocrError = String(error?.message || error); }
+      }
+      for (let index = 0; index < details.paths.length; index++) {
+        const source = details.paths[index];
+        if (!['running'].includes(job.state)) return;
+        job.phase = 'extracting';
+        job.current = { index: index + 1, total: details.paths.length, path: source, name: path.basename(source) };
+        job.message = `正在处理 ${index + 1}/${details.paths.length}：${path.basename(source)}`;
+        try {
+          const result = await this.ingest.convert({ source, collection: job.collection });
+          for (const key of Object.keys(job.totals)) job.totals[key] += Number(result[key] || 0);
+          for (const item of result.results || []) {
+            job.items.push({
+              source: item.source || source, action: item.action, title: item.title || null,
+              path: item.path || null, duplicate_of: item.duplicate_of || null, reason: item.reason || null,
+            });
+          }
+          if (job.items.length > 300) job.items = job.items.slice(-300);
+        } catch (error) {
+          job.totals.failed++;
+          job.items.push({ source, action: 'failed', reason: String(error?.message || error) });
+        }
+      }
+      job.current = null;
+      // Extraction is over. Stop MinerU immediately, even when indexing below
+      // fails or there happens to be nothing new to embed.
+      if (modelRuntime) await modelRuntime.endExtraction();
+      if (job.totals.imported + job.totals.updated > 0) {
+        job.phase = 'indexing';
+        job.message = '文献已写入，正在更新本地语义索引…';
+        try {
+          const embedding = this.ingest?.embedding;
+          if (!embedding || typeof embedding.embed !== 'function') throw new Error('向量索引不可用');
+          job.index = await embedding.embed({ collection: job.collection, limit: 5000 });
+        } catch (error) {
+          job.embeddingError = String(error?.message || error);
+        }
+      }
+      job.phase = 'done';
+      job.state = 'done';
+      job.finishedAt = new Date().toISOString();
+      job.message = job.embeddingError ? '文献已写入知识库，但语义索引更新失败（仍可关键词检索）' : '新增知识处理完成';
+    } catch (error) {
+      job.state = 'error';
+      job.phase = 'error';
+      job.error = String(error?.message || error);
+      job.finishedAt = new Date().toISOString();
+      job.message = '导入任务失败';
+    } finally {
+      if (modelRuntime) await modelRuntime.finishImport();
+    }
+  }
+
+  importStatus(id) {
+    if (typeof id !== 'string' || id.trim() === '') fail('缺少任务 id', 400);
+    if (!this.importJob || this.importJob.id !== id) fail('找不到该导入任务，可能已过期', 404);
+    return this._importSnapshot(this.importJob);
+  }
+
+  async moveDocument(id, target) {
+    if (typeof id !== 'string' || id.trim() === '') fail('缺少文档 id', 400);
+    const result = await this.manager.move(id, target);
+    return { ...result, overview: await this.overview(true) };
+  }
+
+  async deleteDocument(id) {
+    if (typeof id !== 'string' || id.trim() === '') fail('缺少文档 id', 400);
+    const result = await this.manager.remove(id);
+    return { ...result, overview: await this.overview(true) };
+  }
+}
+
+function methodAllowed(request, allowed) {
+  if (!allowed.includes(request.method)) return new Response(JSON.stringify({ error: `Method ${request.method} not allowed` }), {
+    status: 405, headers: { 'content-type': 'application/json; charset=utf-8', allow: allowed.join(', '), 'cache-control': 'no-store' },
+  });
+  return null;
+}
+
+async function nodeJsonBody(request) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buffer.length;
+    if (size > 1024 * 1024) fail('请求体过大', 413);
+    chunks.push(buffer);
+  }
+  try {
+    const data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (data && typeof data === 'object' && !Array.isArray(data)) return data;
+  } catch { /* reported below */ }
+  fail('请求体必须是 JSON 对象', 400);
+}
+
+async function sendHttpResponse(response, reply) {
+  const headers = {};
+  response.headers.forEach((value, key) => { headers[key] = value; });
+  reply.writeHead(response.status, headers);
+  reply.end(Buffer.from(await response.arrayBuffer()));
+}
+
+/** Register exact, authenticated routes on the DSH web carrier. */
+export function registerKnowledgeBrowser(webServer, browser, logger) {
+  const routes = [
+    {
+      kind: 'exact', path: `${API_PREFIX}/overview`, auth: 'required',
+      resource: async (request) => {
+        const bad = methodAllowed(request, ['GET']); if (bad) return bad;
+        return json(await browser.overview(false));
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/refresh`, auth: 'required',
+      // WebServer resources only receive GET/HEAD. These two actions use
+      // ordinary Node handlers so their POST semantics remain explicit.
+      handler: async (request, reply) => {
+        const bad = methodAllowed(request, ['POST']);
+        if (bad) { await sendHttpResponse(bad, reply); return; }
+        await sendHttpResponse(json(await browser.overview(true)), reply);
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/runtime`, auth: 'required',
+      resource: async (request) => {
+        const bad = methodAllowed(request, ['GET']); if (bad) return bad;
+        return json({ runtime: browser.runtimeHeartbeat() });
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/leave`, auth: 'required',
+      handler: async (request, reply) => {
+        const bad = methodAllowed(request, ['POST']);
+        if (bad) { await sendHttpResponse(bad, reply); return; }
+        await sendHttpResponse(json({ runtime: browser.leaveRuntime() }), reply);
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/document`, auth: 'required',
+      resource: async (request) => {
+        const bad = methodAllowed(request, ['GET']); if (bad) return bad;
+        return json(await browser.document(new URL(request.url).searchParams.get('id') || ''));
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/open`, auth: 'required',
+      handler: async (request, reply) => {
+        const bad = methodAllowed(request, ['POST']);
+        if (bad) { await sendHttpResponse(bad, reply); return; }
+        const body = await nodeJsonBody(request);
+        await sendHttpResponse(json(await browser.openSource(body.id)), reply);
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/pick`, auth: 'required',
+      handler: async (request, reply) => {
+        const bad = methodAllowed(request, ['POST']);
+        if (bad) { await sendHttpResponse(bad, reply); return; }
+        const body = await nodeJsonBody(request);
+        await sendHttpResponse(json(await browser.pickSources(body)), reply);
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/import`, auth: 'required',
+      handler: async (request, reply) => {
+        const bad = methodAllowed(request, ['POST']);
+        if (bad) { await sendHttpResponse(bad, reply); return; }
+        const body = await nodeJsonBody(request);
+        await sendHttpResponse(json(await browser.startImport(body)), reply);
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/import-status`, auth: 'required',
+      resource: async (request) => {
+        const bad = methodAllowed(request, ['GET']); if (bad) return bad;
+        return json(browser.importStatus(new URL(request.url).searchParams.get('id') || ''));
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/move`, auth: 'required',
+      handler: async (request, reply) => {
+        const bad = methodAllowed(request, ['POST']);
+        if (bad) { await sendHttpResponse(bad, reply); return; }
+        const body = await nodeJsonBody(request);
+        await sendHttpResponse(json(await browser.moveDocument(body.id, body.target)), reply);
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/delete`, auth: 'required',
+      handler: async (request, reply) => {
+        const bad = methodAllowed(request, ['POST']);
+        if (bad) { await sendHttpResponse(bad, reply); return; }
+        const body = await nodeJsonBody(request);
+        await sendHttpResponse(json(await browser.deleteDocument(body.id)), reply);
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/preference`, auth: 'required',
+      handler: async (request, reply) => {
+        const bad = methodAllowed(request, ['POST']);
+        if (bad) { await sendHttpResponse(bad, reply); return; }
+        const body = await nodeJsonBody(request);
+        await sendHttpResponse(json(await browser.setViewPreference(body.view)), reply);
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/search`, auth: 'required',
+      handler: async (request, reply) => {
+        const bad = methodAllowed(request, ['POST']);
+        if (bad) { await sendHttpResponse(bad, reply); return; }
+        const body = await nodeJsonBody(request);
+        await sendHttpResponse(json(await browser.search(body)), reply);
+      },
+    },
+  ];
+  const errorResponse = (error) => {
+    const status = Number.isInteger(error?.status) ? error.status : 500;
+    if (status >= 500) logger?.warn?.(`[workspace-library browser] ${error?.stack || error}`);
+    return json({ error: String(error?.message || '服务暂时不可用') }, status);
+  };
+  const wrapped = routes.map((route) => {
+    if (typeof route.resource === 'function') {
+      return { ...route, resource: async (request, peer) => {
+        try { return await route.resource(request, peer); }
+        catch (error) { return errorResponse(error); }
+      } };
+    }
+    return { ...route, handler: async (request, reply) => {
+      try { await route.handler(request, reply); }
+      catch (error) { await sendHttpResponse(errorResponse(error), reply); }
+    } };
+  });
+  const disposers = wrapped.map((route) => webServer.register(route));
+  return () => { for (const dispose of disposers) { try { dispose(); } catch { /* disposed with the app */ } } };
+}

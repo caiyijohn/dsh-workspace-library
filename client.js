@@ -1,0 +1,1168 @@
+/**
+ * dsh-workspace-library browser UI for DSH Web.
+ *
+ * This is a plain ModuleLoader client module (no build step): one sidebar
+ * entry and one main-slot panel. All privileged work happens in the host
+ * routes registered by src/knowledge-browser.js.
+ */
+window.__ModuleLoader__.load({
+  id: 'dsh-workspace-library',
+  factory(require) {
+    const React = require('react');
+    const h = React.createElement;
+    const { useState, useEffect, useMemo, useRef, useCallback } = React;
+    let createPortal = null;
+    try { createPortal = require('react-dom').createPortal; } catch {}
+    const API = '/api/workspace-library';
+    const PAGE_SIZE = 36;
+
+    const CSS = `
+.wl-root{--wl-accent:var(--dsw-alias-state-business-primary,#4f46e5);--wl-accent2:#0f9f94;--wl-ink:#172033;--wl-muted:#697386;--wl-line:rgba(124,137,163,.23);--wl-card:var(--dsw-alias-bg-layer-1,#ffffff);--wl-card2:var(--dsw-alias-bg-layer-2,#f5f7fc);--wl-bg:var(--dsw-alias-bg-base,#f4f6fb);--wl-text:var(--dsw-alias-label-primary,#172033);--wl-sub:var(--dsw-alias-label-secondary,#687386);height:100%;min-height:0;overflow:auto;background:var(--wl-bg);color:var(--wl-text);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;line-height:1.55;position:relative;scroll-behavior:smooth}
+.wl-root *{box-sizing:border-box}.wl-root button,.wl-root input,.wl-root select{font:inherit}.wl-root button{cursor:pointer}.wl-shell{max-width:1240px;margin:0 auto;padding:30px 34px 76px}
+.wl-hero{position:relative;isolation:isolate;overflow:hidden;border:1px solid var(--wl-line);border-radius:28px;padding:35px 38px 31px;background:linear-gradient(125deg,color-mix(in srgb,var(--wl-accent) 13%,var(--wl-card)),color-mix(in srgb,var(--wl-accent2) 8%,var(--wl-card)) 56%,var(--wl-card));box-shadow:0 18px 55px rgba(35,48,92,.09)}
+.wl-hero:before{content:"";position:absolute;z-index:-1;width:390px;height:390px;right:-80px;top:-200px;border-radius:50%;background:radial-gradient(circle at 35% 35%,color-mix(in srgb,var(--wl-accent) 35%,transparent),transparent 68%);opacity:.8}
+.wl-hero:after{content:"";position:absolute;z-index:-1;right:130px;bottom:-190px;width:330px;height:330px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--wl-accent2) 23%,transparent),transparent 68%);opacity:.8}
+.wl-hero-grid{position:absolute;z-index:-1;inset:0;background-image:linear-gradient(color-mix(in srgb,var(--wl-accent) 8%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--wl-accent) 8%,transparent) 1px,transparent 1px);background-size:38px 38px;mask-image:linear-gradient(115deg,transparent 25%,#000 90%);opacity:.5}
+.wl-eyebrow{display:flex;align-items:center;gap:9px;font-size:11px;line-height:1.3;font-weight:750;letter-spacing:.16em;color:var(--wl-accent);text-transform:uppercase}.wl-spark{width:8px;height:8px;border-radius:50%;background:var(--wl-accent);box-shadow:0 0 0 5px color-mix(in srgb,var(--wl-accent) 15%,transparent)}
+.wl-title-row{display:flex;align-items:flex-end;justify-content:space-between;gap:25px;margin-top:13px}.wl-title-row h1{font-size:clamp(31px,4vw,46px);font-weight:780;line-height:1.12;letter-spacing:-.035em;margin:0;color:var(--wl-text)}.wl-hero-sub{max-width:650px;margin:12px 0 0;color:var(--wl-sub);font-size:14px;line-height:1.75}
+.wl-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid var(--wl-line);border-radius:12px;background:var(--wl-card);color:var(--wl-text);padding:9px 14px;font-size:13px;font-weight:600;transition:transform .15s,border-color .15s,background .15s;white-space:nowrap}.wl-btn:hover{border-color:color-mix(in srgb,var(--wl-accent) 50%,var(--wl-line));transform:translateY(-1px)}.wl-btn:disabled{opacity:.5;cursor:not-allowed;transform:none}.wl-btn.primary{border-color:transparent;background:linear-gradient(120deg,#4f46e5,#2563eb);color:#fff;box-shadow:0 8px 20px rgba(59,80,215,.25)}.wl-btn.ghost{background:color-mix(in srgb,var(--wl-card) 75%,transparent)}.wl-refresh{flex:none;padding:10px 15px}.wl-hero-actions{display:flex;flex-direction:column;align-items:stretch;gap:8px;flex:none}.wl-detailstoggle .wl-details-chevron{margin-left:2px;transition:transform .18s ease}.wl-detailstoggle[aria-expanded="true"] .wl-details-chevron{transform:rotate(180deg)}.wl-stats.wl-details{animation:wlDetailsIn .18s ease}@keyframes wlDetailsIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}.wl-spin{display:inline-block;width:13px;height:13px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:wlRot .8s linear infinite}@keyframes wlRot{to{transform:rotate(360deg)}}
+.wl-runtime{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}.wl-runtime-top{margin:0 0 20px;justify-content:center}.wl-runtime-pill{display:inline-flex;align-items:center;gap:6px;border:1px solid color-mix(in srgb,var(--wl-accent) 17%,var(--wl-line));border-radius:999px;background:color-mix(in srgb,var(--wl-card) 70%,transparent);padding:5px 10px;font-size:11.5px;color:var(--wl-sub);line-height:1.4;backdrop-filter:blur(8px)}.wl-runtime-pill[data-runtime]{cursor:default}.wl-runtime-pill[data-runtime]:hover{border-color:color-mix(in srgb,var(--wl-accent) 36%,var(--wl-line));background:color-mix(in srgb,var(--wl-card) 90%,transparent)}.wl-dot{width:7px;height:7px;border-radius:50%;background:#2fbf85;flex:none}.wl-dot.green{background:#2fbf85;box-shadow:0 0 0 3px rgba(47,191,133,.14)}.wl-dot.red{background:#e95664;box-shadow:0 0 0 3px rgba(233,86,100,.14)}.wl-dot.gray{background:#8791a2;box-shadow:none}.wl-dot.orange{background:#ff9b42;box-shadow:0 0 0 3px rgba(255,155,66,.15)}.wl-dot.yellow{background:#efc84b;box-shadow:0 0 0 3px rgba(239,200,75,.13);animation:wlBlink 1.15s ease-in-out infinite}@keyframes wlBlink{0%,100%{opacity:1;box-shadow:0 0 0 3px rgba(239,200,75,.15)}50%{opacity:.22;box-shadow:0 0 0 0 rgba(239,200,75,0)}}.wl-runtime-pop{--wl-line:rgba(124,137,163,.23);--wl-card:var(--dsw-alias-bg-layer-1,#ffffff);--wl-text:var(--dsw-alias-label-primary,#172033);--wl-sub:var(--dsw-alias-label-secondary,#687386);position:fixed;z-index:50000;padding:10px 12px;border:1px solid var(--wl-line);border-radius:12px;background:var(--wl-card);box-shadow:0 14px 36px rgba(0,0,0,.32);color:var(--wl-text);font-size:12px;line-height:1.6;text-align:left;pointer-events:none;white-space:normal}.wl-runtime-pop-head{display:flex;align-items:center;gap:7px;font-weight:700;font-size:11.5px;color:var(--wl-sub)}.wl-runtime-pop-status{font-weight:700;font-size:12.5px;margin-top:6px}.wl-runtime-pop-detail{font-size:12px;color:var(--wl-sub);overflow-wrap:anywhere}
+.wl-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:18px 0}.wl-stat{position:relative;border:1px solid var(--wl-line);border-radius:18px;padding:18px 19px 17px;background:var(--wl-card);box-shadow:0 9px 24px rgba(37,48,88,.045);overflow:hidden}.wl-stat:before{content:"";position:absolute;left:0;top:18px;bottom:18px;width:3px;border-radius:3px;background:linear-gradient(var(--wl-accent),var(--wl-accent2))}.wl-stat-label{font-size:12px;color:var(--wl-sub);font-weight:560}.wl-stat-value{font-size:28px;font-weight:760;line-height:1.35;letter-spacing:-.035em;margin-top:3px;font-variant-numeric:tabular-nums}.wl-stat-note{font-size:11px;color:var(--wl-sub);opacity:.86}
+.wl-panel{border:1px solid var(--wl-line);border-radius:21px;background:var(--wl-card);box-shadow:0 12px 32px rgba(34,46,89,.055)}.wl-discover{padding:17px 20px 16px;margin-top:19px}.wl-searchrow{display:flex;gap:10px;align-items:stretch}.wl-searchbox{position:relative;flex:1;min-width:180px}.wl-searchbox svg{position:absolute;left:14px;top:50%;transform:translateY(-50%);opacity:.47;pointer-events:none}.wl-searchbox input{width:100%;height:48px;padding:0 15px 0 43px;color:var(--wl-text);background:var(--wl-card2);border:1px solid transparent;border-radius:13px;outline:none;font-size:14px;transition:border-color .15s,box-shadow .15s}.wl-searchbox input::placeholder{color:var(--wl-sub);opacity:.72}.wl-searchbox input:focus{border-color:color-mix(in srgb,var(--wl-accent) 55%,var(--wl-line));box-shadow:0 0 0 3px color-mix(in srgb,var(--wl-accent) 12%,transparent);background:var(--wl-card)}
+.wl-select{height:44px;border:1px solid var(--wl-line);border-radius:11px;padding:0 31px 0 11px;color:var(--wl-text);background:var(--wl-card);outline:none;font-size:12.5px;max-width:190px}.wl-select:focus{border-color:var(--wl-accent)}.wl-collectionbar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:15px}.wl-facet-label{font-size:11px;color:var(--wl-sub);font-weight:650;letter-spacing:.07em;margin-right:4px}.wl-tab{border:1px solid transparent;border-radius:999px;background:transparent;color:var(--wl-sub);padding:6px 12px;font-size:12.5px;line-height:1.3;font-weight:600}.wl-tab:hover{background:var(--wl-card2);color:var(--wl-text)}.wl-tab.active{color:var(--wl-accent);background:color-mix(in srgb,var(--wl-accent) 10%,var(--wl-card));border-color:color-mix(in srgb,var(--wl-accent) 23%,var(--wl-card))}.wl-count{font-size:11px;opacity:.68;margin-left:4px;font-variant-numeric:tabular-nums}
+.wl-filters{display:flex;flex-direction:column;gap:10px;margin-top:13px;padding-top:13px;border-top:1px dashed var(--wl-line)}.wl-filterline{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.wl-chip{border:1px solid var(--wl-line);border-radius:9px;background:transparent;color:var(--wl-sub);padding:5px 10px;font-size:11.5px;line-height:1.35;font-weight:550}.wl-chip:hover{color:var(--wl-text);border-color:color-mix(in srgb,var(--wl-accent) 30%,var(--wl-line))}.wl-chip.active{color:var(--wl-accent);background:color-mix(in srgb,var(--wl-accent) 8%,transparent);border-color:color-mix(in srgb,var(--wl-accent) 30%,var(--wl-line));font-weight:650}.wl-toolbar{display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap;padding:9px 8px 5px}.wl-result-summary{font-size:12.5px;color:var(--wl-sub);line-height:1.4}.wl-result-summary strong{color:var(--wl-text);font-weight:680}.wl-clearbtn{border:0;background:transparent;color:var(--wl-accent);font-size:12px;padding:5px 8px}.wl-clearbtn:hover{text-decoration:underline}
+.wl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr));gap:15px;margin-top:10px}.wl-card{display:flex;flex-direction:column;min-height:222px;border:1px solid var(--wl-line);border-radius:19px;padding:19px 20px 16px;background:var(--wl-card);cursor:pointer;outline:none;transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease;position:relative;overflow:hidden}.wl-card:hover,.wl-card:focus-visible{transform:translateY(-3px);border-color:color-mix(in srgb,var(--wl-accent) 40%,var(--wl-line));box-shadow:0 17px 32px rgba(39,52,106,.11)}.wl-card:focus-visible{box-shadow:0 0 0 3px color-mix(in srgb,var(--wl-accent) 25%,transparent),0 17px 32px rgba(39,52,106,.11)}
+  .wl-card-top{display:flex;align-items:center;justify-content:space-between;gap:9px;margin-bottom:10px}.wl-badge{display:inline-flex;align-items:center;max-width:100%;border-radius:7px;padding:4px 7px;font-size:10.5px;line-height:1.2;font-weight:650;color:var(--wl-accent);background:color-mix(in srgb,var(--wl-accent) 9%,transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wl-badge.neutral{color:var(--wl-sub);background:var(--wl-card2)}.wl-badge-btn{appearance:none;border:0;font-family:inherit;cursor:pointer}.wl-badge-btn:focus-visible{outline:2px solid var(--wl-accent);outline-offset:2px}.wl-card .wl-badge{font-size:14px;line-height:1.2;font-weight:650}.wl-card h3{font-size:16px;line-height:1.52;letter-spacing:-.011em;font-weight:700;margin:0 0 8px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}.wl-tags{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 9px}.wl-tag{display:inline-block;max-width:100%;padding:2px 6px;border-radius:5px;background:var(--wl-card2);color:var(--wl-muted);font-size:10px;line-height:1.45;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wl-abstract{font-size:12.5px;line-height:1.76;color:var(--wl-sub);margin:0;white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;flex:1}.wl-card-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding-top:11px;border-top:1px solid color-mix(in srgb,var(--wl-line) 70%,transparent);font-size:10.8px;color:var(--wl-sub)}.wl-card-meta{display:flex;align-items:center;gap:7px;white-space:nowrap;overflow:hidden}.wl-sep{opacity:.35}.wl-arrow{display:inline-flex;width:25px;height:25px;align-items:center;justify-content:center;border-radius:50%;background:var(--wl-card2);color:var(--wl-sub);transition:all .18s;flex:none}.wl-card:hover .wl-arrow{background:color-mix(in srgb,var(--wl-accent) 18%,var(--wl-card));color:var(--wl-accent);transform:translateX(1px)}
+.wl-empty{border:1px dashed var(--wl-line);border-radius:22px;padding:57px 20px;text-align:center;margin-top:13px;color:var(--wl-sub)}.wl-empty strong{display:block;color:var(--wl-text);font-size:17px;margin-bottom:6px}.wl-empty p{font-size:13px;margin:0 0 17px}.wl-sentinel{display:flex;justify-content:center;margin-top:24px}.wl-loadmore{padding:9px 25px;border-radius:999px}.wl-status-page{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;min-height:65vh;color:var(--wl-sub);font-size:13px}.wl-errorbox{max-width:540px;border:1px solid rgba(224,75,90,.28);background:var(--wl-card);border-radius:20px;padding:28px 30px;margin:60px auto;text-align:center;color:var(--wl-sub)}.wl-errorbox h2{font-size:20px;color:var(--wl-text);margin:0 0 8px}.wl-errorbox p{margin:0 0 16px;line-height:1.7}
+.wl-skeleton{height:222px;border-radius:19px;border:1px solid var(--wl-line);background:linear-gradient(100deg,var(--wl-card) 30%,var(--wl-card2) 48%,var(--wl-card) 67%);background-size:300% 100%;animation:wlShimmer 1.5s infinite}@keyframes wlShimmer{from{background-position:100% 0}to{background-position:-100% 0}}
+.wl-overlay{position:fixed;inset:0;z-index:30000;display:flex;align-items:flex-start;justify-content:center;padding:40px 20px;background:rgba(12,19,39,.58);backdrop-filter:blur(7px);overflow:auto;animation:wlFade .16s ease}@keyframes wlFade{from{opacity:0}to{opacity:1}}.wl-modal{width:min(940px,100%);max-height:calc(100vh - 80px);display:flex;flex-direction:column;border:1px solid color-mix(in srgb,var(--wl-line) 90%,#fff 10%);border-radius:24px;background:var(--wl-card);box-shadow:0 35px 100px rgba(3,10,32,.28);overflow:hidden;animation:wlRise .2s ease}@keyframes wlRise{from{opacity:.6;transform:translateY(9px) scale(.99)}to{opacity:1;transform:none}}
+.wl-modal-head{position:relative;padding:26px 29px 21px;border-bottom:1px solid var(--wl-line);background:linear-gradient(120deg,color-mix(in srgb,var(--wl-accent) 9%,var(--wl-card)),var(--wl-card) 62%)}.wl-modal-badges{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.wl-modal h2{font-size:23px;line-height:1.42;letter-spacing:-.022em;margin:0;padding-right:42px;overflow-wrap:anywhere}.wl-close{position:absolute;right:20px;top:20px;width:33px;height:33px;border-radius:50%;border:1px solid var(--wl-line);display:flex;align-items:center;justify-content:center;background:var(--wl-card);color:var(--wl-sub);font-size:20px;line-height:1}.wl-close:hover{color:var(--wl-text);border-color:var(--wl-accent)}
+.wl-modal-body{padding:21px 29px 25px;overflow-y:auto;overscroll-behavior:contain}.wl-callout{border:1px solid color-mix(in srgb,var(--wl-accent) 18%,var(--wl-line));border-radius:15px;padding:14px 16px;background:color-mix(in srgb,var(--wl-accent) 4%,var(--wl-card))}.wl-callout-title{font-size:11px;font-weight:700;color:var(--wl-accent);letter-spacing:.05em;margin-bottom:5px}.wl-callout p{margin:0;font-size:13.5px;line-height:1.82;color:var(--wl-text);white-space:pre-wrap;overflow-wrap:anywhere}.wl-callout.tone2{border-color:var(--wl-line);background:var(--wl-card2)}.wl-callout.tone2 .wl-callout-title{color:var(--wl-sub)}
+.wl-detail-section{margin-top:20px}.wl-section-title{font-size:11.5px;letter-spacing:.08em;color:var(--wl-sub);font-weight:700;margin:0 0 9px}.wl-meta-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.wl-meta-item{border:1px solid var(--wl-line);border-radius:11px;padding:9px 11px;min-width:0}.wl-meta-label{display:block;font-size:10px;color:var(--wl-sub);margin-bottom:2px}.wl-meta-value{display:block;font-size:12px;font-weight:600;overflow-wrap:anywhere}.wl-path{border:1px solid var(--wl-line);border-radius:11px;padding:10px 12px;background:var(--wl-card2);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11.5px;line-height:1.6;overflow-wrap:anywhere;color:var(--wl-sub)}
+.wl-excerpt{border:1px solid var(--wl-line);border-radius:14px;background:var(--wl-card2);padding:16px 18px;margin:0;max-height:400px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.85 ui-sans-serif,system-ui,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--wl-text)}.wl-excerpt-note{font-size:11px;color:var(--wl-sub);margin:8px 0 0}.wl-modal-foot{display:flex;align-items:center;justify-content:space-between;gap:13px;flex-wrap:wrap;padding:16px 29px;border-top:1px solid var(--wl-line);background:var(--wl-card2)}.wl-foot-hint{font-size:11px;color:var(--wl-sub);line-height:1.55}.wl-foot-actions{display:flex;gap:8px}.wl-msg{border-radius:10px;padding:8px 11px;font-size:12px;line-height:1.55;margin-bottom:12px;overflow-wrap:anywhere}.wl-msg.ok{background:rgba(22,163,106,.09);color:#137a53;border:1px solid rgba(22,163,106,.22)}.wl-msg.err{background:rgba(224,75,90,.08);color:#b33546;border:1px solid rgba(224,75,90,.22)}
+.wl-footer{margin-top:29px;text-align:center;color:var(--wl-sub);font-size:11px;letter-spacing:.015em;opacity:.78}.wl-toast{position:fixed;left:50%;bottom:25px;transform:translateX(-50%);z-index:40000;padding:9px 18px;border-radius:999px;background:#172033;color:#fff;font-size:12px;box-shadow:0 8px 30px rgba(0,0,0,.25)}
+@media(max-width:880px){.wl-shell{padding:20px 18px 55px}.wl-hero{padding:26px 22px 23px;border-radius:22px}.wl-title-row{align-items:flex-start;flex-direction:column;gap:15px}.wl-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.wl-stat{padding:15px}.wl-searchrow{flex-wrap:wrap}.wl-searchbox{flex-basis:100%}.wl-select{flex:1;max-width:none;min-width:105px}.wl-modal-head,.wl-modal-body{padding-left:20px;padding-right:20px}.wl-modal-foot{padding-left:20px;padding-right:20px}.wl-meta-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.wl-overlay{padding:14px}.wl-modal{max-height:calc(100vh - 28px);border-radius:19px}.wl-card{min-height:205px}}
+ @media(max-width:470px){.wl-stats{gap:8px}.wl-stat-value{font-size:24px}.wl-result-summary{font-size:11.5px}}
+ @media(prefers-reduced-motion:reduce){.wl-root *{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+.wl-btn.danger{border-color:rgba(224,75,90,.4);color:#d14559;background:rgba(224,75,90,.06)}.wl-btn.danger:hover{border-color:#e04b5a;background:rgba(224,75,90,.11)}.wl-btn.danger-solid{border-color:#d14559;color:#fff;background:#d14559}.wl-btn.danger-solid:hover{border-color:#b83247;background:#b83247}
+.wl-manage-panel{margin-top:20px;padding:17px 18px;border:1px solid var(--wl-line);border-radius:15px;background:var(--wl-card2)}.wl-manage-panel h3{margin:0 0 5px;font-size:13px;color:var(--wl-text)}.wl-manage-note{margin:0 0 14px;font-size:11.5px;color:var(--wl-sub);line-height:1.7}.wl-manage-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:11px}.wl-manage-row label{font-size:12px;color:var(--wl-sub);font-weight:600}.wl-manage-row .wl-select{height:36px;flex:1;min-width:130px}.wl-manage-danger{padding-top:13px;border-top:1px dashed var(--wl-line)}.wl-manage-warning{margin:10px 0 0;padding:10px 12px;border-radius:10px;border:1px solid rgba(224,75,90,.28);background:rgba(224,75,90,.07);color:#c33c50;font-size:12px;line-height:1.65}.wl-manage-panel .wl-msg{margin:12px 0 0}
+.wl-import{width:min(740px,100%)}.wl-import .wl-modal-body{padding-top:19px;padding-bottom:23px}.wl-import-intro{margin:0 0 16px;color:var(--wl-sub);font-size:12.5px;line-height:1.75}.wl-import-section{margin-top:17px}.wl-import-label{display:block;margin:0 0 7px;font-size:12px;color:var(--wl-text);font-weight:650}.wl-mode-row{display:flex;gap:9px;flex-wrap:wrap}.wl-mode-btn{flex:1;min-width:170px;text-align:left;border:1px solid var(--wl-line);border-radius:12px;padding:11px 13px;background:var(--wl-card);color:var(--wl-text);font-size:12.5px;font-weight:650}.wl-mode-btn small{display:block;margin-top:3px;font-size:10.5px;font-weight:400;color:var(--wl-sub);line-height:1.5}.wl-mode-btn.active{border-color:color-mix(in srgb,var(--wl-accent) 50%,var(--wl-line));background:color-mix(in srgb,var(--wl-accent) 7%,var(--wl-card))}.wl-import-pickrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}.wl-import-count{font-size:11.5px;color:var(--wl-sub)}.wl-pick-list{max-height:135px;overflow:auto;border:1px solid var(--wl-line);border-radius:11px;background:var(--wl-card2);padding:8px 11px;margin-top:9px;font:11.5px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--wl-sub);overflow-wrap:anywhere}.wl-import-grid{display:grid;grid-template-columns:minmax(170px,1fr);gap:5px;margin-top:7px}.wl-import-collection{height:40px;max-width:none;width:100%}.wl-import-input{width:100%;box-sizing:border-box;height:40px;border:1px solid var(--wl-line);border-radius:11px;padding:0 12px;background:var(--wl-card);color:var(--wl-text);outline:none}.wl-import-input:focus{border-color:var(--wl-accent)}.wl-import-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:20px;flex-wrap:wrap}.wl-import-progress{margin-top:15px;padding:12px 14px;border:1px solid var(--wl-line);border-radius:12px;background:var(--wl-card2);font-size:12.5px;line-height:1.7;color:var(--wl-text)}.wl-import-progress .wl-spin{margin-right:7px;vertical-align:-2px}.wl-import-totals{display:flex;flex-wrap:wrap;gap:6px 13px;margin:8px 0 0;color:var(--wl-sub);font-size:11.5px}.wl-import-totals strong{color:var(--wl-text)}
+`;
+
+    const LIST_CSS = `
+.wl-toolbar-right{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.wl-layoutswitcher{display:inline-flex;align-items:center;gap:2px;padding:3px;border:1px solid var(--wl-line);border-radius:11px;background:var(--wl-card2)}
+.wl-layoutbtn{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--wl-sub);padding:5px 9px;font-size:11.5px;line-height:1.35;font-weight:600;transition:background .15s,color .15s,border-color .15s}
+.wl-layoutbtn:hover{color:var(--wl-text)}.wl-layoutbtn.active{color:var(--wl-accent);background:var(--wl-card);border-color:color-mix(in srgb,var(--wl-accent) 23%,var(--wl-line));box-shadow:0 2px 6px rgba(30,45,90,.07)}
+.wl-layoutbtn:focus-visible{outline:2px solid var(--wl-accent);outline-offset:1px}.wl-layoutbtn[disabled]{opacity:.55;cursor:wait}
+.wl-list{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.wl-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:20px;min-height:92px;border:1px solid var(--wl-line);border-radius:15px;padding:12px 16px;background:var(--wl-card);cursor:pointer;outline:none;transition:border-color .16s,box-shadow .16s,background .16s}
+.wl-row:hover,.wl-row:focus-visible{border-color:color-mix(in srgb,var(--wl-accent) 40%,var(--wl-line));background:color-mix(in srgb,var(--wl-accent) 4%,var(--wl-card));box-shadow:0 8px 22px rgba(39,52,106,.08)}.wl-row:focus-visible{box-shadow:0 0 0 3px color-mix(in srgb,var(--wl-accent) 25%,transparent),0 8px 22px rgba(39,52,106,.08)}
+.wl-row-main{min-width:0}.wl-row-top{display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin-bottom:5px}
+.wl-row .wl-badge{font-size:11.5px;line-height:1.25;padding:3px 7px}.wl-row-tags{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px;margin-left:5px}.wl-row-tags .wl-tag{font-size:10px;padding:2px 6px}
+.wl-row-title{font-size:15.5px;line-height:1.45;letter-spacing:-.009em;font-weight:680;margin:0 0 3px;overflow-wrap:anywhere;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.wl-row-abstract{font-size:12px;line-height:1.62;color:var(--wl-sub);margin:0;overflow-wrap:anywhere;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wl-row-side{display:flex;align-items:center;gap:14px;flex:none;padding-left:6px}.wl-row-meta{display:flex;align-items:center;gap:7px;flex-wrap:wrap;justify-content:flex-end;font-size:11px;color:var(--wl-sub);line-height:1.55;white-space:nowrap}.wl-row:hover .wl-arrow,.wl-row:focus-visible .wl-arrow{color:var(--wl-accent);background:color-mix(in srgb,var(--wl-accent) 12%,var(--wl-card))}
+@media(max-width:760px){.wl-row{grid-template-columns:minmax(0,1fr);gap:8px;padding:12px 14px}.wl-row-side{justify-content:space-between;padding-left:0}.wl-row-meta{justify-content:flex-start}.wl-row-title{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.wl-row-abstract{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}}
+@media(max-width:470px){.wl-layoutbtn span{display:none}.wl-layoutbtn{padding:6px 8px}}
+@media(prefers-reduced-motion:reduce){.wl-row,.wl-layoutbtn{transition:none}}
+`;
+
+    const SEARCH_CSS = `
+.wl-searchmodes{display:inline-flex;align-items:center;gap:3px;padding:3px;border:1px solid var(--wl-line);border-radius:12px;background:var(--wl-card2);flex:none}
+.wl-searchmode{height:40px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--wl-sub);padding:0 11px;font-size:12px;line-height:1.35;font-weight:600;white-space:nowrap;transition:background .15s,color .15s,border-color .15s}
+.wl-searchmode:hover{border-color:var(--wl-line);color:var(--wl-text)}.wl-searchmode.active{border-color:color-mix(in srgb,var(--wl-accent) 25%,var(--wl-line));background:var(--wl-card);color:var(--wl-accent);box-shadow:0 2px 6px rgba(30,45,90,.07)}.wl-searchmode:focus-visible{outline:2px solid var(--wl-accent);outline-offset:1px}
+.wl-searchbtn{min-width:86px;flex:none;padding-left:15px;padding-right:15px}.wl-searchbtn .wl-spin{width:14px;height:14px}
+.wl-searchwarning{display:flex;align-items:flex-start;gap:8px;margin:10px 3px 0;padding:10px 13px;border:1px solid rgba(218,158,53,.34);border-radius:11px;background:rgba(218,158,53,.08);color:var(--wl-sub);font-size:12px;line-height:1.7;overflow-wrap:anywhere}.wl-searchwarning strong{color:#d69525;font-weight:700;white-space:nowrap}
+.wl-searchwait{display:flex;align-items:flex-start;gap:12px;margin-top:12px;padding:24px 22px;border:1px solid var(--wl-line);border-radius:16px;background:var(--wl-card);color:var(--wl-sub)}.wl-searchwait strong{display:block;margin-bottom:4px;color:var(--wl-text);font-size:14px}.wl-searchwait p{margin:0;font-size:12.5px;line-height:1.75}.wl-searchwait>.wl-spin{flex:none;margin-top:4px;color:var(--wl-accent)}
+.wl-searchfail{border-color:rgba(224,75,90,.33);background:rgba(224,75,90,.055)}.wl-searchfail strong{color:#d14559}.wl-searchfail p{flex:1;overflow-wrap:anywhere}.wl-searchfail .wl-btn{flex:none}
+.wl-searchhint{background:color-mix(in srgb,var(--wl-accent) 4%,var(--wl-card))}.wl-searchhint>svg{flex:none;color:var(--wl-accent)}
+.wl-search-empty{padding:48px 20px}.wl-search-empty p{margin-bottom:0}.wl-search-empty .wl-btn{margin-top:15px}
+@media(max-width:1080px){.wl-searchrow{flex-wrap:wrap}.wl-searchbox{flex-basis:100%}}
+@media(max-width:470px){.wl-searchmodes{width:100%}.wl-searchmode{flex:1}.wl-searchbtn{flex:1}.wl-searchwarning{flex-direction:column;gap:2px}}
+@media(prefers-reduced-motion:reduce){.wl-searchmode{transition:none}}
+`;
+
+    function ensureStyle() {
+      let el = document.getElementById('wl-browser-style');
+      if (!el) {
+        el = document.createElement('style');
+        el.id = 'wl-browser-style';
+        document.head.appendChild(el);
+      }
+      const allCss = CSS + LIST_CSS + SEARCH_CSS;
+      if (el.textContent !== allCss) el.textContent = allCss;
+    }
+
+    function Icon({ size = 17, children, style, ...rest }) {
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', style, ...rest,
+      }, children);
+    }
+    function SearchIcon(props) { return h(Icon, props, h('circle', { cx: 11, cy: 11, r: 7 }), h('path', { d: 'm20 20-3.5-3.5' })); }
+    function RefreshIcon({ spinning, ...props }) {
+      return h(Icon, { ...props, className: spinning ? 'wl-spin' : undefined },
+        h('path', { d: 'M20 6v5h-5' }), h('path', { d: 'M4 18v-5h5' }),
+        h('path', { d: 'M6.1 9a7 7 0 0 1 11.6-2.5L20 9M4 15l2.3 2.5A7 7 0 0 0 18 15' }));
+    }
+    function ArrowIcon(props) { return h(Icon, props, h('path', { d: 'M5 12h14M13 6l6 6-6 6' })); }
+    function CardViewIcon(props) { return h(Icon, props, h('rect', { x: 3, y: 4, width: 18, height: 7, rx: 2 }), h('rect', { x: 3, y: 14, width: 8, height: 6, rx: 2 }), h('rect', { x: 13, y: 14, width: 8, height: 6, rx: 2 })); }
+    function ListViewIcon(props) { return h(Icon, props, h('path', { d: 'M8 6h13M8 12h13M8 18h13' }), h('circle', { cx: 3.5, cy: 6, r: .8, fill: 'currentColor', stroke: 'none' }), h('circle', { cx: 3.5, cy: 12, r: .8, fill: 'currentColor', stroke: 'none' }), h('circle', { cx: 3.5, cy: 18, r: .8, fill: 'currentColor', stroke: 'none' })); }
+    function FolderIcon(props) { return h(Icon, props, h('path', { d: 'M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z' })); }
+    function BookIcon(props) { return h(Icon, props, h('path', { d: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20' }), h('path', { d: 'M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z' })); }
+    function LayersIcon(props) { return h(Icon, props, h('path', { d: 'm12 2 10 5-10 5L2 7Z' }), h('path', { d: 'm2 12 10 5 10-5M2 17l10 5 10-5' })); }
+    function CheckIcon(props) { return h(Icon, props, h('path', { d: 'm4 12 5 5L20 6' })); }
+    function ExternalIcon(props) { return h(Icon, props, h('path', { d: 'M14 3h7v7M10 14 21 3M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5' })); }
+    function CloseIcon(props) { return h(Icon, props, h('path', { d: 'm6 6 12 12M18 6 6 18' })); }
+    function PlusIcon(props) { return h(Icon, props, h('path', { d: 'M12 5v14M5 12h14' })); }
+    function InfoIcon(props) { return h(Icon, props, h('circle', { cx: 12, cy: 12, r: 9 }), h('path', { d: 'M12 11v5M12 8h.01' })); }
+    function ChevronDownIcon(props) { return h(Icon, props, h('path', { d: 'm6 9 6 6 6-6' })); }
+    function TrashIcon(props) { return h(Icon, props, h('path', { d: 'M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5' })); }
+
+    async function request(path, options = {}) {
+      let response;
+      try { response = await fetch(API + path, { credentials: 'same-origin', ...options }); }
+      catch (error) {
+        if (error && error.name === 'AbortError') throw error;
+        throw new Error('无法连接到 DSH 服务，请确认桌面端仍在运行');
+      }
+      const contentType = response.headers.get('content-type') || '';
+      let data = null;
+      try { data = contentType.includes('json') ? await response.json() : await response.text(); }
+      catch { data = null; }
+      if (!response.ok) throw new Error(data && typeof data === 'object' && data.error ? data.error : `请求失败（HTTP ${response.status}）`);
+      if (typeof data === 'string') throw new Error('服务返回了非预期内容，请重新打开知识库面板');
+      return data;
+    }
+
+    const formatNumber = (value) => Number.isFinite(Number(value)) ? Number(value).toLocaleString('zh-CN') : '—';
+    function compactNumber(value) {
+      const n = Number(value);
+      if (!Number.isFinite(n) || n < 0) return '—';
+      if (n >= 100000000) return `${(n / 100000000).toLocaleString('zh-CN', { maximumFractionDigits: 2 })} 亿`;
+      if (n >= 10000) return `${(n / 10000).toLocaleString('zh-CN', { maximumFractionDigits: 1 })} 万`;
+      return formatNumber(n);
+    }
+    function formatBytes(bytes) {
+      const n = Number(bytes);
+      if (!Number.isFinite(n) || n <= 0) return '—';
+      if (n < 1024) return `${n} B`;
+      if (n < 1024 ** 2) return `${(n / 1024).toFixed(1)} KB`;
+      return `${(n / 1024 ** 2).toFixed(2)} MB`;
+    }
+    function formatDate(value) {
+      if (!value) return '—';
+      const d = new Date(value);
+      if (Number.isNaN(d.getTime())) return '—';
+      return new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+    }
+    function formatTime(value) {
+      if (!value) return '—';
+      const d = new Date(value);
+      if (Number.isNaN(d.getTime())) return '—';
+      return new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+    }
+    function shortDomain(value) {
+      if (!value) return '未分类';
+      return String(value).replace(/^\d{2}_/, '').replace(/^LS-DYNA /, 'LS-DYNA ');
+    }
+    function abstractLabel(source) { return source === 'source-abstract' ? '原文摘要' : '正文节录'; }
+    function keywordTags(doc, limit = Infinity) {
+      const typeParts = new Set(['PDF', 'CAJ', 'Word', 'Excel', 'PowerPoint', 'Markdown', 'TXT', 'HTML', 'OCR', '旧库', '原文']);
+      const isFileTypeTag = (tag) => tag === doc.format || String(tag).split(/\s*·\s*/).every((part) => typeParts.has(part));
+      return [...new Set(doc.tags || [])]
+        .filter((tag) => tag && tag !== doc.domain && !isFileTypeTag(tag))
+        .slice(0, limit);
+    }
+    const RUNTIME_TONE = {
+      ready: 'green', unavailable: 'red', disabled: 'orange', error: 'red', loading: 'yellow',
+      unloaded: 'gray', stopped: 'gray', stopping: 'yellow',
+    };
+    const DEFAULT_RUNTIME_MODELS = {
+      embedding: 'Nemotron-3-Embed-1B-BF16',
+      reranker: 'Qwen3-Reranker-0.6B',
+      ocr: 'MinerU 4.4.6',
+    };
+    function runtimeModelNames(runtime) {
+      const e = runtime?.embedding || {};
+      const r = runtime?.reranker || {};
+      const o = runtime?.ocr || {};
+      const mineru = String(o.engine || '').match(/MinerU(?:\s+\d[\w.+-]*)?/i);
+      return {
+        embedding: e.model || DEFAULT_RUNTIME_MODELS.embedding,
+        reranker: r.model || DEFAULT_RUNTIME_MODELS.reranker,
+        ocr: mineru ? mineru[0] : DEFAULT_RUNTIME_MODELS.ocr,
+      };
+    }
+    const LIVE_STATES = new Set(['ready', 'loading', 'error', 'unloaded', 'stopping']);
+    function applyRuntimeHeartbeat(runtime, heartbeat) {
+      if (!runtime || !heartbeat) return runtime;
+      const next = { ...runtime, error: null, checkedAt: new Date().toISOString() };
+      for (const key of ['embedding', 'reranker', 'ocr']) {
+        const hb = heartbeat[key];
+        if (!hb || typeof hb.state !== 'string') continue;
+        const current = next[key] || {};
+        const item = {
+          ...current, lifecycle: hb.state, lifecycleError: hb.error ?? null,
+          loadedAt: hb.readyAt ?? null, loadMs: hb.loadMs ?? null,
+        };
+        if (key === 'embedding') {
+          if (current.available !== false && current.backend === 'nemotron' && LIVE_STATES.has(hb.state)) item.state = hb.state;
+        } else if (key === 'reranker') {
+          if (current.enabled && current.available && LIVE_STATES.has(hb.state)) item.state = hb.state;
+        } else if (current.enabled && current.available) {
+          item.state = { ready: 'ready', starting: 'loading', stopping: 'stopping', error: 'error' }[hb.state] || (hb.state === 'checking' ? current.state || 'loading' : 'stopped');
+        }
+        next[key] = item;
+      }
+      return next;
+    }
+    function runtimePills(runtime, loading = false, requestError = '') {
+      const names = [['embedding', '嵌入模型'], ['reranker', '重排模型'], ['ocr', 'OCR']];
+      const modelNames = runtimeModelNames(runtime);
+      const pill = (key, name, state, tone, status, detail) => ({
+        key, state, tone, label: `${name} · ${modelNames[key]}`, status, detail,
+      });
+      if (loading) return names.map(([key, name]) => pill(key, name, 'loading', 'yellow', '正在检测…', '正在检测本地模型、运行时与索引状态'));
+      const error = requestError || runtime?.error;
+      if (error) return names.map(([key, name]) => pill(key, name, 'error', 'red', '检测失败', `运行状态检测失败：${String(error)}`));
+
+      const e = runtime?.embedding || {};
+      const r = runtime?.reranker || {};
+      const o = runtime?.ocr || {};
+      const eState = e.state || (e.ready === true && e.modelAvailable !== false ? 'ready' : 'unavailable');
+      const rState = r.state || (!r.enabled ? 'disabled' : r.available ? 'ready' : 'unavailable');
+      const oState = o.state || (!o.enabled ? 'disabled' : o.available ? 'ready' : 'unavailable');
+      const lifecycleError = (item) => item.lifecycleError || item.reason || '未知错误';
+      const embedding = eState === 'ready'
+        ? { status: '运行中', detail: `已加载常驻 · 语义嵌入可用 · ${e.provider || '本地'} · ${formatNumber(e.documents)} 篇 / ${formatNumber(e.chunks)} 块` }
+        : eState === 'loading'
+          ? { status: '正在加载…', detail: '正在将本地嵌入模型载入内存与显存，完成后语义检索可用' }
+          : eState === 'unloaded' || eState === 'stopped'
+            ? { status: '未运行', detail: '常驻模型当前未占用内存；进入知识库页面或进行语义检索时会自动加载' }
+            : eState === 'stopping'
+              ? { status: '正在卸载…', detail: '离开知识库一段时间后正在释放嵌入模型占用的内存与显存' }
+              : eState === 'error'
+                ? { status: '加载失败', detail: `常驻模型加载失败：${lifecycleError(e)}。重新进入知识库可重试；若持续失败请检查模型环境。` }
+                : eState === 'unavailable'
+                  ? { status: '不可用', detail: `${e.reason || '原因未知'}。向量索引：${e.ready ? '文件完整' : '未就绪或不完整'}；模型环境：${e.modelAvailable ? '可用' : '不可用'}。` }
+                  : eState === 'disabled'
+                    ? { status: '已停用', detail: '嵌入模型已被用户主动停用' }
+                    : { status: '状态未知', detail: '未能取得嵌入模型与索引状态' };
+      const reranker = rState === 'ready'
+        ? { status: '运行中', detail: `已加载常驻 · 重排可用 · 候选前 ${formatNumber(r.candidates)} 条 · 最长 ${formatNumber(r.maxLength)} tokens` }
+        : rState === 'disabled'
+          ? { status: '已停用', detail: '当前配置未启用重排；检索会直接使用召回顺序' }
+          : rState === 'loading'
+            ? { status: '正在加载…', detail: '正在将本地重排模型载入内存与显存' }
+            : rState === 'unloaded' || rState === 'stopped'
+              ? { status: '未运行', detail: '重排已启用，当前未占用内存；进入知识库页面或进行语义检索时会自动加载' }
+              : rState === 'stopping'
+                ? { status: '正在卸载…', detail: '离开知识库一段时间后正在释放重排模型占用的内存与显存' }
+                : rState === 'error'
+                  ? { status: '加载失败', detail: `常驻模型加载失败：${lifecycleError(r)}。重新进入知识库可重试；若持续失败请检查模型环境。` }
+                  : rState === 'unavailable'
+                    ? { status: '不可用', detail: `重排已启用但不可用：${r.reason || '原因未知'}，检索会降级为不使用重排。` }
+                    : { status: '状态未知', detail: '未能取得重排模型状态' };
+      const ocr = oState === 'ready'
+        ? { status: '运行中', detail: `${o.engine || '本地 OCR 引擎'} · 正在处理新增文献所需服务` }
+        : oState === 'disabled'
+          ? { status: '已停用', detail: '当前配置未启用 OCR' }
+          : oState === 'loading'
+            ? { status: '正在加载…', detail: '正在启动本地 MinerU 服务，仅用于新增知识时处理扫描件' }
+            : oState === 'stopping'
+              ? { status: '正在卸载…', detail: '文献处理已结束，正在释放 MinerU 占用的内存与显存' }
+              : oState === 'stopped' || oState === 'unloaded'
+                ? { status: '未运行', detail: '当前未运行、不占用内存；点击“新增知识”处理文献时才会加载，完成后自动关闭' }
+                : oState === 'error'
+                  ? { status: '运行异常', detail: `本地 MinerU 服务异常：${lifecycleError(o)}` }
+                  : oState === 'unavailable'
+                    ? { status: '不可用', detail: `OCR 已启用但不可用：${o.reason || '原因未知'}。${o.engine || ''}` }
+                    : { status: '状态未知', detail: '未能取得 OCR 状态' };
+      return [
+        pill('embedding', '嵌入模型', eState, RUNTIME_TONE[eState] || 'red', embedding.status, embedding.detail),
+        pill('reranker', '重排模型', rState, RUNTIME_TONE[rState] || 'red', reranker.status, reranker.detail),
+        pill('ocr', 'OCR', oState, RUNTIME_TONE[oState] || 'red', ocr.status, ocr.detail),
+      ];
+    }
+    function RuntimeStatus({ runtime, loading = false, error = '' }) {
+      const [popup, setPopup] = useState(null);
+      const pills = runtimePills(runtime, loading, error);
+      const place = (event, key) => {
+        const viewportWidth = window.innerWidth || 1280;
+        const viewportHeight = window.innerHeight || 720;
+        const width = Math.min(360, viewportWidth - 24);
+        const left = Math.max(12, Math.min(event.clientX + 14, viewportWidth - width - 12));
+        const top = event.clientY > viewportHeight - 120 ? Math.max(12, event.clientY - 112) : event.clientY + 18;
+        return { key, left, top, width };
+      };
+      const active = popup ? pills.find((pill) => pill.key === popup.key) : null;
+      return h(React.Fragment, null,
+        pills.map((pill) => h('span', {
+          key: pill.key, className: `wl-runtime-pill wl-runtime-${pill.tone}`, 'data-runtime': pill.key,
+          'data-state': pill.state, 'data-tone': pill.tone, 'aria-label': `${pill.label}。${pill.status}。${pill.detail}`,
+          onMouseEnter: (event) => setPopup(place(event, pill.key)),
+          onMouseMove: (event) => setPopup((current) => current && current.key === pill.key ? place(event, pill.key) : current),
+          onMouseLeave: () => setPopup((current) => current && current.key === pill.key ? null : current),
+        }, h('span', { className: `wl-dot ${pill.tone}`, 'aria-hidden': 'true' }), pill.label)),
+        popup && active ? (() => {
+          const tip = h('div', {
+          className: 'wl-runtime-pop', role: 'tooltip',
+          style: { left: `${popup.left}px`, top: `${popup.top}px`, width: `${popup.width}px` },
+          }, h('div', { className: 'wl-runtime-pop-head' }, h('span', { className: `wl-dot ${active.tone}`, 'aria-hidden': 'true' }), active.label),
+          h('div', { className: 'wl-runtime-pop-status' }, active.status),
+          h('div', { className: 'wl-runtime-pop-detail' }, active.detail));
+          const portalRoot = document.querySelector('.wl-root');
+          return createPortal && portalRoot ? createPortal(tip, portalRoot) : tip;
+        })() : null);
+    }
+
+    function SidebarIcon({ size = 16 }) {
+      return h(Icon, { size }, h('path', { d: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20' }),
+        h('path', { d: 'M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z' }),
+        h('path', { d: 'M8 7h8M8 11h6', strokeWidth: 1.5 }));
+    }
+
+    function EmptyState({ cleared, onClear }) {
+      return h('div', { className: 'wl-empty' },
+        h(BookIcon, { size: 34, style: { opacity: 0.48, marginBottom: 10 } }),
+        h('strong', null, '没有找到匹配的知识文档'),
+        h('p', null, '可以缩短搜索词，或切换集合、领域标签与格式。'),
+        h('button', { type: 'button', className: 'wl-btn primary', onClick: onClear }, '清空筛选条件'));
+    }
+
+    function DocumentModal({ id, onClose, collections = [], onManaged }) {
+      const [detail, setDetail] = useState(null);
+      const [error, setError] = useState('');
+      const [opening, setOpening] = useState(false);
+      const [message, setMessage] = useState(null);
+      const [manageOpen, setManageOpen] = useState(false);
+      const [target, setTarget] = useState('');
+      const [confirmDelete, setConfirmDelete] = useState(false);
+      const [busy, setBusy] = useState('');
+      const [manageError, setManageError] = useState('');
+      const dialogRef = useRef(null);
+      useEffect(() => {
+        let live = true;
+        setDetail(null); setError(''); setMessage(null);
+        setManageOpen(false); setTarget(''); setConfirmDelete(false); setBusy(''); setManageError('');
+        request(`/document?id=${encodeURIComponent(id)}`).then((data) => {
+          if (!live) return;
+          setDetail(data);
+          const names = collections.map((item) => item.name).filter((name) => name && name !== data.collection);
+          setTarget(names[0] || '');
+        })
+          .catch((err) => { if (live) setError(err.message || String(err)); });
+        return () => { live = false; };
+      }, [id, collections]);
+      useEffect(() => {
+        const oldOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        const onKey = (event) => { if (event.key === 'Escape') onClose(); };
+        window.addEventListener('keydown', onKey);
+        const timer = setTimeout(() => { try { dialogRef.current?.focus({ preventScroll: true }); } catch { /* optional */ } }, 0);
+        return () => { clearTimeout(timer); document.body.style.overflow = oldOverflow; window.removeEventListener('keydown', onKey); };
+      }, [onClose]);
+
+      const openOriginal = async () => {
+        if (!detail || opening) return;
+        setOpening(true); setMessage(null);
+        try {
+          const result = await request('/open', {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: detail.id }),
+          });
+          setMessage({ ok: true, text: `已交给系统默认应用打开：${result.opened || detail.title}` });
+        } catch (err) { setMessage({ ok: false, text: err.message || String(err) }); }
+        finally { setOpening(false); }
+      };
+
+      const otherCollections = collections.map((item) => item.name).filter((name) => name && name !== detail?.collection);
+      const moveDocument = async () => {
+        if (!detail || !target || busy) return;
+        setBusy('move'); setManageError('');
+        try {
+          const result = await request('/move', {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: detail.id, target }),
+          });
+          if (typeof onManaged === 'function') onManaged(result, 'moved');
+          else onClose();
+        } catch (err) { setManageError(err.message || String(err)); }
+        finally { setBusy(''); }
+      };
+      const deleteDocument = async () => {
+        if (!detail || busy) return;
+        setBusy('delete'); setManageError('');
+        try {
+          const result = await request('/delete', {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: detail.id }),
+          });
+          if (typeof onManaged === 'function') onManaged(result, 'deleted');
+          else onClose();
+        } catch (err) { setManageError(err.message || String(err)); setBusy(''); }
+      };
+
+      const managePanel = manageOpen && detail ? h('div', { className: 'wl-manage-panel' },
+        h('h3', null, '管理文档'),
+        h('p', { className: 'wl-manage-note' }, '移动或删除只影响知识库中的 Markdown 文档及向量索引，不会删除磁盘上的原始文献。'),
+        otherCollections.length ? h('div', { className: 'wl-manage-row' },
+          h('label', { htmlFor: 'wl-move-target' }, '移动到集合'),
+          h('select', { id: 'wl-move-target', className: 'wl-select', value: target, onChange: (event) => setTarget(event.target.value), 'aria-label': '移动到集合', disabled: !!busy },
+            otherCollections.map((name) => h('option', { key: name, value: name }, name))),
+          h('button', { type: 'button', className: 'wl-btn primary', onClick: moveDocument, disabled: !target || !!busy },
+            busy === 'move' ? h('span', { className: 'wl-spin' }) : null, busy === 'move' ? '正在移动…' : '移动到该集合')) : null,
+        h('div', { className: 'wl-manage-row wl-manage-danger' },
+          !confirmDelete ? h('button', { type: 'button', className: 'wl-btn danger', onClick: () => setConfirmDelete(true), disabled: !!busy },
+            h(TrashIcon, { size: 14 }), '删除文献')
+            : h(React.Fragment, null,
+              h('button', { type: 'button', className: 'wl-btn danger-solid', onClick: deleteDocument, disabled: !!busy },
+                busy === 'delete' ? h('span', { className: 'wl-spin' }) : h(TrashIcon, { size: 14 }), busy === 'delete' ? '正在删除…' : '确认删除'),
+              h('button', { type: 'button', className: 'wl-btn ghost', onClick: () => setConfirmDelete(false), disabled: !!busy }, '取消'))),
+        confirmDelete ? h('p', { className: 'wl-manage-warning' }, `将从知识库永久删除《${detail.title}》及其向量索引；原始文件不会被删除，之后仍可重新导入。`) : null,
+        manageError ? h('div', { className: 'wl-msg err' }, `管理失败：${manageError}`) : null) : null;
+
+      return h('div', {
+        className: 'wl-overlay', role: 'presentation',
+        onMouseDown: (event) => { if (event.target === event.currentTarget) onClose(); },
+      }, h('section', {
+        ref: dialogRef, tabIndex: -1, className: 'wl-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': detail?.title || '文档详情',
+        style: { outline: 'none' },
+      },
+      h('header', { className: 'wl-modal-head' },
+        h('div', { className: 'wl-modal-badges' },
+          detail ? [h('span', { key: 'collection', className: 'wl-badge' }, detail.collection),
+            detail.domain ? h('span', { key: 'domain', className: 'wl-badge neutral' }, shortDomain(detail.domain)) : null,
+            detail.ocr ? h('span', { key: 'ocr', className: 'wl-badge neutral' }, 'OCR 识别') : null] : null),
+        h('h2', null, detail?.title || '正在读取文档详情…'),
+        h('button', { type: 'button', className: 'wl-close', 'aria-label': '关闭详情', title: '关闭 (Esc)', onClick: onClose }, h(CloseIcon, { size: 16 }))),
+      h('div', { className: 'wl-modal-body' },
+        error ? h('div', { className: 'wl-msg err' }, `读取失败：${error}`) : null,
+        !detail && !error ? h('div', { className: 'wl-status-page', style: { minHeight: '260px' } }, h('span', { className: 'wl-spin' }), '正在读取文档详情…') : null,
+        detail ? [
+          detail.abstract ? h('div', { key: 'abstract', className: `wl-callout${detail.abstractSource === 'source-abstract' ? '' : ' tone2'}` },
+            h('div', { className: 'wl-callout-title' }, abstractLabel(detail.abstractSource)),
+            h('p', null, detail.abstract)) : null,
+          h('div', { key: 'meta', className: 'wl-detail-section' },
+            h('h3', { className: 'wl-section-title' }, '文档信息'),
+            h('div', { className: 'wl-meta-grid' },
+              h('div', { className: 'wl-meta-item' }, h('span', { className: 'wl-meta-label' }, '所属集合'), h('span', { className: 'wl-meta-value' }, detail.collection)),
+              h('div', { className: 'wl-meta-item' }, h('span', { className: 'wl-meta-label' }, '原始格式'), h('span', { className: 'wl-meta-value' }, detail.format || '—')),
+              h('div', { className: 'wl-meta-item' }, h('span', { className: 'wl-meta-label' }, '页数'), h('span', { className: 'wl-meta-value' }, detail.pages ? `${detail.pages} 页` : '—')),
+              h('div', { className: 'wl-meta-item' }, h('span', { className: 'wl-meta-label' }, '字符数'), h('span', { className: 'wl-meta-value' }, formatNumber(detail.chars))),
+              h('div', { className: 'wl-meta-item' }, h('span', { className: 'wl-meta-label' }, '向量分块'), h('span', { className: 'wl-meta-value' }, detail.indexed ? `${formatNumber(detail.chunks)} 块 · 已索引` : '尚未索引')),
+              h('div', { className: 'wl-meta-item' }, h('span', { className: 'wl-meta-label' }, '文档更新'), h('span', { className: 'wl-meta-value' }, formatDate(detail.updatedAt))),
+              h('div', { className: 'wl-meta-item' }, h('span', { className: 'wl-meta-label' }, '原始文件'), h('span', { className: 'wl-meta-value' }, detail.sourcePath ? '已记录，可打开' : '旧库未记录')),
+              h('div', { className: 'wl-meta-item' }, h('span', { className: 'wl-meta-label' }, '标签'), h('span', { className: 'wl-meta-value' }, keywordTags(detail).join(' · ') || '—'))),
+            h('div', { className: 'wl-detail-section' }, h('h3', { className: 'wl-section-title' }, '原始文件位置'),
+              h('div', { className: 'wl-path' }, detail.sourcePath || '该文档由 Markdown 直接维护或来自早期整理，没有可打开的原始文件路径。'))),
+          h('div', { key: 'body', className: 'wl-detail-section' },
+            h('h3', { className: 'wl-section-title' }, detail.truncated ? `正文预览（前 ${formatNumber(detail.previewChars)} 字符）` : '正文预览'),
+            h('pre', { className: 'wl-excerpt' }, detail.text || '（空文档）'),
+            detail.truncated ? h('p', { className: 'wl-excerpt-note' }, `已省略后续内容；完整正文共 ${formatNumber(detail.chars)} 字符，可在原始文件中阅读。`) : null),
+          message ? h('div', { key: 'msg', className: `wl-msg ${message.ok ? 'ok' : 'err'}`, style: { marginTop: 15 } }, message.text) : null,
+          managePanel ? h('div', { key: 'manage' }, managePanel) : null,
+        ] : null),
+      h('footer', { className: 'wl-modal-foot' },
+        h('button', {
+          type: 'button', className: 'wl-btn ghost', disabled: !detail,
+          'aria-expanded': manageOpen ? 'true' : 'false', onClick: () => { setManageOpen((value) => !value); setConfirmDelete(false); setManageError(''); },
+        }, manageOpen ? '收起管理' : '管理'),
+        h('div', { className: 'wl-foot-actions' },
+          h('button', { type: 'button', className: 'wl-btn ghost', onClick: onClose }, '关闭'),
+          h('button', { type: 'button', className: 'wl-btn primary', disabled: !detail?.sourcePath || opening, onClick: openOriginal, title: detail?.sourcePath ? detail.sourcePath : '没有原始文件路径' },
+            opening ? h('span', { className: 'wl-spin' }) : h(ExternalIcon, { size: 15 }),
+            opening ? '正在打开…' : '打开原始文件')))));
+    }
+
+    function ImportDialog({ collections = [], onClose, onImported }) {
+      const names = collections.map((item) => item.name).filter(Boolean);
+      const initialChoice = names.includes('文献') ? '文献' : names[0] || '__new__';
+      const [mode, setMode] = useState('files');
+      const [chosen, setChosen] = useState(initialChoice);
+      const [newCollection, setNewCollection] = useState('');
+      const [paths, setPaths] = useState([]);
+      const [picking, setPicking] = useState(false);
+      const [starting, setStarting] = useState(false);
+      const [job, setJob] = useState(null);
+      const [error, setError] = useState('');
+      const dialogRef = useRef(null);
+      const running = job?.state === 'running';
+      const busy = picking || starting || running;
+      const collectionName = chosen === '__new__' ? newCollection.trim() : chosen;
+      const collectionValid = !!collectionName && collectionName !== 'all' && collectionName.length <= 40
+        && !/[\\/:*?"<>|]/.test(collectionName) && !collectionName.includes('..');
+
+      useEffect(() => {
+        const oldOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        const onKey = (event) => { if (event.key === 'Escape' && !running) onClose(); };
+        window.addEventListener('keydown', onKey);
+        const timer = setTimeout(() => { try { dialogRef.current?.focus({ preventScroll: true }); } catch { /* optional */ } }, 0);
+        return () => { clearTimeout(timer); document.body.style.overflow = oldOverflow; window.removeEventListener('keydown', onKey); };
+      }, [onClose, running]);
+
+      useEffect(() => {
+        if (!job || job.state !== 'running') return undefined;
+        let live = true;
+        let timer = null;
+        const tick = async () => {
+          try {
+            const next = await request(`/import-status?id=${encodeURIComponent(job.id)}`);
+            if (!live) return;
+            if (next.state === 'running') {
+              setJob(next);
+              timer = setTimeout(tick, 700);
+              return;
+            }
+            let overview = null;
+            try { overview = await request('/refresh', { method: 'POST' }); }
+            catch (err) {
+              if (!live) return;
+              setJob({ ...next, state: 'error', error: `任务已结束，但自动刷新页面失败：${err.message || err}` });
+              return;
+            }
+            if (!live) return;
+            setJob(next);
+            if (typeof onImported === 'function') onImported(overview, next);
+            if (next.state === 'done' && next.totals.failed === 0 && (next.totals.imported + next.totals.updated) > 0) onClose();
+          } catch (err) {
+            if (live) setJob((previous) => ({ ...previous, state: 'error', error: `无法读取导入进度：${err.message || err}` }));
+          }
+        };
+        timer = setTimeout(tick, 500);
+        return () => { live = false; if (timer) clearTimeout(timer); };
+      }, [job?.id, job?.state]);
+
+      const choosePaths = async () => {
+        if (busy) return;
+        setPicking(true); setError('');
+        try {
+          const result = await request('/pick', {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode }),
+          });
+          if (Array.isArray(result.paths) && result.paths.length) setPaths(result.paths);
+        } catch (err) { setError(err.message || String(err)); }
+        finally { setPicking(false); }
+      };
+      const start = async () => {
+        if (busy || paths.length === 0) return;
+        if (!collectionValid) { setError('请输入有效的集合名称（不能包含 \\ / : * ? " < > |，最多 40 字）。'); return; }
+        setStarting(true); setError('');
+        try {
+          const started = await request('/import', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ paths, collection: collectionName }),
+          });
+          setJob(started);
+        } catch (err) { setError(err.message || String(err)); }
+        finally { setStarting(false); }
+      };
+
+      const totalsView = (totals) => h('div', { className: 'wl-import-totals' },
+        h('span', null, '新增 ', h('strong', null, formatNumber(totals.imported)), ' 篇'),
+        h('span', null, '更新 ', h('strong', null, formatNumber(totals.updated)), ' 篇'),
+        h('span', null, '重复跳过 ', h('strong', null, formatNumber(totals.duplicates)), ' 篇'),
+        h('span', null, '未变化 ', h('strong', null, formatNumber(totals.unchanged)), ' 篇'),
+        totals.conflicts ? h('span', null, '冲突 ', h('strong', null, formatNumber(totals.conflicts)), ' 篇') : null,
+        totals.failed ? h('span', null, '失败 ', h('strong', null, formatNumber(totals.failed)), ' 项') : null);
+      const problemItems = job ? (job.items || []).filter((item) => item.action === 'failed' || item.action === 'conflict').slice(-8) : [];
+
+      return h('div', {
+        className: 'wl-overlay', role: 'presentation',
+        onMouseDown: (event) => { if (event.target === event.currentTarget && !busy) onClose(); },
+      }, h('section', {
+        ref: dialogRef, tabIndex: -1, className: 'wl-modal wl-import', role: 'dialog', 'aria-modal': 'true', 'aria-label': '新增知识',
+        style: { outline: 'none' },
+      },
+      h('header', { className: 'wl-modal-head' },
+        h('div', { className: 'wl-modal-badges' }, h('span', { className: 'wl-badge' }, '新增知识')),
+        h('h2', null, '本地文件加入知识库'),
+        h('button', { type: 'button', className: 'wl-close', 'aria-label': '关闭新增知识', title: busy ? '正在处理，请稍候' : '关闭 (Esc)', disabled: busy, onClick: onClose }, h(CloseIcon, { size: 16 }))),
+      h('div', { className: 'wl-modal-body' },
+        h('p', { className: 'wl-import-intro' }, '选择本地文件或整个文件夹'),
+        !job ? h('div', null,
+          h('div', { className: 'wl-import-section' },
+            h('span', { className: 'wl-import-label' }, '1. 选择文件来源'),
+            h('div', { className: 'wl-mode-row', role: 'group', 'aria-label': '文件来源类型' },
+              h('button', { type: 'button', 'aria-pressed': mode === 'files', className: `wl-mode-btn${mode === 'files' ? ' active' : ''}`, onClick: () => { setMode('files'); setPaths([]); } }, '选择文件', h('small', null, '可一次选择多篇文件')),
+              h('button', { type: 'button', 'aria-pressed': mode === 'folder', className: `wl-mode-btn${mode === 'folder' ? ' active' : ''}`, onClick: () => { setMode('folder'); setPaths([]); } }, '选择文件夹', h('small', null, '递归处理文件夹内的全部文件'))),
+            h('div', { className: 'wl-import-pickrow' },
+              h('button', { type: 'button', className: 'wl-btn primary', disabled: busy, onClick: choosePaths },
+                picking ? h('span', { className: 'wl-spin' }) : h(FolderIcon, { size: 15 }),
+                picking ? '正在等待选择…' : mode === 'files' ? '选择文件…' : '选择文件夹…'),
+              h('span', { className: 'wl-import-count' }, paths.length ? (mode === 'files' ? `已选择 ${paths.length} 个文件` : '已选择 1 个文件夹') : '可以多选文件，也可以选择一个文件夹')),
+            paths.length ? h('div', { className: 'wl-pick-list' }, paths.map((file, index) => h('div', { key: index }, file))) : null),
+          h('div', { className: 'wl-import-section' },
+            h('label', { className: 'wl-import-label', htmlFor: 'wl-import-collection' }, '2. 选择要加入的集合'),
+            h('div', { className: 'wl-import-grid' },
+              h('select', { id: 'wl-import-collection', className: 'wl-select wl-import-collection', value: chosen, onChange: (event) => setChosen(event.target.value), disabled: busy },
+                names.map((name) => h('option', { key: name, value: name }, name)), h('option', { value: '__new__' }, '＋ 新建集合…')),
+              chosen === '__new__' ? h('input', {
+                className: 'wl-import-input', value: newCollection, placeholder: '输入新集合名称（最多 40 字）', 'aria-label': '新集合名称',
+                maxLength: 40, disabled: busy, onChange: (event) => setNewCollection(event.target.value),
+              }) : null)),
+          h('div', { className: 'wl-import-section' },
+            h('p', { className: 'wl-manage-note', style: { marginBottom: 0 } }, '默认会自动跳过与原知识库内容完全相同的文件；同名的不同文件不会被静默覆盖。处理完成后页面会自动刷新。')),
+          error ? h('div', { className: 'wl-msg err', role: 'alert', style: { marginTop: 15 } }, error) : null,
+          h('div', { className: 'wl-import-actions' },
+            h('button', { type: 'button', className: 'wl-btn ghost', disabled: busy, onClick: onClose }, '取消'),
+            h('button', { type: 'button', className: 'wl-btn primary', disabled: busy || paths.length === 0 || !collectionValid, onClick: start },
+              starting ? h('span', { className: 'wl-spin' }) : h(PlusIcon, { size: 15 }), starting ? '正在开始…' : '开始处理')))
+          : h('div', null,
+            h('div', { className: 'wl-import-progress', role: 'status', 'aria-live': 'polite' },
+              running ? h('span', { className: 'wl-spin' }) : job.state === 'done' ? h(CheckIcon, { size: 16, style: { verticalAlign: '-3px', marginRight: 7 } }) : h(CloseIcon, { size: 16, style: { verticalAlign: '-3px', marginRight: 7 } }),
+              h('strong', null, job.message || (running ? '正在处理…' : '处理结束')),
+              job.current ? h('div', { className: 'wl-import-totals' }, `正在处理 ${job.current.index}/${job.current.total}：${job.current.name}`) : null,
+              job.totals ? totalsView(job.totals) : null),
+            job.embeddingError ? h('div', { className: 'wl-msg err' }, `文件已写入，但语义索引更新失败：${job.embeddingError}`) : null,
+            job.ocrError ? h('div', { className: 'wl-msg err', style: { marginTop: 12 } }, `OCR 服务预加载失败（普通文字型文件仍可处理）：${job.ocrError}`) : null,
+            job.error ? h('div', { className: 'wl-msg err', role: 'alert' }, job.error) : null,
+            problemItems.length ? h('div', { className: 'wl-msg err' },
+              h('strong', { style: { display: 'block', marginBottom: 4 } }, '需要关注的条目'),
+              problemItems.map((item, index) => h('div', { key: index }, `${item.source || ''}${item.reason ? `：${item.reason}` : ''}`))) : null,
+            job.totals?.duplicates ? h('p', { className: 'wl-manage-note', style: { marginTop: 12 } }, '内容完全相同的文件已跳过，不会在知识库中生成重复文档。') : null,
+            h('div', { className: 'wl-import-actions' },
+              h('button', { type: 'button', className: 'wl-btn primary', disabled: running, onClick: onClose }, running ? '正在处理…' : '完成'))))));
+    }
+
+    function ListRow({ doc, onOpen, onOpenSource, onTag, onCollection }) {
+      const tags = keywordTags(doc, 5);
+      const domainText = doc.domain ? shortDomain(doc.domain) : doc.collection;
+      const abstract = doc.abstract || '该文档暂无摘要节录，点击可查看正文预览。';
+      return h('article', {
+        className: 'wl-row', tabIndex: 0, role: 'button', 'aria-label': `查看文档详情：${doc.title}`,
+        onClick: () => onOpen(doc.id),
+        onKeyDown: (event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onOpen(doc.id); } },
+      },
+      h('div', { className: 'wl-row-main' },
+        h('div', { className: 'wl-row-top' },
+          h('button', {
+            type: 'button', className: 'wl-badge wl-badge-btn',
+            title: `点击查看标签「${domainText}」的全部文档`, 'aria-label': `搜索相同标签的文档：${domainText}`,
+            onClick: (event) => { event.stopPropagation(); onTag(doc); },
+          }, domainText),
+          h('button', {
+            type: 'button', className: 'wl-badge neutral wl-badge-btn',
+            title: `点击查看集合「${doc.collection}」的全部文档`, 'aria-label': `搜索相同集合的文档：${doc.collection}`,
+            onClick: (event) => { event.stopPropagation(); onCollection(doc.collection); },
+          }, doc.collection),
+          tags.length ? h('div', { className: 'wl-row-tags', role: 'list', 'aria-label': '文档标签' }, tags.map((tag) => h('span', { key: tag, className: 'wl-tag', role: 'listitem' }, tag))) : null),
+        h('h3', {
+          className: 'wl-row-title',
+          title: doc.hasSource ? '双击标题打开原始文件' : '双击查看文档详情',
+          onDoubleClick: (event) => { event.preventDefault(); event.stopPropagation(); if (doc.hasSource) onOpenSource(doc); else onOpen(doc.id); },
+          onClick: (event) => event.stopPropagation(),
+        }, doc.title),
+        h('p', { className: 'wl-row-abstract', title: abstract }, abstract)),
+      h('div', { className: 'wl-row-side' },
+        h('span', { className: 'wl-row-meta' },
+          doc.format || 'Markdown',
+          doc.pages ? h(React.Fragment, null, h('span', { className: 'wl-sep' }, '·'), `${doc.pages} 页`) : null,
+          h('span', { className: 'wl-sep' }, '·'), formatTime(doc.updatedAt),
+          doc.ocr && !String(doc.format || '').includes('OCR') ? h(React.Fragment, null, h('span', { className: 'wl-sep' }, '·'), 'OCR') : null),
+        h('span', { className: 'wl-arrow', 'aria-hidden': 'true' }, h(ArrowIcon, { size: 14 }))));
+    }
+
+    function KnowledgeBrowser() {
+      const [data, setData] = useState(null);
+      const [error, setError] = useState('');
+      const [reloading, setReloading] = useState(false);
+      const [collection, setCollection] = useState('all');
+      const [domain, setDomain] = useState('all');
+      const [format, setFormat] = useState('all');
+      const [sort, setSort] = useState('relevance');
+      const [query, setQuery] = useState('');
+      const [limit, setLimit] = useState(PAGE_SIZE);
+      const [view, setView] = useState('card');
+      const [viewSaving, setViewSaving] = useState(false);
+      const [selectedId, setSelectedId] = useState(null);
+      const [openingId, setOpeningId] = useState(null);
+      const [toast, setToast] = useState('');
+      const [importOpen, setImportOpen] = useState(false);
+      const [detailsOpen, setDetailsOpen] = useState(false);
+      const [searchMode, setSearchMode] = useState('keyword');
+      const [searchResult, setSearchResult] = useState(null);
+      const [searching, setSearching] = useState(false);
+      const [searchError, setSearchError] = useState('');
+      const toastTimer = useRef(null);
+      const viewBusy = useRef(false);
+      const runtimeBusy = useRef(false);
+      const searchSerial = useRef(0);
+      const searchAbort = useRef(null);
+      const searchBusy = useRef(false);
+
+      const showToast = useCallback((text) => {
+        setToast(text); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 4200);
+      }, []);
+      const cancelRemoteSearch = () => {
+        searchSerial.current += 1;
+        if (searchAbort.current) { searchAbort.current.abort(); searchAbort.current = null; }
+        searchBusy.current = false;
+        setSearching(false);
+      };
+      useEffect(() => () => {
+        clearTimeout(toastTimer.current);
+        searchSerial.current += 1;
+        if (searchAbort.current) searchAbort.current.abort();
+      }, []);
+
+      const changeSearchMode = (next) => {
+        if (next === searchMode) return;
+        if (next !== 'keyword') cancelRemoteSearch();
+        else if (searchBusy.current || searchAbort.current) cancelRemoteSearch();
+        setSearchMode(next); setSearchResult(null); setSearchError(''); setLimit(PAGE_SIZE);
+      };
+      const changeQuery = (value) => {
+        setQuery(value);
+        if (searchMode !== 'keyword') {
+          if (searchBusy.current || searchAbort.current) cancelRemoteSearch();
+          setSearchResult(null); setSearchError('');
+        }
+      };
+      const submitSearch = async (event) => {
+        if (event && typeof event.preventDefault === 'function') event.preventDefault();
+        if (searchMode === 'keyword') { setLimit(PAGE_SIZE); return; }
+        const text = query.trim();
+        if (text === '') { setSearchError('请输入要检索的内容'); return; }
+        if (searchBusy.current) return;
+        const serial = ++searchSerial.current;
+        const controller = new AbortController();
+        searchAbort.current = controller;
+        searchBusy.current = true;
+        setSearching(true); setSearchError(''); setSearchResult(null);
+        try {
+          const result = await request('/search', {
+            method: 'POST', headers: { 'content-type': 'application/json' }, signal: controller.signal,
+            body: JSON.stringify({ query: text, mode: searchMode, collection, domain, format, limit: 20 }),
+          });
+          if (serial !== searchSerial.current) return;
+          setSearchResult(result);
+        } catch (err) {
+          if (serial !== searchSerial.current || err?.name === 'AbortError') return;
+          setSearchError(err?.message || String(err));
+        } finally {
+          if (serial === searchSerial.current) {
+            searchAbort.current = null; searchBusy.current = false; setSearching(false);
+          }
+        }
+      };
+
+      const load = useCallback(async () => {
+        setError('');
+        try {
+          const result = await request('/overview');
+          setData(result);
+          if (result?.preferences?.view === 'card' || result?.preferences?.view === 'list') setView(result.preferences.view);
+        }
+        catch (err) { setError(err.message || String(err)); }
+      }, []);
+      useEffect(() => { ensureStyle(); load(); }, [load]);
+      const hasData = Boolean(data);
+      useEffect(() => {
+        if (!hasData) return undefined;
+        let disposed = false;
+        let timer = null;
+        const leave = () => {
+          fetch(API + '/leave', { method: 'POST', credentials: 'same-origin', keepalive: true }).catch(() => {});
+        };
+        const heartbeat = async () => {
+          if (disposed || document.visibilityState === 'hidden') return;
+          if (runtimeBusy.current) { timer = setTimeout(heartbeat, 800); return; }
+          runtimeBusy.current = true;
+          try {
+            const result = await request('/runtime');
+            if (!disposed && result?.runtime) {
+              setData((previous) => previous ? { ...previous, runtime: applyRuntimeHeartbeat(previous.runtime, result.runtime) } : previous);
+            }
+          } catch (err) {
+            if (!disposed) {
+              setData((previous) => previous ? {
+                ...previous,
+                runtime: { ...(previous.runtime || {}), error: `运行状态刷新失败：${err.message || err}`, checkedAt: new Date().toISOString() },
+              } : previous);
+            }
+          } finally {
+            runtimeBusy.current = false;
+            if (!disposed) timer = setTimeout(heartbeat, 2500);
+          }
+        };
+        const onVisibility = () => {
+          if (document.visibilityState === 'hidden') {
+            if (timer) { clearTimeout(timer); timer = null; }
+            leave();
+          } else {
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(heartbeat, 0);
+            load();
+          }
+        };
+        timer = setTimeout(heartbeat, 400);
+        document.addEventListener('visibilitychange', onVisibility);
+        return () => {
+          disposed = true;
+          if (timer) clearTimeout(timer);
+          document.removeEventListener('visibilitychange', onVisibility);
+          leave();
+        };
+      }, [hasData, load]);
+
+      const changeView = async (next) => {
+        if (viewBusy.current || next === view) return;
+        const previous = view;
+        viewBusy.current = true; setViewSaving(true); setView(next);
+        try {
+          const result = await request('/preference', {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ view: next }),
+          });
+          if (result?.preferences?.view !== next) throw new Error('服务未确认布局偏好');
+        } catch (err) {
+          setView(previous);
+          showToast(`保存布局偏好失败：${err.message || err}`);
+        } finally { viewBusy.current = false; setViewSaving(false); }
+      };
+
+      const refresh = async () => {
+        if (reloading) return;
+        setReloading(true);
+        cancelRemoteSearch(); setSearchResult(null); setSearchError('');
+        try { const result = await request('/refresh', { method: 'POST' }); setData(result); showToast(`目录已刷新 · ${formatNumber(result.totals?.documents)} 篇文档`); }
+        catch (err) { showToast(`刷新失败：${err.message || err}`); }
+        finally { setReloading(false); }
+      };
+
+      const openFromCard = useCallback(async (doc) => {
+        if (!doc || openingId === doc.id) return;
+        if (!doc.hasSource || !doc.sourcePath) { showToast('该文档没有可打开的原始文件'); return; }
+        setOpeningId(doc.id);
+        try {
+          const result = await request('/open', {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: doc.id }),
+          });
+          showToast(`已在系统默认应用中打开：${result.opened || doc.title}`);
+        } catch (err) { showToast(`打开原始文件失败：${err.message || err}`); }
+        finally { setOpeningId(null); }
+      }, [openingId, showToast]);
+
+      const handleImported = (overview, job) => {
+        setData(overview);
+        cancelRemoteSearch(); setSearchMode('keyword'); setSearchResult(null); setSearchError('');
+        setCollection(job.collection || 'all'); setDomain('all'); setFormat('all');
+        setQuery(''); setSort('relevance'); setLimit(PAGE_SIZE);
+        const totals = job.totals || {};
+        const parts = [`新增 ${formatNumber(totals.imported || 0)} 篇`];
+        if (totals.updated) parts.push(`更新 ${formatNumber(totals.updated)} 篇`);
+        if (totals.duplicates) parts.push(`重复跳过 ${formatNumber(totals.duplicates)} 篇`);
+        if (totals.unchanged) parts.push(`未变化 ${formatNumber(totals.unchanged)} 篇`);
+        if (totals.failed) parts.push(`失败 ${formatNumber(totals.failed)} 项`);
+        showToast(`知识处理完成 · ${parts.join(' · ')}${job.embeddingError ? ' · 语义索引待更新' : ''}`);
+      };
+
+      const handleManaged = (result, action) => {
+        if (result?.overview) setData(result.overview);
+        cancelRemoteSearch(); setSearchMode('keyword'); setSearchResult(null); setSearchError('');
+        setSelectedId(null);
+        setDomain('all'); setFormat('all'); setQuery(''); setSort('relevance'); setLimit(PAGE_SIZE);
+        if (action === 'moved') {
+          setCollection(result.to);
+          const suffix = result.index && result.index.updated === false && result.index.error ? `（语义索引更新失败：${result.index.error}）` : '';
+          showToast(`已将《${result.title}》移动到集合「${result.to}」${suffix}`);
+        } else {
+          const stillExists = result?.overview?.collections?.some((item) => item.name === result.from);
+          setCollection(stillExists ? result.from : 'all');
+          const suffix = result.index && result.index.removed === false && result.index.error ? `（向量清理失败：${result.index.error}）` : '';
+          showToast(`已从知识库删除《${result.title}》，原始文件仍保留${suffix}`);
+        }
+      };
+
+      const docs = useMemo(() => data?.docs ? Object.values(data.docs) : [], [data]);
+      const collectionTabs = useMemo(() => {
+        if (!data?.collections) return [];
+        return [...data.collections].sort((a, b) => (a.name === '文献' ? -1 : b.name === '文献' ? 1 : b.name.localeCompare(a.name, 'zh-CN')));
+      }, [data]);
+      const domains = useMemo(() => {
+        const map = new Map();
+        for (const doc of docs) if (collection === 'all' || doc.collection === collection) map.set(doc.domain || '未分类', (map.get(doc.domain || '未分类') || 0) + 1);
+        return [...map.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN'));
+      }, [docs, collection]);
+      const formats = useMemo(() => [...new Set(docs.filter((doc) => collection === 'all' || doc.collection === collection).map((doc) => doc.format).filter(Boolean))].sort(), [docs, collection]);
+
+      useEffect(() => { setLimit(PAGE_SIZE); }, [collection, domain, format, sort, query]);
+      useEffect(() => { if (domain !== 'all' && !domains.some(([name]) => name === domain)) setDomain('all'); }, [domains, domain]);
+      useEffect(() => { if (format !== 'all' && !formats.includes(format)) setFormat('all'); }, [formats, format]);
+      useEffect(() => {
+        if (searchMode === 'keyword') return;
+        cancelRemoteSearch(); setSearchResult(null); setSearchError('');
+      }, [collection, domain, format]);
+
+      const filtered = useMemo(() => {
+        const raw = query.trim().toLowerCase();
+        const tokens = raw.split(/\s+/).filter(Boolean);
+        let rows = docs.filter((doc) => {
+          if (collection !== 'all' && doc.collection !== collection) return false;
+          if (domain !== 'all' && (doc.domain || '未分类') !== domain) return false;
+          if (format !== 'all' && doc.format !== format) return false;
+          if (tokens.length === 0) return true;
+          const title = (doc.title || '').toLowerCase();
+          const abstract = (doc.abstract || '').toLowerCase();
+          const tags = (doc.tags || []).join(' ').toLowerCase();
+          const path = (doc.sourcePath || doc.id || '').toLowerCase();
+          const haystack = `${title}\n${abstract}\n${tags}\n${doc.domain || ''}\n${path}`;
+          return tokens.every((token) => haystack.includes(token));
+        });
+        if (tokens.length) {
+          const scored = rows.map((doc) => {
+            const title = (doc.title || '').toLowerCase();
+            const abstract = (doc.abstract || '').toLowerCase();
+            const tags = (doc.tags || []).join(' ').toLowerCase();
+            const domainLow = (doc.domain || '').toLowerCase();
+            let score = 0;
+            for (const token of tokens) {
+              if (title === token) score += 40;
+              if (title.includes(token)) score += 22 + Math.min(8, title.split(token).length - 1);
+              if (tags.includes(token)) score += 8;
+              if (domainLow.includes(token)) score += 6;
+              if (abstract.includes(token)) score += 4 + Math.min(4, abstract.split(token).length - 1);
+            }
+            return { doc, score };
+          });
+          scored.sort((a, b) => sort === 'title' ? (a.doc.title || '').localeCompare(b.doc.title || '', 'zh-CN')
+            : sort === 'title_desc' ? (b.doc.title || '').localeCompare(a.doc.title || '', 'zh-CN')
+              : sort === 'oldest' ? String(a.doc.updatedAt || '').localeCompare(String(b.doc.updatedAt || ''))
+                : sort === 'newest' ? String(b.doc.updatedAt || '').localeCompare(String(a.doc.updatedAt || ''))
+                  : b.score - a.score || String(b.doc.updatedAt || '').localeCompare(String(a.doc.updatedAt || '')));
+          rows = scored.map((row) => row.doc);
+        } else {
+          rows.sort((a, b) => sort === 'title' ? (a.title || '').localeCompare(b.title || '', 'zh-CN')
+            : sort === 'title_desc' ? (b.title || '').localeCompare(a.title || '', 'zh-CN')
+              : sort === 'oldest' ? String(a.updatedAt || '').localeCompare(String(b.updatedAt || ''))
+                : String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+        }
+        return rows;
+      }, [docs, collection, domain, format, query, sort]);
+      const remoteRows = useMemo(() => {
+        if (searchMode === 'keyword' || !searchResult) return [];
+        const rows = (searchResult.results || []).map((hit) => ({
+          ...hit,
+          abstract: String(hit.snippet || '').trim() || hit.abstract || '',
+        }));
+        if (sort === 'relevance') return rows;
+        const compareText = (a, b) => String(a || '').localeCompare(String(b || ''), 'zh-CN');
+        const compareDate = (a, b, newest) => {
+          const left = String(a.updatedAt || ''); const right = String(b.updatedAt || '');
+          if (left === '' && right === '') return compareText(a.title, b.title);
+          if (left === '') return 1;
+          if (right === '') return -1;
+          return (newest ? right.localeCompare(left) : left.localeCompare(right)) || compareText(a.title, b.title);
+        };
+        return [...rows].sort((a, b) => sort === 'title' ? compareText(a.title, b.title)
+          : sort === 'title_desc' ? compareText(b.title, a.title)
+            : sort === 'newest' ? compareDate(a, b, true) : compareDate(a, b, false));
+      }, [searchMode, searchResult, sort]);
+      const isRemoteMode = searchMode !== 'keyword';
+      const shown = isRemoteMode ? remoteRows : filtered.slice(0, limit);
+      const hasFilter = collection !== 'all' || domain !== 'all' || format !== 'all' || query.trim() !== '';
+      const clearFilters = () => {
+        cancelRemoteSearch(); setSearchMode('keyword'); setSearchResult(null); setSearchError('');
+        setCollection('all'); setDomain('all'); setFormat('all'); setQuery(''); setSort('relevance');
+      };
+      const chooseCollection = (name) => { setCollection(name); setDomain('all'); };
+      const browseByCollection = (name) => {
+        if (!name) return;
+        cancelRemoteSearch(); setSearchMode('keyword'); setSearchResult(null); setSearchError('');
+        setCollection(name); setDomain('all'); setFormat('all'); setQuery(''); setSort('relevance'); setLimit(PAGE_SIZE);
+        showToast(`正在查看集合「${name}」的全部文档`);
+      };
+      const browseByTag = (doc) => {
+        const name = doc.domain || doc.collection;
+        if (!name) return;
+        cancelRemoteSearch(); setSearchMode('keyword'); setSearchResult(null); setSearchError('');
+        if (doc.domain) { setCollection('all'); setDomain(doc.domain); }
+        else { setCollection(doc.collection); setDomain('all'); }
+        setFormat('all'); setQuery(''); setSort('relevance'); setLimit(PAGE_SIZE);
+        showToast(`正在查看标签「${shortDomain(name)}」的全部文档`);
+      };
+      const totals = data?.totals || {};
+      const runtime = data?.runtime || null;
+      const index = data?.index || {};
+      const indexOk = Number(index.missingCurrentDocuments || 0) === 0 && index.currentDocuments > 0 && Number(totals.indexed || 0) === Number(totals.documents || 0);
+      const embedding = runtime?.embedding || {};
+      const reranker = runtime?.reranker || {};
+      const sourceRate = Number(totals.documents || 0) > 0
+        ? Math.round((Number(totals.withSource || 0) / Number(totals.documents)) * 100)
+        : 0;
+
+      if (error) return h('div', { className: 'wl-root' }, h('div', { className: 'wl-shell' },
+        h('div', { className: 'wl-runtime wl-runtime-top', role: 'status', 'aria-live': 'polite', 'aria-label': '本地 AI 运行状态' },
+          h(RuntimeStatus, { error })),
+        h('div', { className: 'wl-errorbox' }, h('h2', null, '知识库暂时无法加载'), h('p', null, error),
+          h('button', { type: 'button', className: 'wl-btn primary', onClick: load }, '重试'))));
+      if (!data) return h('div', { className: 'wl-root' }, h('div', { className: 'wl-shell' },
+        h('div', { className: 'wl-runtime wl-runtime-top', role: 'status', 'aria-live': 'polite', 'aria-label': '本地 AI 运行状态' },
+          h(RuntimeStatus, { loading: true })),
+        h('div', { className: 'wl-status-page' }, h('span', { className: 'wl-spin', style: { width: 20, height: 20 } }), '正在打开工作区知识库…')));
+
+      const statCards = [
+        { label: '知识文档', value: formatNumber(totals.documents), note: `${totals.collections || 0} 个集合 · ${formatBytes(totals.bytes)}` },
+        { label: '文献专库', value: formatNumber(totals.literature), note: `${totals.literatureCategories || 0} 个研究方向` },
+        { label: '向量片段', value: formatNumber(index.indexedChunks), note: `${index.dimension || '—'} 维 · ${index.maxLength || '—'} tokens` },
+        { label: '索引覆盖', value: `${totals.documents ? Math.round((Number(totals.indexed || 0) / Number(totals.documents)) * 100) : 0}%`, note: indexOk ? '全部文档已进入向量索引' : `尚有 ${formatNumber(index.missingCurrentDocuments || 0)} 篇待索引` },
+        { label: '正文规模', value: compactNumber(totals.chars), note: `${formatNumber(totals.chars)} 个正文字符` },
+        { label: '原文可打开', value: formatNumber(totals.withSource), note: `已映射原始文件 · 占 ${sourceRate}%` },
+        { label: '向量占用', value: formatBytes(embedding.vectorBytes), note: `${embedding.provider || '本地向量'} · ${formatNumber(embedding.chunks ?? index.indexedChunks)} 块` },
+        { label: '复排候选', value: reranker.candidates ? `前 ${formatNumber(reranker.candidates)}` : '—', note: reranker.enabled && reranker.available ? `${reranker.model} · 最长 ${formatNumber(reranker.maxLength)} tokens` : reranker.enabled ? 'Reranker 未就绪' : 'Reranker 未启用' },
+      ];
+
+      return h('div', { className: 'wl-root' }, h('div', { className: 'wl-shell' },
+        h('header', { className: 'wl-hero' },
+          h('div', { className: 'wl-hero-grid' }),
+          h('div', { className: 'wl-eyebrow' }, h('span', { className: 'wl-spark' }), 'Workspace Library · 本地知识中枢'),
+          h('div', { className: 'wl-title-row' },
+            h('div', null, h('h1', null, '知识库浏览器'),
+              h('p', { className: 'wl-hero-sub' }, '在一个安静的地方，检索、浏览并打开你沉淀下来的文献、手册与研究资料。')),
+            h('div', { className: 'wl-hero-actions' },
+              h('button', { type: 'button', className: 'wl-btn primary wl-refresh', onClick: () => setImportOpen(true), title: '从本地文件或文件夹新增知识' },
+                h(PlusIcon, { size: 15 }), '新增知识'),
+              h('button', {
+                type: 'button', className: 'wl-btn ghost wl-detailstoggle', 'aria-label': '知识详情',
+                'aria-expanded': detailsOpen, 'aria-controls': 'wl-knowledge-details',
+                title: detailsOpen ? '隐藏知识详情卡片' : '展开知识详情卡片',
+                onClick: () => setDetailsOpen((open) => !open),
+              }, h(InfoIcon, { size: 15 }), '知识详情', h(ChevronDownIcon, { size: 14, className: 'wl-details-chevron' })))),
+          h('div', { className: 'wl-runtime', role: 'status', 'aria-live': 'polite', 'aria-label': '本地 AI 运行状态' },
+            h(RuntimeStatus, { runtime, loading: reloading }),
+            h('span', { className: 'wl-runtime-pill', title: `目录生成于 ${data.generatedAt || ''}` }, h(CheckIcon, { size: 12 }), `${formatNumber(totals.withSource)} 篇可打开原始文件`))),
+        detailsOpen ? h('section', { id: 'wl-knowledge-details', className: 'wl-stats wl-details', 'aria-label': '知识库概览' },
+          statCards.map((item) => h('div', { className: 'wl-stat', key: item.label },
+            h('div', { className: 'wl-stat-label' }, item.label), h('div', { className: 'wl-stat-value' }, item.value), h('div', { className: 'wl-stat-note' }, item.note)))) : null,
+        h('section', { className: 'wl-panel wl-discover', 'aria-label': '检索与筛选' },
+          h('form', { className: 'wl-searchrow', role: 'search', onSubmit: submitSearch },
+            h('div', { className: 'wl-searchbox' }, h(SearchIcon, { size: 19 }),
+              h('input', {
+                type: 'search', value: query, onChange: (event) => changeQuery(event.target.value),
+                placeholder: searchMode === 'keyword' ? '搜索标题、摘要、标签、领域或原始文件名…'
+                  : searchMode === 'semantic' ? '用自然语言描述想找的内容，按回车检索…'
+                    : '输入关键词或问题，按回车进行混合检索…',
+                'aria-label': '搜索知识文档', autoComplete: 'off', spellCheck: false,
+              })),
+            h('div', { className: 'wl-searchmodes', role: 'group', 'aria-label': '检索模式' },
+              [['keyword', '关键词', '本地全文筛选，随输入即时生效'],
+                ['semantic', '语义', '本地向量语义检索，自动进行中英双语扩展，输入问题后按回车'],
+                ['hybrid', '混合', '关键词、语义与重排融合，自动进行中英双语扩展，输入问题后按回车']].map(([value, label, title]) => h('button', {
+                key: value, type: 'button', className: `wl-searchmode${searchMode === value ? ' active' : ''}`,
+                'aria-pressed': searchMode === value, title, onClick: () => changeSearchMode(value),
+              }, label))),
+            h('select', { className: 'wl-select', value: format, onChange: (event) => setFormat(event.target.value), 'aria-label': '按原始格式筛选', title: '原始格式' },
+              h('option', { value: 'all' }, '全部格式'), formats.map((name) => h('option', { key: name, value: name }, name))),
+            h('select', { className: 'wl-select', value: sort, onChange: (event) => setSort(event.target.value), 'aria-label': '排序方式', title: '排序方式' },
+              h('option', { value: 'relevance' }, query.trim() ? '相关度优先' : '最近更新'),
+              h('option', { value: 'newest' }, '最近更新'), h('option', { value: 'oldest' }, '最早更新'),
+              h('option', { value: 'title' }, '标题升序'), h('option', { value: 'title_desc' }, '标题降序')),
+            h('button', {
+              type: 'submit', className: 'wl-btn primary wl-searchbtn', disabled: isRemoteMode && (searching || !query.trim()),
+              title: searchMode === 'keyword' ? '重置并显示前 36 条筛选结果' : '使用本地模型检索当前筛选范围',
+            }, searching ? h('span', { className: 'wl-spin' }) : h(SearchIcon, { size: 15 }), searching ? '检索中…' : '搜索')),
+          h('div', { className: 'wl-collectionbar', role: 'tablist', 'aria-label': '知识集合' },
+            h('span', { className: 'wl-facet-label' }, '集合'),
+            h('button', { type: 'button', role: 'tab', 'aria-selected': collection === 'all', className: `wl-tab${collection === 'all' ? ' active' : ''}`, onClick: () => chooseCollection('all') }, '全部', h('span', { className: 'wl-count' }, formatNumber(totals.documents))),
+            collectionTabs.map((item) => h('button', { key: item.name, type: 'button', role: 'tab', 'aria-selected': collection === item.name, className: `wl-tab${collection === item.name ? ' active' : ''}`, onClick: () => chooseCollection(item.name) }, item.name, h('span', { className: 'wl-count' }, formatNumber(item.documents))))),
+          collection !== 'all' && domains.length > 1 ? h('div', { className: 'wl-filters' },
+            h('div', { className: 'wl-filterline' }, h('span', { className: 'wl-facet-label' }, '领域标签'),
+              h('button', { type: 'button', className: `wl-chip${domain === 'all' ? ' active' : ''}`, onClick: () => setDomain('all') }, '全部领域'),
+              domains.map(([name, count]) => h('button', { key: name, type: 'button', className: `wl-chip${domain === name ? ' active' : ''}`, onClick: () => setDomain(name), title: `${name} · ${count} 篇` }, shortDomain(name), h('span', { className: 'wl-count' }, count))))): null),
+        h('div', { className: 'wl-toolbar' },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+            domain !== 'all' && collection === 'all' ? h('button', {
+              type: 'button', className: 'wl-chip active', title: '清除当前标签筛选',
+              'aria-label': `清除标签筛选：${shortDomain(domain)}`, onClick: () => setDomain('all'),
+            }, `标签：${shortDomain(domain)} ×`) : null,
+            h('div', { className: 'wl-result-summary' }, searchMode === 'keyword'
+              ? (hasFilter ? ['筛选结果 ', h('strong', { key: 'n' }, formatNumber(filtered.length)), ` 篇（共 ${formatNumber(docs.length)} 篇）`] : [`共 `, h('strong', { key: 'n' }, formatNumber(filtered.length)), ' 篇文档'])
+              : searching ? '正在检索…' : searchError ? '检索未完成'
+                : searchResult ? [searchResult.mode === 'lexical-fallback' ? '关键词降级' : searchMode === 'semantic' ? '语义检索' : '混合检索', searchResult.mode !== 'lexical-fallback' && searchResult.query_expansion ? ' · 中英双语' : '', ' · 返回 ', h('strong', { key: 'n' }, formatNumber(shown.length)), ` 篇${Number.isFinite(Number(searchResult.took_ms)) ? ` · 用时 ${(Number(searchResult.took_ms) / 1000).toFixed(2)} 秒` : ''}`]
+                  : `${searchMode === 'semantic' ? '语义检索' : '混合检索'} · 等待输入`)),
+          h('div', { className: 'wl-toolbar-right' },
+            hasFilter ? h('button', { type: 'button', className: 'wl-clearbtn', onClick: clearFilters }, '清空搜索与筛选') : null,
+            h('div', { className: 'wl-layoutswitcher', role: 'group', 'aria-label': '布局切换' },
+              h('button', {
+                type: 'button', className: `wl-layoutbtn${view === 'card' ? ' active' : ''}`,
+                'aria-pressed': view === 'card', title: '卡片视图', 'aria-label': '卡片视图',
+                disabled: viewSaving, onClick: () => changeView('card'),
+              }, h(CardViewIcon, { size: 14 }), h('span', null, '卡片')),
+              h('button', {
+                type: 'button', className: `wl-layoutbtn${view === 'list' ? ' active' : ''}`,
+                'aria-pressed': view === 'list', title: '列表视图', 'aria-label': '列表视图',
+                disabled: viewSaving, onClick: () => changeView('list'),
+              }, h(ListViewIcon, { size: 14 }), h('span', null, '列表'))))),
+        searchResult && searchResult.warning ? h('div', { className: 'wl-searchwarning', role: 'status' },
+          h('strong', null, '检索提示'), h('span', null, searchResult.warning)) : null,
+        isRemoteMode && !searchResult ? (
+          searching ? h('div', { className: 'wl-searchwait', role: 'status', 'aria-live': 'polite' },
+            h('span', { className: 'wl-spin', style: { width: 22, height: 22 } }),
+            h('div', null, h('strong', null, '正在使用本地模型检索…'), h('p', null, '语义检索首次需要加载模型，混合检索还会重排候选，请稍候。')))
+            : searchError ? h('div', { className: 'wl-searchwait wl-searchfail', role: 'alert' },
+              h('strong', null, '检索没有完成'), h('p', null, searchError),
+              h('button', { type: 'button', className: 'wl-btn primary', onClick: () => submitSearch() }, '重试'))
+              : h('div', { className: 'wl-searchwait wl-searchhint' }, h(SearchIcon, { size: 28 }),
+                h('div', null, h('strong', null, `${searchMode === 'semantic' ? '语义检索' : '混合检索'}等待你的问题`),
+                  h('p', null, searchMode === 'semantic'
+                    ? '输入自然语言问题后按回车或点击搜索。语义检索会在当前集合、标签与格式范围内按语义相似度返回最相关的文档。'
+                    : '输入关键词或自然语言问题后按回车或点击搜索。混合检索融合全文关键词、语义相似度与重排结果。')))
+        ) : shown.length ? (view === 'list' ? h('div', { className: 'wl-list', 'aria-label': '知识文档列表' }, shown.map((doc) => h(ListRow, {
+          key: doc.id, doc, onOpen: setSelectedId, onOpenSource: openFromCard, onTag: browseByTag, onCollection: browseByCollection,
+        }))) : h('div', { className: 'wl-grid' }, shown.map((doc) => h('article', {
+          key: doc.id, className: 'wl-card', tabIndex: 0, role: 'button', 'aria-label': `查看文档详情：${doc.title}`,
+          onClick: () => setSelectedId(doc.id),
+          onKeyDown: (event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setSelectedId(doc.id); } },
+        },
+        h('div', { className: 'wl-card-top' },
+          h('button', {
+            type: 'button', className: 'wl-badge wl-badge-btn',
+            title: `点击查看标签「${shortDomain(doc.domain || doc.collection)}」的全部文档`, 'aria-label': `搜索相同标签的文档：${shortDomain(doc.domain || doc.collection)}`,
+            onClick: (event) => { event.stopPropagation(); browseByTag(doc); },
+          }, doc.domain ? shortDomain(doc.domain) : doc.collection),
+          h('button', {
+            type: 'button', className: 'wl-badge neutral wl-badge-btn',
+            title: `点击查看集合「${doc.collection}」的全部文档`, 'aria-label': `搜索相同集合的文档：${doc.collection}`,
+            onClick: (event) => { event.stopPropagation(); browseByCollection(doc.collection); },
+          }, doc.collection)),
+        h('h3', {
+          title: doc.hasSource ? '双击标题打开原始文件' : '双击查看文档详情',
+          onDoubleClick: (event) => { event.preventDefault(); event.stopPropagation(); if (doc.hasSource) openFromCard(doc); else setSelectedId(doc.id); },
+          onClick: (event) => event.stopPropagation(),
+        }, doc.title),
+        (() => {
+          const tags = keywordTags(doc, 5);
+          return tags.length ? h('div', { className: 'wl-tags', role: 'list', 'aria-label': '文档标签' }, tags.map((tag) => h('span', { key: tag, className: 'wl-tag', role: 'listitem' }, tag))) : null;
+        })(),
+        h('p', { className: 'wl-abstract' }, doc.abstract || '该文档暂无摘要节录，点击可查看正文预览。'),
+        h('div', { className: 'wl-card-foot' },
+          h('span', { className: 'wl-card-meta' }, doc.format || 'Markdown', doc.pages ? h(React.Fragment, null, h('span', { className: 'wl-sep' }, '·'), `${doc.pages} 页`) : null, h('span', { className: 'wl-sep' }, '·'), formatTime(doc.updatedAt), doc.ocr && !String(doc.format || '').includes('OCR') ? h(React.Fragment, null, h('span', { className: 'wl-sep' }, '·'), 'OCR') : null),
+          h('span', { className: 'wl-arrow', 'aria-hidden': 'true' }, h(ArrowIcon, { size: 14 }))))))) :
+          isRemoteMode ? h('div', { className: 'wl-empty wl-search-empty' }, h(SearchIcon, { size: 34, style: { opacity: 0.48, marginBottom: 10 } }),
+            h('strong', null, `${searchMode === 'semantic' ? '语义检索' : '混合检索'}没有找到相关文档`),
+            h('p', null, '可以换一种表述、放宽筛选条件，或切换到关键词检索。'),
+            h('button', { type: 'button', className: 'wl-btn primary', onClick: () => { cancelRemoteSearch(); setSearchMode('keyword'); setSearchResult(null); setSearchError(''); } }, '切回关键词检索'))
+            : h(EmptyState, { onClear: clearFilters })
+        , searchMode === 'keyword' && shown.length < filtered.length ? h('div', { className: 'wl-sentinel' },
+          h('button', { type: 'button', className: 'wl-btn wl-loadmore', onClick: () => setLimit((value) => value + PAGE_SIZE) }, `再显示 ${Math.min(PAGE_SIZE, filtered.length - shown.length)} 篇`, h('span', { className: 'wl-count' }, `${shown.length} / ${filtered.length}`))) : null,
+        h('footer', { className: 'wl-footer' }, `工作区 Markdown 知识库 · 本地优先 · ${formatNumber(totals.documents)} 篇文档 · ${formatNumber(index.indexedChunks)} 个向量片段`),
+        selectedId ? h(DocumentModal, { id: selectedId, collections: collectionTabs, onClose: () => setSelectedId(null), onManaged: handleManaged }) : null,
+        importOpen ? h(ImportDialog, { collections: collectionTabs, onClose: () => setImportOpen(false), onImported: handleImported }) : null,
+        toast ? h('div', { className: 'wl-toast', role: 'status' }, toast) : null));
+    }
+
+    ensureStyle();
+    return {
+      name: 'dsh-workspace-library',
+      inject: ['slots'],
+      __test: { runtimePills, applyRuntimeHeartbeat },
+      apply(ctx) {
+        ensureStyle();
+        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+          name: 'sidebar.panellist', id: 'workspace-library', order: 24, label: () => '知识库',
+        }, SidebarIcon));
+        ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: 'workspace-library' }, KnowledgeBrowser));
+      },
+    };
+  },
+});

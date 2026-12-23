@@ -1,0 +1,1248 @@
+/**
+ * Dependency-free self test. Run with:
+ *   ELECTRON_RUN_AS_NODE=1 "<DSH executable>" test/run.mjs
+ * Every test uses a throwaway directory under the OS temp folder; the real
+ * workspace library is never modified by this script.
+ */
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const pluginDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-workspace-library-test-'));
+const { SkillLibrary, createWorkspaceSkillProvider } = await import(pathToFileURL(path.join(pluginDir, 'src', 'skill-library.js')).href);
+const { KnowledgeLibrary } = await import(pathToFileURL(path.join(pluginDir, 'src', 'knowledge-library.js')).href);
+const { createWorkspaceSkillTool, createWorkspaceKnowledgeTool, createWorkspaceIngestTool } = await import(pathToFileURL(path.join(pluginDir, 'src', 'tools.js')).href);
+const frontmatter = await import(pathToFileURL(path.join(pluginDir, 'src', 'frontmatter.js')).href);
+const plugin = await import(pathToFileURL(path.join(pluginDir, 'index.js')).href);
+const { KnowledgeBrowser, registerKnowledgeBrowser, runtimeFromStatus, failedRuntimeStatus } = await import(pathToFileURL(path.join(pluginDir, 'src', 'knowledge-browser.js')).href);
+const { DocumentManager } = await import(pathToFileURL(path.join(pluginDir, 'src', 'document-manager.js')).href);
+const { EmbeddingIndex, selectBalancedShortlist } = await import(pathToFileURL(path.join(pluginDir, 'src', 'embedding-index.js')).href);
+const { expandQuery } = await import(pathToFileURL(path.join(pluginDir, 'src', 'query-expansion.js')).href);
+const { buildBrowserCache } = await import(pathToFileURL(path.join(pluginDir, 'scripts', 'build-knowledge-browser-cache.mjs')).href);
+
+let passed = 0;
+const failures = [];
+async function check(title, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log(`ok ${passed} - ${title}`);
+  } catch (error) {
+    failures.push(title);
+    console.error(`not ok - ${title}\n${error && error.stack ? error.stack : error}`);
+  }
+}
+function tempDir(label) {
+  return fs.mkdtempSync(path.join(tmpRoot, `${label}-`));
+}
+function textOf(blocks) {
+  return blocks.map((block) => block.text).join('\n');
+}
+
+await check('frontmatter: folded, quoted and nested metadata survive partial edits', () => {
+  const raw = [
+    '---',
+    'name: demo-skill',
+    "description: 'A quoted: description'",
+    'metadata:',
+    '  owner: workspace',
+    'allowed-tools: Read',
+    '---',
+    '',
+    'Body line.',
+  ].join('\n');
+  const parsed = frontmatter.splitFrontmatter(raw);
+  assert.equal(parsed.yaml.includes('owner: workspace'), true);
+  const fields = frontmatter.parseTopLevelFields(parsed.yaml);
+  assert.equal(fields.name, 'demo-skill');
+  assert.equal(fields.description, 'A quoted: description');
+  assert.equal(frontmatter.parseTopLevelFields('description: >-\n  folded one\n  folded two\nnext: x\n').description, 'folded one folded two');
+  const edited = frontmatter.setTopLevelField(parsed.yaml, 'description', 'new: value');
+  assert.match(edited, /^description: 'new: value'$/m);
+  assert.equal(edited.includes('owner: workspace'), true);
+  assert.equal(edited.includes("description: 'A quoted: description'"), false);
+  assert.equal(frontmatter.splitFrontmatter('---\nname: x\n---\n').body, '');
+});
+
+await check('skills: list, create, versioned update, validation and confirmed delete', async () => {
+  const root = tempDir('skills');
+  let changed = 0;
+  const library = new SkillLibrary(root, { onChange() { changed++; } });
+  const initial = library.list();
+  assert.equal(initial.skills.length, 0);
+
+  assert.throws(() => library.create({ name: 'Bad_Name', description: 'x', content: 'body' }), /kebab-case/);
+  assert.throws(() => library.create({ name: '../escape', description: 'x', content: 'body' }));
+  const created = library.create({
+    name: 'alpha-guide',
+    description: 'Alpha guide: use when testing.\nSecond line.',
+    when_to_use: 'unit tests',
+    content: 'Step one.\n',
+  });
+  assert.equal(created.name, 'alpha-guide');
+  assert.equal(fs.existsSync(path.join(root, 'alpha-guide', 'SKILL.md')), true);
+  assert.equal(changed, 1);
+  assert.throws(() => library.create({ name: 'alpha-guide', description: 'x', content: 'y' }), /已存在|exist/i);
+
+  const read = library.read('alpha-guide');
+  assert.equal(read.description, 'Alpha guide: use when testing. Second line.');
+  assert.equal(read.whenToUse, 'unit tests');
+  assert.equal(read.content, 'Step one.');
+  const listed = library.list({ query: 'unit' });
+  assert.equal(listed.skills.length, 1);
+  assert.equal(listed.skills[0].name, 'alpha-guide');
+  assert.deepEqual(listed.problems, []);
+
+  const before = fs.readFileSync(path.join(root, 'alpha-guide', 'SKILL.md'), 'utf8');
+  const updated = library.update({ name: 'alpha-guide', content: 'Step one revised.\n' });
+  assert.equal(updated.action, 'updated');
+  assert.equal(library.read('alpha-guide').content, 'Step one revised.');
+  assert.equal(library.read('alpha-guide').description, read.description);
+  assert.equal(library.read('alpha-guide').whenToUse, 'unit tests');
+  assert.notEqual(fs.readFileSync(path.join(root, 'alpha-guide', 'SKILL.md'), 'utf8'), before);
+  library.update({ name: 'alpha-guide', when_to_use: 'integration tests' });
+  assert.equal(library.read('alpha-guide').whenToUse, 'integration tests');
+  assert.equal(library.validate('alpha-guide').ok, true);
+
+  fs.mkdirSync(path.join(root, 'broken-skill'));
+  fs.writeFileSync(path.join(root, 'broken-skill', 'SKILL.md'), '---\nname: broken-skill\n---\n\nNo description.');
+  const withProblem = library.list();
+  assert.equal(withProblem.skills.length, 1);
+  assert.equal(withProblem.problems.length, 1);
+  assert.equal(library.validate('broken-skill').ok, false);
+  assert.equal(library.validate('alpha-guide').ok, true);
+  assert.throws(() => library.delete('alpha-guide'), /confirm|确认/i);
+  assert.equal(fs.existsSync(path.join(root, 'alpha-guide')), true);
+  library.delete('alpha-guide', { confirm: true });
+  assert.equal(fs.existsSync(path.join(root, 'alpha-guide')), false);
+  assert.equal(library.status().count, 0);
+  await assert.rejects(async () => library.read('alpha-guide'), /不存在|not found/i);
+  assert.equal(changed >= 4, true);
+});
+
+await check('skills provider: candidates are custom/rank 300 and cache invalidates on edits', async () => {
+  const root = tempDir('provider2');
+  let invalidations = 0;
+  let provider;
+  const library = new SkillLibrary(root, { onChange() { invalidations++; provider?.invalidate?.(); } });
+  provider = createWorkspaceSkillProvider(library);
+  assert.equal(provider.name, 'workspace-library');
+  assert.deepEqual(await provider.list({}), []);
+  library.create({ name: 'provider-skill', description: 'Provider test skill', content: 'Provider body.' });
+  assert.equal(invalidations >= 1, true);
+  const candidates = await provider.list({});
+  assert.equal(candidates.length, 1);
+  const candidate = candidates[0];
+  assert.equal(candidate.name, 'provider-skill');
+  assert.equal(candidate.description, 'Provider test skill');
+  assert.equal(candidate.source, 'custom');
+  assert.equal(candidate.rank, 300);
+  assert.equal(candidate.invocation.modelInvocable, true);
+  assert.equal(candidate.invocation.userInvocable, true);
+  assert.equal(candidate.resourceBase.kind, 'directory');
+  assert.equal(candidate.path, path.join(root, 'provider-skill', 'SKILL.md'));
+  const definition = await provider.get(candidate, {});
+  assert.equal(definition.name, 'provider-skill');
+  assert.equal(definition.content, 'Provider body.');
+  assert.equal(await provider.get({ ...candidate, name: 'missing-skill' }, {}), undefined);
+});
+
+await check('knowledge: CRUD, pagination, refresh, collections and safe paths', async () => {
+  const root = tempDir('knowledge');
+  const library = new KnowledgeLibrary(root);
+  assert.equal((await library.status()).documents, 0);
+  await assert.rejects(async () => library.create({ title: '', content: 'x' }), /title|标题/i);
+  await assert.rejects(async () => library.create({ title: 'escape', content: 'x', path: '../escape.md' }));
+  await assert.rejects(async () => library.create({ title: 'escape', content: 'x', path: 'C:\\escape.md' }));
+  await assert.rejects(async () => library.create({ title: 'escape', content: 'x', path: '/escape.md' }));
+
+  const created = await library.create({
+    title: 'LS-DYNA 接触入门',
+    collection: 'DYNA分享',
+    content: '第一段：LS-DYNA 的接触定义。\n\n第二段：*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE 说明。\n',
+  });
+  assert.equal(created.action, 'created');
+  assert.equal(created.path, 'DYNA分享/LS-DYNA 接触入门.md');
+  assert.equal(fs.readFileSync(path.join(root, 'DYNA分享', 'LS-DYNA 接触入门.md'), 'utf8').startsWith('# LS-DYNA 接触入门'), true);
+  await assert.rejects(async () => library.create({ title: 'LS-DYNA 接触入门', collection: 'DYNA分享', content: 'dup' }), /已存在|exist/i);
+  await library.create({ title: 'Airbag notes', collection: '安全', content: 'Airbag deployment and airbag contact setup.\nSecond line.' });
+  await library.create({ title: '无集合', content: '默认集合里的正文。' });
+
+  const status = await library.status();
+  assert.equal(status.documents, 3);
+  assert.equal(status.collections.length, 3);
+  assert.equal((await library.collections()).collections.some((item) => item.name === '通用'), true);
+  const docs = await library.documents({ collection: '安全', limit: 1 });
+  assert.equal(docs.total, 1);
+  assert.equal(docs.documents[0].path, '安全/Airbag notes.md');
+
+  const searched = await library.search({ query: 'airbag 接触', limit: 3 });
+  assert.equal(searched.total_matches >= 1, true);
+  assert.equal(searched.results[0].path, '安全/Airbag notes.md');
+  assert.equal(typeof searched.results[0].matched_terms, 'number');
+  assert.equal(searched.results[0].matched_terms >= 1, true);
+  assert.equal(typeof searched.results[0].snippet, 'string');
+  const phrase = await library.search({ query: 'AUTOMATIC_SURFACE_TO_SURFACE', collection: 'DYNA分享' });
+  assert.equal(phrase.results.length, 1);
+  assert.equal(phrase.results[0].exact_phrase, true);
+  assert.equal((await library.search({ query: 'the and of' })).terms_used.length, 0);
+
+  const page = await library.read('DYNA分享/LS-DYNA 接触入门.md', { offset: 1, limit: 2 });
+  assert.equal(page.offset, 1);
+  assert.equal(page.total_lines >= 4, true);
+  assert.equal(page.truncated, true);
+  assert.equal(typeof page.next_offset, 'number');
+  const page2 = await library.read('DYNA分享/LS-DYNA 接触入门.md', { offset: page.next_offset, limit: 10 });
+  assert.equal(page2.truncated, false);
+  assert.equal(page2.text.includes('*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE'), true);
+  await assert.rejects(async () => library.read('missing.md'), /不存在|not found/i);
+  await assert.rejects(async () => library.read('../outside.md'));
+
+  await library.update({ path: '安全/Airbag notes.md', content: 'Airbag notes rewritten with occupant restraint.' });
+  assert.equal((await library.search({ query: 'occupant restraint' })).results[0].path, '安全/Airbag notes.md');
+  const appended = await library.append({ path: '安全/Airbag notes.md', content: 'Appended paragraph about gas.' });
+  assert.equal(appended.action, 'appended');
+  const afterAppend = await library.read('安全/Airbag notes.md');
+  assert.equal(afterAppend.text.includes('Appended paragraph about gas.'), true);
+  assert.equal(afterAppend.text.includes('rewritten with occupant restraint.'), true);
+
+  // External edits must become visible after a refresh.
+  fs.writeFileSync(path.join(root, '安全', 'Airbag notes.md'), '# Airbag notes\n\nFresh external airbag wording.\n');
+  await library.refresh();
+  assert.equal((await library.search({ query: 'Fresh external' })).results[0].path, '安全/Airbag notes.md');
+  assert.equal((await library.status()).documents, 3);
+
+  await assert.rejects(async () => library.delete('安全/Airbag notes.md'), /confirm|确认/i);
+  await library.delete('安全/Airbag notes.md', { confirm: true });
+  assert.equal(fs.existsSync(path.join(root, '安全', 'Airbag notes.md')), false);
+  assert.equal((await library.status()).documents, 2);
+  // Unrelated files outside the knowledge root are never touched.
+  fs.writeFileSync(path.join(tmpRoot, 'outside.md'), 'outside');
+  await assert.rejects(async () => library.delete('../outside.md', { confirm: true }));
+  assert.equal(fs.existsSync(path.join(tmpRoot, 'outside.md')), true);
+  const rebuilt = await library.rebuild();
+  assert.equal(rebuilt.documents, 2);
+});
+
+await check('tools: schemas, dispatch, output validation shape and readable renders', async () => {
+  const root = tempDir('tools');
+  const skills = new SkillLibrary(path.join(root, 'skills'));
+  const knowledge = new KnowledgeLibrary(path.join(root, 'knowledge'));
+  const skillTool = createWorkspaceSkillTool(skills);
+  const knowledgeTool = createWorkspaceKnowledgeTool(knowledge);
+  assert.equal(skillTool.name, 'workspace_skill');
+  assert.equal(knowledgeTool.name, 'workspace_knowledge');
+  for (const tool of [skillTool, knowledgeTool]) {
+    assert.equal(tool.parameters.type, 'object');
+    assert.equal(tool.parameters.additionalProperties, false);
+    assert.equal(tool.parameters.required.includes('action'), true);
+    assert.equal(tool.output.schema.type, 'object');
+    assert.equal(typeof tool.execute, 'function');
+    assert.equal(typeof tool.output.render, 'function');
+  }
+  const skillActions = skillTool.parameters.properties.action.enum;
+  for (const action of ['list', 'status', 'read', 'validate', 'create', 'update', 'delete']) assert.equal(skillActions.includes(action), true);
+  const knowledgeActions = knowledgeTool.parameters.properties.action.enum;
+  for (const action of ['status', 'collections', 'documents', 'search', 'read', 'create', 'update', 'append', 'delete', 'rebuild']) assert.equal(knowledgeActions.includes(action), true);
+
+  let value = await skillTool.execute({ action: 'list' }, {});
+  assert.equal(value.count, 0);
+  assert.equal(textOf(skillTool.output.render({ action: 'list' }, value)).includes('DSH'), false);
+  value = await skillTool.execute({ action: 'create', name: 'tool-skill', description: 'Tool created skill', content: 'Tool body.' }, {});
+  assert.equal(value.action, 'created');
+  assert.equal((await skillTool.execute({ action: 'status' }, {})).names[0], 'tool-skill');
+  value = await skillTool.execute({ action: 'read', name: 'tool-skill' }, {});
+  assert.equal(textOf(skillTool.output.render({ action: 'read' }, value)).includes('Tool body.'), true);
+  value = await skillTool.execute({ action: 'status' }, {});
+  assert.equal(value.count, 1);
+  assert.equal(typeof textOf(skillTool.output.render({ action: 'status' }, value)), 'string');
+  value = await skillTool.execute({ action: 'validate', name: 'tool-skill' }, {});
+  assert.equal(value.ok, true);
+  value = await skillTool.execute({ action: 'update', name: 'tool-skill', content: 'Tool body v2.' }, {});
+  assert.equal(value.action, 'updated');
+  assert.equal((await skillTool.execute({ action: 'read', name: 'tool-skill' }, {})).content, 'Tool body v2.');
+  await assert.rejects(async () => skillTool.execute({ action: 'delete', name: 'tool-skill' }, {}));
+  value = await skillTool.execute({ action: 'delete', name: 'tool-skill', confirm: true }, {});
+  assert.equal(value.action, 'deleted');
+  assert.equal(value.name, 'tool-skill');
+
+  value = await knowledgeTool.execute({ action: 'create', title: '工具文档', collection: '测试', content: '第一段 airbag 接触。\n\n第二段 气囊 标定。' }, {});
+  const docPath = value.path;
+  assert.equal(docPath, '测试/工具文档.md');
+  value = await knowledgeTool.execute({ action: 'status' }, {});
+  assert.equal(value.documents, 1);
+  value = await knowledgeTool.execute({ action: 'collections' }, {});
+  assert.equal(value.collections.length, 1);
+  value = await knowledgeTool.execute({ action: 'documents', collection: '测试' }, {});
+  assert.equal(value.total, 1);
+  value = await knowledgeTool.execute({ action: 'search', query: 'airbag 接触' }, {});
+  assert.equal(value.results[0].path, docPath);
+  assert.equal(textOf(knowledgeTool.output.render({ action: 'search' }, value)).includes(docPath), true);
+  value = await knowledgeTool.execute({ action: 'read', path: docPath }, {});
+  assert.equal(textOf(knowledgeTool.output.render({ action: 'read' }, value)).includes('第二段'), true);
+  value = await knowledgeTool.execute({ action: 'append', path: docPath, content: '第三段。' }, {});
+  assert.equal(value.action, 'appended');
+  value = await knowledgeTool.execute({ action: 'update', path: docPath, content: '替换后的正文。' }, {});
+  assert.equal(value.action, 'updated');
+  value = await knowledgeTool.execute({ action: 'rebuild' }, {});
+  assert.equal(value.documents, 1);
+  await assert.rejects(async () => knowledgeTool.execute({ action: 'delete', path: docPath }, {}));
+  value = await knowledgeTool.execute({ action: 'delete', path: docPath, confirm: true }, {});
+  assert.equal(value.action, 'deleted');
+  assert.equal(value.path, docPath);
+  assert.equal((await knowledgeTool.execute({ action: 'status' }, {})).documents, 0);
+});
+
+await check('chat search: workspace_knowledge defaults to unified bilingual hybrid; keyword and ingest stay available', async () => {
+  const root = tempDir('chat-search');
+  const knowledge = new KnowledgeLibrary(path.join(root, 'knowledge'));
+  const created = await knowledge.create({ title: '统一检索文档', collection: '统一检索', content: 'airbag calibration 接触 气囊 标定。' });
+  const calls = [];
+  const embedding = {
+    async search(options) {
+      calls.push(options);
+      return {
+        action: 'search', query: options.query, mode: options.mode, returned: options.limit,
+        lexical_matches: 1, semantic_chunks: 3, took_ms: 12, warning: null,
+        query_expansion: { matched: true, direction: 'zh-en', query: `${options.query} airbag calibration` },
+        language_balance: { selected: 1, rerank_candidates: 1, quota: 5, languages: { zh: 1, en: 0, other: 0 }, shortlist_languages: { zh: 1, en: 0, other: 0 } },
+        results: [{ path: created.path, line: 1, title: created.title, snippet: 'airbag calibration 接触 气囊 标定', score: 0.03, lexical_rank: 1, semantic_rank: 1, semantic_score: 0.91, rerank_rank: 1, rerank_logit: 2.4, rerank_prob: 0.92 }],
+        reranked: true, rerank_candidates: 1,
+      };
+    },
+  };
+  const tool = createWorkspaceKnowledgeTool(knowledge, embedding);
+  const ingestTool = createWorkspaceIngestTool({ embedding });
+  assert.deepEqual(tool.parameters.properties.mode.enum, ['hybrid', 'semantic', 'lexical']);
+  assert.equal(tool.parameters.properties.rerank.type, 'boolean');
+  assert.equal(tool.parameters.properties.rerank_candidates.type, 'integer');
+
+  const hybrid = await tool.execute({ action: 'search', query: 'airbag calibration' }, {});
+  assert.deepEqual(calls.at(-1), { query: 'airbag calibration', collection: undefined, mode: 'hybrid', limit: 20, rerank: undefined, rerank_candidates: undefined });
+  assert.equal(hybrid.mode, 'hybrid');
+  assert.equal(hybrid.returned, 20);
+  const hybridText = textOf(tool.output.render({ action: 'search' }, hybrid));
+  assert.match(hybridText, /知识库混合检索（hybrid）/);
+  assert.match(hybridText, /返回 20 篇/);
+  assert.match(hybridText, /本地双语扩展：zh-en/);
+  assert.match(hybridText, /复排候选语言均衡：中文 1 篇 \/ 英文 0 篇 \/ 其他 0 篇/);
+
+  const beforeLexical = calls.length;
+  const lexical = await tool.execute({ action: 'search', query: 'airbag 接触', collection: '统一检索', mode: 'lexical', context_chars: 180 }, {});
+  assert.equal(calls.length, beforeLexical);
+  assert.equal(lexical.results[0].path, created.path);
+  assert.match(textOf(tool.output.render({ action: 'search' }, lexical)), /知识库检索/);
+
+  const semantic = await tool.execute({ action: 'search', query: 'airbag calibration', mode: 'semantic', limit: 7, rerank: false, rerank_candidates: 12 }, {});
+  assert.deepEqual(calls.at(-1), { query: 'airbag calibration', collection: undefined, mode: 'semantic', limit: 7, rerank: false, rerank_candidates: 12 });
+  assert.equal(semantic.mode, 'semantic');
+
+  await assert.rejects(async () => tool.execute({ action: 'search', query: 'x', mode: 'bm25' }, {}), /mode 只能是 hybrid、semantic 或 lexical/);
+  const ingestDefault = await ingestTool.execute({ action: 'search', query: 'airbag calibration' }, {});
+  assert.deepEqual(calls.at(-1), { query: 'airbag calibration', collection: undefined, mode: 'hybrid', limit: 20, rerank: undefined, rerank_candidates: undefined });
+  assert.match(textOf(ingestTool.output.render({ action: 'search' }, ingestDefault)), /知识库混合检索（hybrid）/);
+  await ingestTool.execute({ action: 'search', query: 'airbag calibration', collection: '统一检索', mode: 'lexical', limit: 3, rerank: false }, {});
+  assert.deepEqual(calls.at(-1), { query: 'airbag calibration', collection: '统一检索', mode: 'lexical', limit: 3, rerank: false, rerank_candidates: undefined });
+});
+
+await check('plugin entry: injects provider, tools and policy against a temp workspace root', async () => {
+  const root = tempDir('plugin');
+  const ctx = {
+    skills: { registerProvider(create) { this.create = create; } },
+    systemPrompt: { section(section) { this.section = section; } },
+    tools: { list: [], register(tool) { this.list.push(tool); } },
+  };
+  plugin.apply(ctx, { root });
+  assert.equal(plugin.name, 'workspace-library');
+  assert.deepEqual(plugin.inject, ['tools', 'skills', 'systemPrompt']);
+  assert.equal(typeof ctx.skills.create, 'function');
+  assert.equal(ctx.tools.list.map((tool) => tool.name).sort().join(','), 'workspace_ingest,workspace_knowledge,workspace_skill');
+  const ingestTool = ctx.tools.list.find((tool) => tool.name === 'workspace_ingest');
+  assert.deepEqual(ingestTool.parameters.properties.action.enum, ['status', 'convert', 'embed', 'search']);
+  assert.equal(ingestTool.parameters.required.includes('action'), true);
+  assert.equal(ctx.systemPrompt.section.order, 850);
+  assert.equal(ctx.systemPrompt.section.interpolate, false);
+  const skillRoot = path.join(root, 'DSHSkills', 'skills');
+  const knowledgeRoot = path.join(root, 'DSHKnowledge', 'knowledge');
+  assert.equal(ctx.systemPrompt.section.text.includes(skillRoot), true);
+  assert.equal(ctx.systemPrompt.section.text.includes(knowledgeRoot), true);
+  assert.equal(fs.existsSync(skillRoot), true);
+  assert.equal(fs.existsSync(knowledgeRoot), true);
+  let invalidations = 0;
+  const provider = ctx.skills.create({ invalidate() { invalidations++; } });
+  const created = await ctx.tools.list.find((tool) => tool.name === 'workspace_skill').execute({ action: 'create', name: 'live-skill', description: 'Live skill', content: 'Live body.' }, {});
+  assert.equal(created.name, 'live-skill');
+  assert.equal(invalidations, 1);
+  const candidates = await provider.list({});
+  assert.equal(candidates.length, 1);
+  assert.equal(candidates[0].name, 'live-skill');
+  const definition = await provider.get(candidates[0], {});
+  assert.equal(definition.content, 'Live body.');
+  const kb = await ctx.tools.list.find((tool) => tool.name === 'workspace_knowledge').execute({ action: 'create', title: 'Live KB', content: 'Live knowledge body.' }, {});
+  assert.equal(kb.path, '通用/Live KB.md');
+  assert.equal(fs.readFileSync(path.join(knowledgeRoot, '通用', 'Live KB.md'), 'utf8').includes('Live knowledge body.'), true);
+});
+
+await check('knowledge browser: runtime status distinguishes ready, degraded and failed services', () => {
+  const embedding = {
+    model: { id: 'TestEmbed', dim: 2048, maxLength: 2048 }, backend: 'nemotron',
+    provider: 'torch-cuda-bf16', indexed_provider: 'torch-cuda-bf16', ready: true,
+    model_available: true, python_available: true, documents: 10, chunks: 30, vector_bytes: 100,
+    reranker: { enabled: true, available: true, model_id: 'TestReranker', max_length: 4096, candidates: 20 },
+  };
+  const ok = runtimeFromStatus({ embedding, ocr: { enabled: true, available: true, engine: 'MinerU local' }, issues: [] });
+  assert.equal(ok.status, 'ready');
+  assert.equal(ok.embedding.state, 'ready');
+  assert.equal(ok.embedding.available, true);
+  assert.equal(ok.reranker.state, 'ready');
+  assert.equal(ok.ocr.state, 'ready');
+  const emptyIndex = runtimeFromStatus({ embedding: { ...embedding, ready: false }, ocr: { enabled: true, available: true } });
+  assert.equal(emptyIndex.status, 'degraded');
+  assert.equal(emptyIndex.embedding.state, 'unavailable');
+  assert.equal(emptyIndex.embedding.available, false);
+  assert.match(emptyIndex.embedding.reason, /向量索引/);
+  const noModel = runtimeFromStatus({ embedding: { ...embedding, model_available: false }, ocr: { enabled: true, available: false } });
+  assert.match(noModel.embedding.reason, /模型或运行环境/);
+  assert.equal(noModel.ocr.state, 'unavailable');
+  assert.match(noModel.ocr.reason, /MinerU/);
+  const mismatch = runtimeFromStatus({ embedding: { ...embedding, indexed_provider: 'cpu' }, ocr: { enabled: true, available: true } });
+  assert.equal(mismatch.embedding.state, 'unavailable');
+  assert.match(mismatch.embedding.reason, /不一致/);
+  const degraded = runtimeFromStatus({ embedding: { ...embedding, reranker: { enabled: true, available: false } }, ocr: { enabled: true, available: true } });
+  assert.equal(degraded.status, 'degraded');
+  assert.equal(degraded.reranker.state, 'unavailable');
+  assert.match(degraded.reranker.reason, /重排模型或运行环境/);
+  const off = runtimeFromStatus({ embedding: { ...embedding, reranker: { enabled: false, available: false } }, ocr: { enabled: false, available: false } });
+  assert.equal(off.reranker.state, 'disabled');
+  assert.equal(off.ocr.state, 'disabled');
+  assert.equal(off.status, 'ready');
+  const live = runtimeFromStatus({
+    embedding: {
+      ...embedding, lifecycle: { state: 'loading' },
+      reranker: { ...embedding.reranker, lifecycle: { state: 'unloaded' } },
+    },
+    ocr: { enabled: true, available: true, engine: 'MinerU local', lifecycle: { state: 'stopping' } },
+  });
+  assert.equal(live.embedding.state, 'loading');
+  assert.equal(live.reranker.state, 'unloaded');
+  assert.equal(live.ocr.state, 'stopping');
+  const failedLoad = runtimeFromStatus({
+    embedding: {
+      ...embedding, lifecycle: { state: 'error', error: 'CUDA insufficient memory' },
+      reranker: { ...embedding.reranker, lifecycle: { state: 'stopped' } },
+    },
+    ocr: { enabled: true, available: true, engine: 'MinerU local', lifecycle: { state: 'stopped' } },
+  });
+  assert.equal(failedLoad.embedding.state, 'error');
+  assert.match(failedLoad.embedding.reason, /CUDA insufficient memory/);
+  assert.equal(failedLoad.reranker.state, 'unloaded');
+  assert.equal(failedLoad.ocr.state, 'stopped');
+  const failed = failedRuntimeStatus(new Error('probe failed'));
+  assert.equal(failed.status, 'error');
+  assert.equal(failed.error, 'probe failed');
+  for (const key of ['embedding', 'reranker', 'ocr']) {
+    assert.equal(failed[key].state, 'error');
+    assert.equal(failed[key].available, false);
+    assert.match(failed[key].reason, /状态检测失败：probe failed/);
+  }
+});
+
+await check('knowledge browser: cached overview, excerpts, traversal guard and safe route surface', async () => {
+  const root = tempDir('browser');
+  const rel = '文献/01_爆炸力学与冲击波/样例文档.md';
+  const state = path.join(root, 'DSHKnowledge', '.workspace-library');
+  const target = path.join(root, 'DSHKnowledge', 'knowledge', ...rel.split('/'));
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.mkdirSync(path.join(state, 'embedding-nemotron'), { recursive: true });
+  fs.writeFileSync(target, '# 样例文档\n\nAbstract: A short extractive preview about shock-wave propagation.\n\nBody with **Markdown** text and more detail.\n', 'utf8');
+  fs.writeFileSync(path.join(root, 'DSHKnowledge', '文献分类清单.json'), JSON.stringify({
+    source_root: path.join(root, 'reference-library'), categories: [{ name: '01_爆炸力学与冲击波', total: 1, legacy: 1, new: 0 }],
+    items: [{ rel, pages: 2, chars: 100, kind: 'legacy' }],
+  }), 'utf8');
+  fs.writeFileSync(path.join(state, 'import-manifest.json'), JSON.stringify({ sources: {} }), 'utf8');
+  fs.writeFileSync(path.join(state, 'embedding-nemotron', 'manifest.json'), JSON.stringify({
+    model: { id: 'TestEmbed', dim: 2048, maxLength: 2048 }, provider: 'test-provider', updatedAt: new Date().toISOString(), docs: { [rel]: { chunks: 3 } },
+  }), 'utf8');
+  let refreshed = 0;
+  const browser = new KnowledgeBrowser({
+    workspaceRoot: root,
+    knowledge: { refresh: async () => { refreshed++; } },
+    ingest: { status: async () => ({
+      embedding: {
+        model: { id: 'TestEmbed', dim: 2048, maxLength: 2048 }, indexed_provider: 'test-provider', ready: true,
+        model_available: true, python_available: true, documents: 1, chunks: 3, vector_bytes: 24576,
+        updated_at: new Date().toISOString(), reranker: { enabled: true, available: true, model_id: 'TestReranker', max_length: 4096, candidates: 20 },
+      }, ocr: { available: true, engine: 'test-ocr' }, issues: [],
+    }) },
+  });
+  const overview = await browser.overview();
+  assert.equal(overview.totals.documents, 1);
+  assert.equal(overview.index.indexedChunks, 3);
+  assert.equal(overview.runtime.embedding.model, 'TestEmbed');
+  assert.equal(overview.runtime.reranker.model, 'TestReranker');
+  assert.equal(overview.runtime.status, 'ready');
+  assert.equal(overview.runtime.embedding.state, 'ready');
+  assert.equal(overview.runtime.reranker.state, 'ready');
+  assert.equal(overview.runtime.ocr.state, 'ready');
+  assert.deepEqual(overview.preferences, { view: 'card' });
+  assert.equal(refreshed, 0);
+  assert.equal(fs.existsSync(path.join(state, 'knowledge-browser-cache.json')), true);
+  const detail = await browser.document(rel);
+  assert.equal(detail.title, '样例文档');
+  assert.match(detail.abstract, /extractive preview/i);
+  assert.equal(detail.truncated, false);
+  assert.equal(detail.chars, fs.readFileSync(target, 'utf8').length);
+  await assert.rejects(() => browser.document('../../outside.md'), (error) => error.status === 404);
+  await assert.rejects(() => browser.openSource(rel), (error) => error.status === 409);
+  await browser.overview(true);
+  assert.equal(refreshed, 1);
+  let routes = [];
+  const dispose = registerKnowledgeBrowser({ register(route) { routes.push(route); return () => {}; } }, browser, console);
+  assert.deepEqual(routes.map((route) => `${route.path}:${route.auth}`), [
+    '/api/workspace-library/overview:required', '/api/workspace-library/refresh:required',
+    '/api/workspace-library/runtime:required', '/api/workspace-library/leave:required',
+    '/api/workspace-library/document:required', '/api/workspace-library/open:required',
+    '/api/workspace-library/pick:required', '/api/workspace-library/import:required',
+    '/api/workspace-library/import-status:required', '/api/workspace-library/move:required',
+    '/api/workspace-library/delete:required', '/api/workspace-library/preference:required',
+    '/api/workspace-library/search:required',
+  ]);
+  const listed = await routes[0].resource(new Request('http://local/api/workspace-library/overview'));
+  assert.equal(listed.status, 200);
+  assert.equal(listed.headers.get('cache-control'), 'no-store');
+  assert.equal((await listed.json()).runtime.embedding.model, 'TestEmbed');
+  const runtimeSnapshot = await routes[2].resource(new Request('http://local/api/workspace-library/runtime'));
+  assert.equal(runtimeSnapshot.status, 200);
+  assert.equal((await runtimeSnapshot.json()).runtime, null);
+  const callHandler = (route, method, body = '') => new Promise((resolve, reject) => {
+    const req = Readable.from(body ? [Buffer.from(body)] : []);
+    req.method = method;
+    req.url = 'http://local/api/workspace-library/open';
+    let status = 0;
+    let headers = {};
+    const chunks = [];
+    const res = {
+      writeHead(nextStatus, nextHeaders) { status = nextStatus; headers = nextHeaders; },
+      end(chunk) { if (chunk) chunks.push(Buffer.from(chunk)); resolve({ status, headers, text: Buffer.concat(chunks).toString('utf8') }); },
+    };
+    Promise.resolve(route.handler(req, res)).catch(reject);
+  });
+  assert.equal(typeof routes[1].handler, 'function');
+  assert.equal(typeof routes[3].handler, 'function');
+  assert.equal(typeof routes[5].handler, 'function');
+  for (const route of routes) assert.equal(typeof (route.handler || route.resource), 'function');
+  const refreshedAgain = await callHandler(routes[1], 'POST');
+  assert.equal(refreshedAgain.status, 200);
+  assert.equal(refreshed, 2);
+  const wrongMethod = await callHandler(routes[5], 'GET');
+  assert.equal(wrongMethod.status, 405);
+  assert.equal(wrongMethod.headers.allow, 'POST');
+  const missingBody = await callHandler(routes[5], 'POST', 'nope');
+  assert.equal(missingBody.status, 400);
+  const leave = await callHandler(routes[3], 'POST');
+  assert.equal(leave.status, 200);
+  assert.equal((await callHandler(routes[3], 'GET')).status, 405);
+  const savedView = await callHandler(routes[11], 'POST', JSON.stringify({ view: 'list' }));
+  assert.equal(savedView.status, 200);
+  assert.deepEqual(JSON.parse(savedView.text), { ok: true, preferences: { view: 'list' } });
+  assert.equal(fs.existsSync(path.join(state, 'browser-preferences.json')), true);
+  assert.equal((await browser.overview()).preferences.view, 'list');
+  const badView = await callHandler(routes[11], 'POST', JSON.stringify({ view: 'grid' }));
+  assert.equal(badView.status, 400);
+  assert.equal((await callHandler(routes[11], 'GET')).status, 405);
+  assert.equal((await callHandler(routes[11], 'POST', 'nope')).status, 400);
+  const semanticCalls = [];
+  browser.ingest.embedding = { async search(options) {
+    semanticCalls.push(options);
+    return {
+      action: 'searched', mode: options.mode, results: [{ path: rel, title: 'stub result', snippet: '向量命中的正文', score: 0.25 }],
+      semantic_chunks: 3, semantic_candidates: 1, lexical_matches: 0, reranked: false, rerank_candidates: 0, took_ms: 7,
+    };
+  } };
+  const ranked = await browser.search({ query: ' 示例向量问题 ', mode: 'semantic', collection: '文献', domain: 'all', format: 'all', limit: 2 });
+  assert.equal(ranked.returned, 1);
+  assert.equal(ranked.mode, 'semantic');
+  assert.equal(ranked.results[0].id, rel);
+  assert.equal(ranked.results[0].snippet, '向量命中的正文');
+  assert.equal(ranked.results[0].title, 'stub result');
+  assert.equal(ranked.scope_documents, 1);
+  assert.equal(semanticCalls.length, 1);
+  assert.equal(semanticCalls[0].query, '示例向量问题');
+  assert.equal(semanticCalls[0].mode, 'semantic');
+  assert.equal(semanticCalls[0].limit, 2);
+  assert.equal(semanticCalls[0].collection, '文献');
+  assert.deepEqual([...semanticCalls[0].allowed_paths], [rel]);
+  const routeRanked = await callHandler(routes[12], 'POST', JSON.stringify({ query: '示例向量问题', mode: 'hybrid', limit: 1 }));
+  assert.equal(routeRanked.status, 200);
+  assert.equal(JSON.parse(routeRanked.text).returned, 1);
+  assert.equal((await callHandler(routes[12], 'GET')).status, 405);
+  assert.equal((await callHandler(routes[12], 'POST', JSON.stringify({ query: '示例', mode: 'rag' }))).status, 400);
+  assert.equal((await callHandler(routes[12], 'POST', JSON.stringify({ query: '示例', limit: 21 }))).status, 400);
+  const noScope = await browser.search({ query: '示例', mode: 'hybrid', collection: '不存在的集合' });
+  assert.equal(noScope.returned, 0);
+  assert.match(noScope.warning, /当前筛选范围内没有/);
+  assert.equal(semanticCalls.length, 2);
+  assert.equal(typeof dispose, 'function');
+  dispose();
+});
+
+await check('document manager: move keeps provenance and catalog; delete preserves the original source', async () => {
+  const root = tempDir('manage');
+  const kbroot = path.join(root, 'DSHKnowledge', 'knowledge');
+  const state = path.join(root, 'DSHKnowledge', '.workspace-library');
+  const rel = '文献/01_爆炸力学与冲击波/paper-a.md';
+  const original = '# Paper A\n\n> - 知识集合：文献\n\nBody.\n';
+  const originalAbs = path.join(kbroot, ...rel.split('/'));
+  const catalogFile = path.join(root, 'DSHKnowledge', '文献分类清单.json');
+  const manifestFile = path.join(state, 'import-manifest.json');
+  fs.mkdirSync(path.dirname(originalAbs), { recursive: true });
+  fs.mkdirSync(state, { recursive: true });
+  fs.writeFileSync(originalAbs, original, 'utf8');
+  fs.writeFileSync(path.join(root, 'source-a.pdf'), 'source sentinel');
+  fs.writeFileSync(catalogFile, JSON.stringify({
+    categories: [{ key: 'explosion', name: '01_爆炸力学与冲击波', new: 1, legacy: 0, total: 1 }],
+    items: [{ rel, title: 'Paper A', label_name: '01_爆炸力学与冲击波', kind: 'imported' }],
+    total_documents: 1, new_documents: 1, legacy_documents: 0,
+  }), 'utf8');
+  fs.writeFileSync(manifestFile, JSON.stringify({
+    sources: {
+      s1: { sourcePath: path.join(root, 'source-a.pdf'), docRel: rel, outputSha256: 'old' },
+      s2: { sourcePath: path.join(root, 'duplicate.pdf'), duplicate_of: rel },
+    },
+    issues: { i1: { docRel: rel, message: 'old warning' } },
+  }), 'utf8');
+  const knowledge = new KnowledgeLibrary(kbroot);
+  const embedCalls = [];
+  const forgotten = [];
+  const ingest = {
+    stateDir: state,
+    embedding: {
+      async embed(options) { embedCalls.push(options); return { documents_embedded: 1, chunks_embedded: 2 }; },
+      async forget(id) { forgotten.push(id); return { removed: true }; },
+    },
+  };
+  const manager = new DocumentManager({ workspaceRoot: root, knowledge, ingest });
+
+  const moved = await manager.move(rel, 'DYNA');
+  assert.equal(moved.ok, true);
+  assert.equal(moved.id, 'DYNA/paper-a.md');
+  assert.equal(moved.index.updated, true);
+  assert.equal(fs.existsSync(originalAbs), false);
+  assert.equal(fs.readFileSync(path.join(kbroot, 'DYNA', 'paper-a.md'), 'utf8').includes('> - 知识集合：DYNA'), true);
+  assert.deepEqual(embedCalls[0], { collection: 'DYNA', path: 'DYNA/paper-a.md', limit: 5000 });
+  let manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  assert.equal(manifest.sources.s1.docRel, 'DYNA/paper-a.md');
+  assert.match(manifest.sources.s1.outputSha256, /^[0-9a-f]{64}$/);
+  assert.equal(manifest.sources.s2.duplicate_of, 'DYNA/paper-a.md');
+  assert.equal(manifest.issues.i1.docRel, 'DYNA/paper-a.md');
+  let catalog = JSON.parse(fs.readFileSync(catalogFile, 'utf8'));
+  assert.equal(catalog.items[0].rel, 'DYNA/paper-a.md');
+  assert.equal(catalog.total_documents, 0);
+
+  // Moving into a populated name must fail without deleting or overwriting either file.
+  fs.writeFileSync(originalAbs, 'occupant');
+  await assert.rejects(() => manager.move('DYNA/paper-a.md', '文献'), (error) => error.status === 409);
+  assert.equal(fs.existsSync(path.join(kbroot, 'DYNA', 'paper-a.md')), true);
+  assert.equal(fs.readFileSync(originalAbs, 'utf8'), 'occupant');
+  fs.rmSync(originalAbs, { force: true });
+
+  const back = await manager.move('DYNA/paper-a.md', '文献');
+  assert.equal(back.id, rel);
+  assert.equal(embedCalls[1].collection, '文献');
+  assert.equal(embedCalls[1].path, rel);
+  assert.equal(fs.readFileSync(originalAbs, 'utf8'), original);
+  manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  assert.equal(manifest.sources.s1.docRel, rel);
+
+  const deleted = await manager.remove(rel);
+  assert.equal(deleted.ok, true);
+  assert.equal(deleted.originalPreserved, true);
+  assert.equal(fs.existsSync(originalAbs), false);
+  assert.equal(fs.existsSync(path.join(root, 'source-a.pdf')), true);
+  assert.deepEqual(forgotten, [rel]);
+  assert.equal(knowledge.docs.has(rel), false);
+  manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  assert.deepEqual(manifest.sources, {});
+  assert.deepEqual(manifest.issues, {});
+  catalog = JSON.parse(fs.readFileSync(catalogFile, 'utf8'));
+  assert.equal(catalog.items.length, 0);
+  assert.equal(catalog.total_documents, 0);
+  await assert.rejects(() => manager.remove(rel), (error) => error.status === 404);
+});
+
+await check('embedding index: forget compacts surviving vectors and updates offsets deterministically', async () => {
+  const root = tempDir('forget');
+  const dir = path.join(root, 'embedding');
+  fs.mkdirSync(dir, { recursive: true });
+  const vector = (values) => Buffer.from(new Float32Array(values).buffer);
+  fs.writeFileSync(path.join(dir, 'vectors.f32'), Buffer.concat([vector([1, 2]), vector([3, 4])]));
+  fs.writeFileSync(path.join(dir, 'chunks.json'), JSON.stringify([
+    { path: 'A/a.md', title: 'A', collection: 'A', startLine: 1, endLine: 1, text: 'a', offset: 0, index: 0 },
+    { path: 'B/b.md', title: 'B', collection: 'B', startLine: 1, endLine: 1, text: 'b', offset: 1, index: 0 },
+  ]));
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
+    version: 1, model: { id: 'Tiny', dim: 2, maxLength: 2 }, provider: 'test', nextOffset: 2,
+    docs: { 'A/a.md': { chunks: 1 }, 'B/b.md': { chunks: 1 } },
+  }));
+  const index = new EmbeddingIndex({}, { dir, dim: 2, modelId: 'Tiny', maxLength: 2, provider: 'test', embedTexts: async () => Buffer.alloc(0) });
+  const result = await index.forget('A/a.md');
+  assert.deepEqual({ removed: result.removed, chunks_removed: result.chunks_removed, total_chunks: result.total_chunks }, { removed: true, chunks_removed: 1, total_chunks: 1 });
+  const chunks = JSON.parse(fs.readFileSync(path.join(dir, 'chunks.json'), 'utf8'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+  assert.equal(chunks.length, 1);
+  assert.equal(chunks[0].path, 'B/b.md');
+  assert.equal(chunks[0].offset, 0);
+  assert.equal(manifest.nextOffset, 1);
+  assert.deepEqual(Object.keys(manifest.docs), ['B/b.md']);
+  const rawVectors = fs.readFileSync(path.join(dir, 'vectors.f32'));
+  const floats = [...new Float32Array(rawVectors.buffer, rawVectors.byteOffset, rawVectors.byteLength / 4)];
+  assert.deepEqual(floats, [3, 4]);
+  assert.equal((await index.forget('missing.md')).removed, false);
+});
+
+await check('bilingual query expansion: domain terms work both ways, unknown queries are unchanged', () => {
+  const zh = expandQuery('活性破片毁伤机理');
+  assert.equal(zh.direction, 'zh-en');
+  assert.match(zh.text, /reactive fragment/);
+  assert.match(zh.text, /damage mechanism/);
+  assert.deepEqual(zh.matched, ['活性破片', '毁伤机理']);
+  const en = expandQuery('Reactive fragment warhead damage mechanism research progress');
+  assert.equal(en.direction, 'en-zh');
+  for (const word of ['活性破片战斗部', '毁伤机理', '研究进展']) assert.equal(en.text.includes(word), true);
+  assert.equal(expandQuery('unlistedwordunlistedword'), null);
+  assert.equal(expandQuery('   '), null);
+  const mixed = expandQuery('活性破片 LS-DYNA 仿真');
+  assert.equal(mixed.direction, 'zh-en');
+  assert.match(mixed.text, /reactive fragment/);
+  assert.match(mixed.text, /LS-DYNA/);
+  const pool = [
+    ...Array.from({ length: 20 }, (_, i) => ({ path: `zh${i}.md`, title: `中文文献 ${i}` })),
+    ...Array.from({ length: 5 }, (_, i) => ({ path: `en${i}.md`, title: `English paper ${i}` })),
+  ];
+  const picked = selectBalancedShortlist(pool, 10);
+  assert.equal(picked.length, 10);
+  assert.equal(new Set(picked).size, 10);
+  assert.equal(picked.filter((item) => /English/.test(item.title)).length, 5);
+  assert.equal(picked.filter((item) => /中文/.test(item.title)).length, 5);
+});
+
+await check('embedding index: bilingual expansion mixes languages and rerank results are unique', async () => {
+  const root = tempDir('bilingual-search');
+  const kbroot = path.join(root, 'DSHKnowledge', 'knowledge');
+  fs.mkdirSync(path.join(kbroot, '文献'), { recursive: true });
+  const dir = path.join(root, 'embedding');
+  fs.mkdirSync(dir, { recursive: true });
+  const rows = [];
+  for (let i = 0; i < 40; i++) {
+    const rel = `文献/zh${String(i).padStart(2, '0')}.md`;
+    rows.push({ rel, title: `活性破片毁伤响应 ${i}`, raw: `# 活性破片毁伤响应 ${i}\n\n活性破片侵彻与毁伤响应正文。\n`, vector: [1, 0.95] });
+  }
+  for (let i = 0; i < 5; i++) {
+    const rel = `文献/en${String(i).padStart(2, '0')}.md`;
+    rows.push({ rel, title: `Reactive fragment damage response ${i}`, raw: `# Reactive fragment damage response ${i}\n\nReactive fragment penetration and damage response.\n`, vector: [0.05, 1] });
+  }
+  for (const row of rows) fs.writeFileSync(path.join(kbroot, ...row.rel.split('/')), row.raw, 'utf8');
+  const knowledge = new KnowledgeLibrary(kbroot);
+  await knowledge.refresh();
+  const digest = (value) => createHash('sha256').update(value, 'utf8').digest('hex');
+  fs.writeFileSync(path.join(dir, 'chunks.json'), JSON.stringify(rows.map((row, offset) => ({
+    path: row.rel, title: row.title, collection: '文献', startLine: 1, endLine: 3, text: row.raw, offset, index: 0,
+  }))));
+  fs.writeFileSync(path.join(dir, 'vectors.f32'), Buffer.concat(rows.map((row) => Buffer.from(new Float32Array(row.vector).buffer))));
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
+    version: 1, model: { id: 'Tiny', dim: 2, maxLength: 2 }, provider: 'test', nextOffset: rows.length,
+    docs: Object.fromEntries(rows.map((row) => [row.rel, { chunks: 1, sha256: digest(row.raw) }])),
+  }));
+  const seenQueries = [];
+  const index = new EmbeddingIndex(knowledge, {
+    dir, dim: 2, modelId: 'Tiny', maxLength: 2, provider: 'test', rerankCandidates: 10,
+    embedTexts: async (items) => {
+      seenQueries.push(items);
+      return items.length === 1
+        ? Buffer.from(new Float32Array([1, 0]).buffer)
+        : Buffer.concat([Buffer.from(new Float32Array([1, 0]).buffer), Buffer.from(new Float32Array([0, 1]).buffer)]);
+    },
+    formatQuery: (query) => query,
+    rerank: async (query, documents) => {
+      assert.equal(query, '活性破片毁伤机理');
+      assert.equal(documents.length, 10);
+      assert.equal(documents.filter((item) => /^Reactive fragment/.test(item.text)).length, 5);
+      return documents.map((item) => ({ id: item.id, logit: -Number(item.id), prob: 1 / (1 + Number(item.id)), truncated: false }));
+    },
+  });
+  const result = await index.search({ query: '活性破片毁伤机理', mode: 'semantic', limit: 10 });
+  assert.equal(seenQueries.length, 1);
+  assert.equal(seenQueries[0].length, 2);
+  assert.equal(seenQueries[0][0].text, '活性破片毁伤机理');
+  assert.match(seenQueries[0][1].text, /reactive fragment/);
+  assert.equal(result.query_expansion.direction, 'zh-en');
+  assert.equal(result.language_balance.languages.zh, 5);
+  assert.equal(result.language_balance.languages.en, 5);
+  assert.equal(result.language_balance.quota, 5);
+  assert.equal(result.reranked, true);
+  assert.equal(result.results.length, 10);
+  assert.equal(new Set(result.results.map((hit) => hit.path)).size, 10);
+  assert.equal(result.results.filter((hit) => hit.title.startsWith('Reactive')).length, 5);
+  assert.equal(result.results.every((hit) => hit.retrieval_sources.includes('semantic:original') || hit.retrieval_sources.includes('semantic:expanded')), true);
+  const disabled = await index.search({ query: '活性破片毁伤机理', mode: 'semantic', rerank: false, expand_query: false, language_balance: false });
+  assert.equal(disabled.query_expansion, undefined);
+  assert.equal(disabled.language_balance, undefined);
+});
+
+await check('embedding index: semantic and hybrid search respect allowed scope and warn on degraded modes', async () => {
+  const root = tempDir('semantic-search');
+  const kbroot = path.join(root, 'DSHKnowledge', 'knowledge');
+  fs.mkdirSync(path.join(kbroot, '文献'), { recursive: true });
+  fs.mkdirSync(path.join(kbroot, 'DYNA'), { recursive: true });
+  const rawByPath = {
+    '文献/a.md': '# 冲击波响应 Alpha\n\nGranite shock response research alpha.\n',
+    '文献/b.md': '# 爆炸响应 Beta\n\nGranite shock response research beta.\n',
+    'DYNA/c.md': '# 结构响应 Gamma\n\nGranite shock response research gamma.\n',
+  };
+  for (const [rel, raw] of Object.entries(rawByPath)) fs.writeFileSync(path.join(kbroot, ...rel.split('/')), raw, 'utf8');
+  const knowledge = new KnowledgeLibrary(kbroot);
+  await knowledge.refresh();
+  const unscopedLexical = await knowledge.search({ query: 'granite', limit: 10 });
+  assert.equal(unscopedLexical.total_matches, 3);
+  const allowedA = new Set(['文献/a.md']);
+  const scopedLexical = await knowledge.search({ query: 'granite', limit: 10, allowed_paths: allowedA });
+  assert.deepEqual(scopedLexical.results.map((hit) => hit.path), ['文献/a.md']);
+  assert.equal(scopedLexical.total_matches, 1);
+  await assert.rejects(() => knowledge.search({ query: 'granite', allowed_paths: ['文献/a.md'] }), /allowed_paths 必须是 Set/);
+
+  const dir = path.join(root, 'embedding');
+  fs.mkdirSync(dir, { recursive: true });
+  const digest = (value) => createHash('sha256').update(value, 'utf8').digest('hex');
+  const rows = [
+    ['文献/a.md', '冲击波响应 Alpha', '文献', [1, 0]],
+    ['文献/b.md', '爆炸响应 Beta', '文献', [0.8, 0.6]],
+    ['DYNA/c.md', '结构响应 Gamma', 'DYNA', [0, 1]],
+  ];
+  const chunks = rows.map(([rel, title, collection, vector], offset) => ({
+    path: rel, title, collection, startLine: 1, endLine: 3, text: rawByPath[rel], offset, index: 0,
+  }));
+  fs.writeFileSync(path.join(dir, 'chunks.json'), JSON.stringify(chunks));
+  fs.writeFileSync(path.join(dir, 'vectors.f32'), Buffer.concat(rows.map(([, , , vector]) => Buffer.from(new Float32Array(vector).buffer))));
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
+    version: 1, model: { id: 'Tiny', dim: 2, maxLength: 2 }, provider: 'test', nextOffset: rows.length,
+    docs: Object.fromEntries(rows.map(([rel]) => [rel, { chunks: 1, sha256: digest(rawByPath[rel]) }])),
+  }));
+  const embedTexts = async (items) => {
+    assert.deepEqual(items, [{ id: 'query', text: 'granite shock' }]);
+    return Buffer.from(new Float32Array([1, 0]).buffer);
+  };
+  const makeIndex = (provider = 'test') => new EmbeddingIndex(knowledge, {
+    dir, dim: 2, modelId: 'Tiny', maxLength: 2, provider, embedTexts, formatQuery: (query) => query, rerank: null,
+  });
+  const index = makeIndex();
+  const semantic = await index.search({ query: 'granite shock', mode: 'semantic', limit: 10 });
+  assert.equal(semantic.mode, 'semantic');
+  assert.equal(semantic.semantic_chunks, 3);
+  assert.deepEqual(semantic.results.map((hit) => hit.path), ['文献/a.md', '文献/b.md', 'DYNA/c.md']);
+  assert.equal(semantic.results[0].semantic_rank, 1);
+  assert.equal(typeof semantic.results[0].score, 'number');
+  const scopedSemantic = await index.search({ query: 'granite shock', mode: 'semantic', limit: 10, allowed_paths: new Set(['DYNA/c.md']) });
+  assert.equal(scopedSemantic.semantic_chunks, 1);
+  assert.deepEqual(scopedSemantic.results.map((hit) => hit.path), ['DYNA/c.md']);
+  const scopedHybrid = await index.search({ query: 'granite shock', mode: 'hybrid', limit: 2, allowed_paths: new Set(['DYNA/c.md']) });
+  assert.equal(scopedHybrid.mode, 'hybrid');
+  assert.deepEqual(scopedHybrid.results.map((hit) => hit.path), ['DYNA/c.md']);
+  const lexical = await index.search({ query: 'granite shock', mode: 'lexical', limit: 2, allowed_paths: allowedA });
+  assert.equal(lexical.mode, 'lexical');
+  assert.deepEqual(lexical.results.map((hit) => hit.path), ['文献/a.md']);
+  const mismatch = await makeIndex('other-provider').search({ query: 'granite shock', mode: 'hybrid', limit: 1 });
+  assert.equal(mismatch.mode, 'lexical-fallback');
+  assert.match(mismatch.warning, /不同后端|重建/);
+  assert.equal(mismatch.results.length, 1);
+  const semanticMismatch = await makeIndex('other-provider').search({ query: 'granite shock', mode: 'semantic', limit: 1 });
+  assert.equal(semanticMismatch.returned, 0);
+  assert.match(semanticMismatch.warning, /不同后端|重建/);
+});
+
+await check('knowledge browser: local import job reports progress and indexes only when documents changed', async () => {
+  const root = tempDir('import-job');
+  fs.mkdirSync(path.join(root, 'DSHKnowledge', 'knowledge'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'DSHKnowledge', '.workspace-library'), { recursive: true });
+  const good = path.join(root, 'good.pdf');
+  const dup = path.join(root, 'dup.pdf');
+  const bad = path.join(root, 'bad.pdf');
+  for (const file of [good, dup, bad]) fs.writeFileSync(file, 'dummy fixture');
+  const embedCalls = [];
+  const status = async () => ({
+    embedding: { model: { id: 'TestEmbed', dim: 2048, maxLength: 2048 }, indexed_provider: 'test', ready: true, model_available: true, python_available: true, documents: 0, chunks: 0, vector_bytes: 0, reranker: { enabled: false } },
+    ocr: { available: false }, issues: [],
+  });
+  const ingest = {
+    status,
+    async convert({ source, collection }) {
+      assert.equal(collection, '新集合');
+      const name = path.basename(source);
+      const base = { action: 'converted', source, collection, scanned: 1, processed: 1 };
+      if (name === 'good.pdf') return { ...base, imported: 1, updated: 0, unchanged: 0, duplicates: 0, conflicts: 0, failed: 0, results: [{ source, action: 'imported', path: '新集合/good.md', title: 'Good' }] };
+      if (name === 'dup.pdf') return { ...base, imported: 0, updated: 0, unchanged: 0, duplicates: 1, conflicts: 0, failed: 0, results: [{ source, action: 'duplicate', duplicate_of: '文献/a.md', title: 'Dup' }] };
+      return { ...base, imported: 0, updated: 0, unchanged: 0, duplicates: 0, conflicts: 0, failed: 1, results: [{ source, action: 'failed', reason: '解析失败' }] };
+    },
+    embedding: { async embed(options) { embedCalls.push(options); return { documents_embedded: 1, chunks_embedded: 2 }; } },
+  };
+  const browser = new KnowledgeBrowser({
+    workspaceRoot: root, knowledge: { refresh: async () => {}, docs: new Map() }, ingest,
+    picker: { pick: async (mode) => ({ paths: ['C:\\chosen\\one.pdf'], mode }) },
+  });
+  assert.deepEqual(await browser.pickSources({ mode: 'folder' }), { paths: ['C:\\chosen\\one.pdf'], mode: 'folder' });
+  await assert.rejects(() => browser.pickSources({ mode: 'wat' }), (error) => error.status === 400);
+  await assert.rejects(() => browser.startImport({ paths: [], collection: '新集合' }), (error) => error.status === 400);
+  await assert.rejects(() => browser.startImport({ paths: [good], collection: '../bad' }), (error) => error.status === 400);
+  const started = await browser.startImport({ paths: [good, good, dup, bad], collection: '新集合' });
+  assert.equal(started.state, 'running');
+  assert.equal(started.totalPaths, 3);
+  for (let i = 0; i < 200 && browser.importStatus(started.id).state === 'running'; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  const done = browser.importStatus(started.id);
+  assert.equal(done.state, 'done');
+  assert.deepEqual(done.totals, { scanned: 3, processed: 3, imported: 1, updated: 0, unchanged: 0, duplicates: 1, conflicts: 0, failed: 1 });
+  assert.equal(done.items.length, 3);
+  assert.equal(done.items[1].duplicate_of, '文献/a.md');
+  assert.equal(done.items[2].reason, '解析失败');
+  assert.deepEqual(embedCalls, [{ collection: '新集合', limit: 5000 }]);
+  await assert.rejects(async () => browser.importStatus('not-a-job'), (error) => error.status === 404);
+});
+
+await check('knowledge browser: import scopes MinerU to extraction and still finishes when OCR cannot start', async () => {
+  const makeFixture = async (beginError = null) => {
+    const root = tempDir('import-lifecycle');
+    fs.mkdirSync(path.join(root, 'DSHKnowledge', 'knowledge'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'DSHKnowledge', '.workspace-library'), { recursive: true });
+    const first = path.join(root, 'first.pdf');
+    const second = path.join(root, 'second.docx');
+    fs.writeFileSync(first, 'dummy');
+    fs.writeFileSync(second, 'dummy');
+    const events = [];
+    const ingest = {
+      status: async () => ({ embedding: { ready: true, reranker: { enabled: false } }, ocr: { available: true }, issues: [] }),
+      async convert({ source, collection }) {
+        events.push(`convert:${path.basename(source)}`);
+        assert.equal(collection, '测试集合');
+        return {
+          imported: 1, updated: 0, unchanged: 0, duplicates: 0, conflicts: 0, failed: 0,
+          results: [{ source, action: 'imported', title: path.basename(source), path: `测试集合/${path.basename(source)}.md` }],
+        };
+      },
+      embedding: { async embed(options) { events.push('embed'); assert.equal(options.collection, '测试集合'); return { documents_embedded: 2, chunks_embedded: 2 }; } },
+      modelRuntime: {
+        async beginImport() { events.push('beginImport'); if (beginError) throw beginError; },
+        async endExtraction() { events.push('endExtraction'); },
+        async finishImport() { events.push('finishImport'); },
+      },
+    };
+    const browser = new KnowledgeBrowser({ workspaceRoot: root, knowledge: { refresh: async () => {}, docs: new Map() }, ingest });
+    const started = await browser.startImport({ paths: [first, second], collection: '测试集合' });
+    for (let i = 0; i < 200 && browser.importStatus(started.id).state === 'running'; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    return { done: browser.importStatus(started.id), events };
+  };
+
+  const happy = await makeFixture();
+  assert.deepEqual(happy.events, ['beginImport', 'convert:first.pdf', 'convert:second.docx', 'endExtraction', 'embed', 'finishImport']);
+  assert.equal(happy.done.state, 'done');
+  assert.equal(happy.done.ocrError, null);
+
+  const noMineru = await makeFixture(new Error('MinerU OCR unavailable'));
+  assert.deepEqual(noMineru.events, ['beginImport', 'convert:first.pdf', 'convert:second.docx', 'endExtraction', 'embed', 'finishImport']);
+  assert.equal(noMineru.done.state, 'done');
+  assert.match(noMineru.done.ocrError, /MinerU OCR unavailable/);
+  assert.equal(noMineru.done.totals.imported, 2);
+});
+
+await check('browser client: ModuleLoader factory registers sidebar entry and main panel without a build step', () => {
+  const code = fs.readFileSync(path.join(pluginDir, 'client.js'), 'utf8');
+  // The bundle is a classic script evaluated by DSH's ModuleLoader.
+  // It receives React through the factory's `require`, not via ESM syntax.
+  assert.equal(/^\s*(?:import|export)\s/m.test(code), false);
+  assert.equal(code.includes('onDoubleClick'), true);
+  assert.equal(code.includes("const [view, setView] = useState('card')"), true);
+  assert.equal(code.includes("request('/preference'"), true);
+  assert.equal(code.includes("className: 'wl-layoutswitcher'"), true);
+  assert.equal(code.includes("'aria-pressed': view === 'card'"), true);
+  assert.equal(code.includes("'aria-pressed': view === 'list'"), true);
+  assert.equal(code.includes('function ListRow('), true);
+  assert.equal(code.includes("className: 'wl-list'"), true);
+  assert.equal(code.includes("`wl-layoutbtn${view === 'list' ? ' active' : ''}`"), true);
+  assert.equal(code.includes('.wl-row{display:grid;grid-template-columns:minmax(0,1fr) auto'), true);
+  assert.equal(code.includes('.wl-card{display:flex;flex-direction:column;min-height:222px'), true);
+  const listStart = code.indexOf('function ListRow(');
+  const listEnd = code.indexOf('function KnowledgeBrowser', listStart);
+  const listCode = code.slice(listStart, listEnd);
+  for (const token of ['onOpen(doc.id)', 'onOpenSource(doc)', 'onTag(doc)', 'onCollection(doc.collection)', 'onDoubleClick', '文档标签', 'role: \'listitem\'']) {
+    assert.equal(listCode.includes(token), true, `list row must retain existing function: ${token}`);
+  }
+  assert.equal(listCode.includes('onOpenSource(doc)'), true);
+  assert.equal(code.includes("className: 'wl-tags'"), true);
+  assert.equal(code.includes('function keywordTags(doc, limit = Infinity)'), true);
+  assert.equal(code.includes("const tags = keywordTags(doc, 5);"), true);
+  assert.equal(code.includes("keywordTags(detail).join(' · ')"), true);
+  assert.equal(code.includes("const typeParts = new Set(['PDF', 'CAJ', 'Word', 'Excel', 'PowerPoint', 'Markdown', 'TXT', 'HTML', 'OCR', '旧库', '原文']);"), true);
+  assert.equal((code.match(/doc\.ocr \? h\(React\.Fragment/g) || []).length, 0);
+  assert.equal(code.includes("打开原始文件失败："), true);
+  assert.equal(code.includes('--wl-accent:var(--dsw-alias-state-business-primary,#4f46e5)'), true);
+  assert.equal(code.includes('--wl-accent:#4f46e5'), false);
+  assert.equal(code.includes("className: 'wl-navbtn'"), false);
+  assert.equal(code.includes("className: 'wl-badge wl-badge-btn'"), true);
+  assert.equal(code.includes("className: 'wl-badge neutral wl-badge-btn'"), true);
+  assert.equal(code.includes('event.stopPropagation(); browseByTag(doc);'), true);
+  assert.equal(code.includes('event.stopPropagation(); browseByCollection(doc.collection);'), true);
+  assert.equal(code.includes("domain !== 'all' && collection === 'all'"), true);
+  assert.equal(code.includes('清除标签筛选'), true);
+  assert.equal(code.includes('.wl-badge-btn{appearance:none;border:0;font-family:inherit;cursor:pointer}'), true);
+  assert.equal(code.includes('.wl-badge-btn:hover'), false);
+  assert.equal(code.includes('.wl-badge-btn.neutral:hover'), false);
+  assert.equal(code.includes('.wl-card .wl-badge{font-size:14px;line-height:1.2;font-weight:650}'), true);
+  assert.equal(code.includes('.wl-card h3{font-size:16px'), true);
+  assert.equal(code.includes("onClick: () => setImportOpen(true)"), true);
+  assert.equal(code.includes("'新增知识'"), true);
+  assert.equal(code.includes('function runtimePills('), true);
+  assert.equal(code.includes('function RuntimeStatus('), true);
+  assert.equal(code.includes("['embedding', '嵌入模型'], ['reranker', '重排模型'], ['ocr', 'OCR']"), true);
+  assert.equal(code.includes('`${name} · ${modelNames[key]}`'), true);
+  assert.equal(code.includes("status: '已停用'"), true);
+  assert.equal(code.includes("status: '未运行'"), true);
+  assert.equal(code.includes("className: 'wl-runtime wl-runtime-top'"), true);
+  assert.equal(code.includes('MinerU OCR 就绪'), false);
+  assert.equal(code.includes("embedding.ready === false ? ' bad'"), false);
+  assert.equal(code.includes('title: pill.detail'), false);
+  assert.equal(code.includes("className: 'wl-runtime-pop'"), true);
+  assert.equal(code.includes('onMouseEnter: (event) => setPopup(place(event, pill.key))'), true);
+  assert.equal(code.includes('onMouseMove: (event) => setPopup((current) => current && current.key === pill.key ? place(event, pill.key) : current)'), true);
+  assert.equal(code.includes('onMouseLeave: () => setPopup((current) => current && current.key === pill.key ? null : current)'), true);
+  assert.equal(code.includes("let createPortal = null;"), true);
+  assert.equal(code.includes("createPortal = require('react-dom').createPortal"), true);
+  assert.equal(code.includes("const portalRoot = document.querySelector('.wl-root');"), true);
+  assert.equal(code.includes('return createPortal && portalRoot ? createPortal(tip, portalRoot) : tip;'), true);
+  assert.equal(code.includes('.wl-runtime-pop{--wl-line:rgba(124,137,163,.23);--wl-card:var(--dsw-alias-bg-layer-1,#ffffff);--wl-text:var(--dsw-alias-label-primary,#172033);--wl-sub:var(--dsw-alias-label-secondary,#687386);position:fixed;z-index:50000;'), true);
+  assert.equal(code.includes('@keyframes wlBlink{'), true);
+  assert.equal(code.includes(".wl-dot.loading{"), false);
+  assert.equal(code.includes("'开始处理'"), true);
+  assert.equal(code.includes("'本地文件加入知识库'"), true);
+  assert.equal(code.includes("'选择本地文件或整个文件夹'"), true);
+  assert.equal(code.includes("'1. 选择文件来源'"), true);
+  assert.equal(code.includes("'选择文件夹'"), true);
+  assert.equal(code.includes("'选择文件'"), true);
+  assert.equal(code.includes("'选择文献来源'"), false);
+  assert.equal(code.includes("'选择文献文件夹'"), false);
+  assert.equal(code.includes("'选择文献文件'"), false);
+  assert.equal(code.includes("'把本地文献加入知识库'"), false);
+  assert.equal(code.includes("'选择文献文件夹…'"), false);
+  assert.equal(code.includes("'选择文献文件…'"), false);
+  assert.equal(code.includes("'移动到该集合'"), true);
+  assert.equal(code.includes("'确认删除'"), true);
+  assert.equal(code.includes('function ImportDialog('), true);
+  assert.equal(code.includes("className: 'wl-modal wl-import'"), true);
+  assert.equal(code.includes('onImported(overview, next)'), true);
+  assert.equal(code.includes('const handleManaged = (result, action) =>'), true);
+  assert.equal(code.includes('刷新目录'), false);
+  assert.equal(code.includes('点击右侧按钮将在系统默认应用中打开原始文件'), false);
+  assert.equal(code.includes('原始文件只会在本地读取，不会被修改或上传'), false);
+  assert.equal(code.includes("'管理'"), true);
+  assert.equal(code.includes("'收起管理'"), true);
+  // Knowledge details are collapsed by default and live under the add-knowledge action.
+  assert.equal(code.includes('const [detailsOpen, setDetailsOpen] = useState(false)'), true);
+  assert.equal(code.includes("'aria-label': '知识详情'"), true);
+  assert.equal(code.includes("'aria-expanded': detailsOpen"), true);
+  assert.equal(code.includes("'aria-controls': 'wl-knowledge-details'"), true);
+  assert.equal(code.includes('onClick: () => setDetailsOpen((open) => !open)'), true);
+  assert.equal(code.includes("detailsOpen ? h('section', { id: 'wl-knowledge-details', className: 'wl-stats wl-details', 'aria-label': '知识库概览' }"), true);
+  assert.equal(code.includes("h('section', { className: 'wl-stats', 'aria-label': '知识库概览' }"), false);
+  const heroActionsStart = code.indexOf("h('div', { className: 'wl-hero-actions' }");
+  const addKnowledgeAt = code.indexOf("className: 'wl-btn primary wl-refresh'", heroActionsStart);
+  const detailsAt = code.indexOf("className: 'wl-btn ghost wl-detailstoggle'", heroActionsStart);
+  assert.equal(heroActionsStart > 0 && addKnowledgeAt > heroActionsStart && detailsAt > addKnowledgeAt, true);
+  for (const label of ['正文规模', '原文可打开', '向量占用', '复排候选']) assert.equal(code.includes(`label: '${label}'`), true);
+  assert.equal(code.includes('value: compactNumber(totals.chars)'), true);
+  assert.equal(code.includes('value: formatBytes(embedding.vectorBytes)'), true);
+  assert.equal(code.includes('.wl-hero-actions{display:flex;flex-direction:column;align-items:stretch;gap:8px;flex:none}'), true);
+  assert.equal(code.includes('.wl-detailstoggle[aria-expanded="true"] .wl-details-chevron{transform:rotate(180deg)}'), true);
+  assert.equal(code.includes('.wl-stats.wl-details{animation:wlDetailsIn .18s ease}'), true);
+  // Semantic search is a separate, explicit mode; keyword filtering remains the default.
+  assert.equal(code.includes("const [searchMode, setSearchMode] = useState('keyword')"), true);
+  assert.equal(code.includes("request('/search'"), true);
+  assert.equal(code.includes('mode: searchMode, collection, domain, format, limit: 20'), true);
+  assert.equal(code.includes("['keyword', '关键词', '本地全文筛选，随输入即时生效'],"), true);
+  assert.equal(code.includes("['semantic', '语义', '本地向量语义检索，自动进行中英双语扩展，输入问题后按回车'],"), true);
+  assert.equal(code.includes("['hybrid', '混合', '关键词、语义与重排融合，自动进行中英双语扩展，输入问题后按回车']"), true);
+  assert.equal(code.includes("searchResult.mode !== 'lexical-fallback' && searchResult.query_expansion ? ' · 中英双语' : ''"), true);
+  assert.equal(code.includes("'aria-pressed': searchMode === value"), true);
+  assert.equal(code.includes("const isRemoteMode = searchMode !== 'keyword'"), true);
+  assert.equal(code.includes('const shown = isRemoteMode ? remoteRows : filtered.slice(0, limit)'), true);
+  assert.equal(code.includes("searchResult.mode === 'lexical-fallback' ? '关键词降级'"), true);
+  assert.equal(code.includes("searchResult && searchResult.warning ? h('div', { className: 'wl-searchwarning', role: 'status' }"), true);
+  assert.equal(code.includes("h('div', { className: 'wl-searchwait', role: 'status', 'aria-live': 'polite' }"), true);
+  assert.equal(code.includes("className: 'wl-searchwait wl-searchfail', role: 'alert'"), true);
+  assert.equal(code.includes('const allCss = CSS + LIST_CSS + SEARCH_CSS;'), true);
+  assert.equal(/RAG|AI 问答|生成答案/.test(code), false);
+  const loaded = [];
+  const doc = { getElementById() { return null; }, createElement() { return { textContent: '' }; }, head: { appendChild() {} } };
+  new Function('window', 'document', 'console', code)({ __ModuleLoader__: { load(definition) { loaded.push(definition); } } }, doc, console);
+  assert.equal(loaded.length, 1);
+  assert.equal(loaded[0].id, 'dsh-workspace-library');
+  const fakeReact = { createElement(type, props, ...children) { return { type, props, children }; }, Fragment: 'Fragment', useState: (v) => [v, () => {}], useEffect() {}, useMemo: (f) => f(), useRef: (v) => ({ current: v }), useCallback: (f) => f };
+  const client = loaded[0].factory((name) => { if (name === 'react') return fakeReact; throw new Error(name); });
+  assert.equal(client.name, 'dsh-workspace-library');
+  assert.deepEqual(client.inject, ['slots']);
+  const resting = {
+    error: null,
+    embedding: { state: 'unloaded', available: true, backend: 'nemotron', model: 'TestEmbed', provider: 'torch-cuda-bf16', documents: 10, chunks: 30 },
+    reranker: { state: 'unloaded', enabled: true, available: true, model: 'TestReranker', candidates: 20, maxLength: 4096 },
+    ocr: { state: 'stopped', enabled: true, available: true, engine: 'MinerU local' },
+  };
+  const restingPills = client.__test.runtimePills(resting);
+  assert.deepEqual(restingPills.map((pill) => pill.label), ['嵌入模型 · TestEmbed', '重排模型 · TestReranker', 'OCR · MinerU']);
+  assert.deepEqual(restingPills.map((pill) => pill.tone), ['gray', 'gray', 'gray']);
+  assert.deepEqual(restingPills.map((pill) => pill.status), ['未运行', '未运行', '未运行']);
+  const busyPills = client.__test.runtimePills({
+    ...resting,
+    embedding: { ...resting.embedding, state: 'loading' },
+    reranker: { ...resting.reranker, state: 'loading' },
+    ocr: { ...resting.ocr, state: 'loading' },
+  });
+  assert.deepEqual(busyPills.map((pill) => pill.label), restingPills.map((pill) => pill.label));
+  assert.deepEqual(busyPills.map((pill) => pill.tone), ['yellow', 'yellow', 'yellow']);
+  assert.deepEqual(busyPills.map((pill) => pill.status), ['正在加载…', '正在加载…', '正在加载…']);
+  assert.deepEqual(busyPills.map((pill) => pill.state), ['loading', 'loading', 'loading']);
+  const failedPills = client.__test.runtimePills({
+    ...resting,
+    embedding: { ...resting.embedding, state: 'error', lifecycleError: 'CUDA OOM' },
+    reranker: { ...resting.reranker, state: 'error', lifecycleError: 'model missing' },
+    ocr: { ...resting.ocr, state: 'error', lifecycleError: 'server crashed' },
+  });
+  assert.deepEqual(failedPills.map((pill) => pill.label), restingPills.map((pill) => pill.label));
+  assert.deepEqual(failedPills.map((pill) => pill.tone), ['red', 'red', 'red']);
+  assert.deepEqual(failedPills.map((pill) => pill.status), ['加载失败', '加载失败', '运行异常']);
+  assert.match(failedPills[0].detail, /CUDA OOM/);
+  const disabledPills = client.__test.runtimePills({
+    ...resting,
+    embedding: { ...resting.embedding, state: 'disabled' },
+    reranker: { ...resting.reranker, state: 'disabled' },
+    ocr: { ...resting.ocr, state: 'disabled' },
+  });
+  assert.deepEqual(disabledPills.map((pill) => pill.label), restingPills.map((pill) => pill.label));
+  assert.deepEqual(disabledPills.map((pill) => pill.tone), ['orange', 'orange', 'orange']);
+  assert.deepEqual(disabledPills.map((pill) => pill.status), ['已停用', '已停用', '已停用']);
+  const detectingPills = client.__test.runtimePills(null, true);
+  assert.deepEqual(detectingPills.map((pill) => pill.label), ['嵌入模型 · Nemotron-3-Embed-1B-BF16', '重排模型 · Qwen3-Reranker-0.6B', 'OCR · MinerU 4.4.6']);
+  assert.deepEqual(detectingPills.map((pill) => pill.tone), ['yellow', 'yellow', 'yellow']);
+  assert.deepEqual(detectingPills.map((pill) => pill.status), ['正在检测…', '正在检测…', '正在检测…']);
+  const requestFailedPills = client.__test.runtimePills(resting, false, 'gateway down');
+  assert.deepEqual(requestFailedPills.map((pill) => pill.label), restingPills.map((pill) => pill.label));
+  assert.deepEqual(requestFailedPills.map((pill) => pill.tone), ['red', 'red', 'red']);
+  assert.match(requestFailedPills[0].detail, /gateway down/);
+  const merged = client.__test.applyRuntimeHeartbeat(resting, {
+    embedding: { state: 'ready', readyAt: '2026-12-23T00:00:00.000Z', loadMs: 123 },
+    reranker: { state: 'loading' },
+    ocr: { state: 'starting' },
+  });
+  assert.equal(merged.embedding.state, 'ready');
+  assert.equal(merged.reranker.state, 'loading');
+  assert.equal(merged.ocr.state, 'loading');
+  assert.equal(merged.error, null);
+  const registrations = [];
+  let opened = null;
+  client.apply({
+    slots: { inject(slot, create) { create(); }, register(spec, component) { registrations.push({ spec, component }); return () => {}; } },
+    layout: { selectPanel(id) { opened = id; } },
+  });
+  assert.equal(registrations[0].spec.name, 'sidebar.panellist');
+  assert.equal(registrations[0].spec.id, 'workspace-library');
+  assert.equal(registrations[0].spec.label(), '知识库');
+  assert.equal(typeof registrations[0].component, 'function');
+  const sidebarGlyph = registrations[0].component({ size: 16, active: false });
+  assert.equal(typeof sidebarGlyph.type, 'function');
+  const sidebarSvg = sidebarGlyph.type(sidebarGlyph.props);
+  assert.equal(sidebarSvg.type, 'svg');
+  assert.equal(sidebarSvg.props.width, 16);
+  assert.equal(sidebarSvg.props.height, 16);
+  assert.equal(sidebarSvg.props['aria-hidden'], 'true');
+  assert.equal(sidebarSvg.props.stroke, 'currentColor');
+  assert.equal(registrations[1].spec.name, 'main');
+  assert.equal(registrations[1].spec.key, 'workspace-library');
+  assert.equal(typeof registrations[1].component, 'function');
+});
+
+await check('knowledge browser: imported docs keep originals from their own source_root', async () => {
+  const root = tempDir('source-root');
+  const rel = '文献/05_活性材料与含能结构/外部导入样例.md';
+  const state = path.join(root, 'DSHKnowledge', '.workspace-library');
+  const target = path.join(root, 'DSHKnowledge', 'knowledge', ...rel.split('/'));
+  const sourceRoot = path.join(root, 'references', 'external');
+  const sourceFile = path.join(sourceRoot, 'sample-paper.pdf');
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.mkdirSync(sourceRoot, { recursive: true });
+  fs.mkdirSync(path.join(state, 'embedding-nemotron'), { recursive: true });
+  fs.writeFileSync(target, '# 外部导入样例\n\nAbstract: An imported paper stored outside the default literature directory.\n', 'utf8');
+  fs.writeFileSync(sourceFile, '%PDF-test-only', 'utf8');
+  fs.writeFileSync(path.join(root, 'DSHKnowledge', '文献分类清单.json'), JSON.stringify({
+    source_root: path.join(root, 'reference-library'),
+    categories: [{ name: '05_活性材料与含能结构', total: 1, legacy: 0, new: 1 }],
+    items: [{
+      rel, pages: 8, chars: 9000, kind: 'imported', source_kind: 'pdf',
+      source_root: sourceRoot, source_rel: 'sample-paper.pdf', batch: 'external-import-test',
+    }],
+  }), 'utf8');
+  fs.writeFileSync(path.join(state, 'import-manifest.json'), JSON.stringify({ sources: {} }), 'utf8');
+  fs.writeFileSync(path.join(state, 'embedding-nemotron', 'manifest.json'), JSON.stringify({
+    model: { id: 'TestEmbed', dim: 2048, maxLength: 2048 }, provider: 'test-provider', updatedAt: new Date().toISOString(), docs: { [rel]: { chunks: 2 } },
+  }), 'utf8');
+  const cache = await buildBrowserCache(root);
+  const doc = cache.docs[rel];
+  assert.equal(doc.hasSource, true);
+  assert.equal(doc.sourcePath, sourceFile);
+  assert.equal(doc.format, 'PDF');
+  assert.equal(cache.totals.withSource, 1);
+});
+
+await check('extractor: OCR inline image payloads are discarded before text is trimmed', () => {
+  const code = fs.readFileSync(path.join(pluginDir, 'py', 'extract_worker.py'), 'utf8');
+  assert.equal(code.includes('!\\[[^\\]]*\\]\\(data:image/[^)]*\\)'), true);
+  assert.equal(code.includes('data:image/[A-Za-z0-9.+-]+;base64,[A-Za-z0-9+/=]+'), true);
+  // Exercise the Python helper with the bundled runtime that ships with DSH;
+  // the rest of the suite remains dependency-free.
+  const python = path.resolve(path.dirname(process.execPath), '..', '..', 'python', 'python.exe');
+  if (fs.existsSync(python)) {
+    const script = [
+      `import sys; sys.path.insert(0, ${JSON.stringify(path.join(pluginDir, 'py'))})`,
+      'import extract_worker as worker',
+      "text = worker.clean_text('前文\\n\\n![](data:image/webp;base64,QUJDRA==)\\n\\n后文')",
+      "assert '前文' in text and '后文' in text and 'data:image' not in text",
+      "assert 'OCR 识别到的图像已省略' in text",
+      "print('ok')",
+    ].join('\n');
+    const result = spawnSync(python, ['-X', 'utf8', '-c', script], { encoding: 'utf8', env: { ...process.env, PYTHONIOENCODING: 'utf-8' } });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), 'ok');
+  }
+});
+
+await check('MinerU lifecycle: import uses a plugin-owned API server with preloaded models and forwards its URL to extraction', () => {
+  const runtime = fs.readFileSync(path.join(pluginDir, 'src', 'model-runtime.js'), 'utf8');
+  const ingest = fs.readFileSync(path.join(pluginDir, 'src', 'ingest-service.js'), 'utf8');
+  const extractor = fs.readFileSync(path.join(pluginDir, 'py', 'extract_worker.py'), 'utf8');
+  assert.equal(runtime.includes("'api-server', '--host', '127.0.0.1', '--port', String(port)"), true);
+  assert.equal(runtime.includes("'--preload-models'"), true);
+  assert.equal(runtime.includes('${apiUrl}/v1/health'), true);
+  assert.equal(runtime.includes('taskkill.exe'), true);
+  assert.equal(runtime.includes("['server', 'start']"), false);
+  assert.equal(ingest.includes('mineruApiUrl: this.modelRuntime?.mineruUrl ?? null'), true);
+  assert.equal(extractor.includes('command.extend(["--remote-url", str(api_url)])'), true);
+  assert.equal(extractor.includes('mineru_api_url=job.get("mineruApiUrl")'), true);
+});
+
+try {
+  fs.rmSync(tmpRoot, { recursive: true, force: true });
+} catch { /* best-effort cleanup of throwaway test data */ }
+console.log(`\n${passed} passed, ${failures.length} failed`);
+if (failures.length > 0) {
+  console.error(`Failed: ${failures.join('; ')}`);
+  process.exitCode = 1;
+}

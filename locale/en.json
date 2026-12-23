@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Workspace Library",
+    "description": "Lets every DSH session use and edit the global skills and Markdown knowledge base kept in this workspace, and keeps newly generated skills and knowledge there instead of on drive C:."
+  }
+}

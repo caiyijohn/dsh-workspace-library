@@ -1,0 +1,379 @@
+#!/usr/bin/env node
+/**
+ * Build the read-only payload for the workspace knowledge browser.
+ *
+ * This only reads Markdown and existing provenance metadata. It never edits a
+ * knowledge document. The short Chinese/English "abstract" is an extractive
+ * preview (the source abstract when one is recognizable, otherwise opening
+ * body text) and is labelled accordingly in the browser.
+ */
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const WORKSPACE_DEFAULT = path.resolve(__dirname, '..', '..');
+const CJK_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/u;
+
+function parseArgs(argv) {
+  const result = {};
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--workspace') result.workspace = argv[++i];
+    else if (argv[i] === '--out') result.out = argv[++i];
+    else if (argv[i] === '--quiet') result.quiet = true;
+    else throw new Error(`未知参数：${argv[i]}`);
+  }
+  return result;
+}
+
+function stripNumericPrefix(text) {
+  return String(text).replace(/^\d{2}_/, '').replace(/_/g, ' ');
+}
+
+function clipText(text, limit) {
+  const chars = Array.from(text.trim());
+  if (chars.length <= limit) return chars.join('');
+  return `${chars.slice(0, limit).join('').replace(/[\s,;:，；：、.-]+$/u, '')}…`;
+}
+
+function cleanMarkdownLine(line) {
+  let s = line.trim();
+  if (s === '' || s.startsWith('<!--') || s.startsWith('![')) return '';
+  if (/^\|?\s*:?-{2,}/.test(s) && s.includes('|')) return '';
+  s = s.replace(/^#{1,6}\s+/u, '').replace(/^>+\s?/u, '').replace(/^[-*+]\s+/u, '');
+  s = s.replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+  s = s.replace(/<[^>]+>/g, ' ').replace(/[*_`~]/g, '');
+  return s.replace(/\s+/g, ' ').trim();
+}
+
+const METADATA_LINE = /^(?:分类|来源|原始路径|知识集合|原始文件|原始 PDF|原始 CAJ|页数|抽取[器字]|导入时间|作者（原文元数据）|OCR：|补录分类|分类方式|本文件由|收录|DOI)/u;
+const STOP_LINE = /^(?:key\s*words?|key\s+words|index\s+terms|关键词|关键字|ccs\s*concepts?|ams\s*(?:subject)?|引\s*言|introduction|(?:[ivx]+|\d+)[.、\s])/iu;
+const ABSTRACT_LINE = /^(?:(?:abstract|summary)\b[\s:：—–.\-]*|摘\s*要[\s:：—–.\-]*)/iu;
+
+/**
+ * Return { text, source } where source is "source-abstract" or "opening".
+ * The function is deliberately conservative: it never fabricates prose, it
+ * only selects visible sentences from the Markdown itself.
+ */
+export function extractAbstract(raw) {
+  const original = raw.replace(/^\uFEFF/u, '').replace(/\r\n?/g, '\n');
+  const lines = original
+    .replace(/```[\s\S]*?```/g, '\n')
+    .replace(/<!--[\s\S]*?-->/g, '\n')
+    .split('\n')
+    .map(cleanMarkdownLine)
+    .filter((line) => line !== '' && !METADATA_LINE.test(line));
+
+  const limit = Math.min(lines.length, 220);
+  let start = -1;
+  let inline = '';
+  for (let i = 0; i < limit; i++) {
+    const match = ABSTRACT_LINE.exec(lines[i]);
+    if (match) {
+      const rest = lines[i].slice(match[0].length).trim();
+      // Do not treat a table-of-contents entry ("Abstract ... 3") as the abstract.
+      if (/^\d+\s*$/.test(rest) && i < 12) continue;
+      start = i;
+      inline = rest.length >= 24 ? rest : '';
+      break;
+    }
+  }
+
+  let parts = [];
+  if (start >= 0) {
+    if (inline) parts.push(inline);
+    for (let i = start + 1; i < lines.length && parts.join(' ').length < 520; i++) {
+      const line = lines[i];
+      if (STOP_LINE.test(line)) break;
+      if (line.startsWith('|')) continue;
+      if (line.length < 12 && !CJK_RE.test(line)) continue;
+      parts.push(line);
+    }
+  }
+  let source = parts.join(' ').length >= 70 ? 'source-abstract' : 'opening';
+
+  if (source === 'opening') {
+    // Many conference papers have an unlabelled abstract. Prefer the first
+    // paragraph that reads like a purpose/aim statement over title/author/
+    // affiliation front matter. This is still an extract, not a summary.
+    const cue = /\b(?:this (?:paper|study|work|article|research)|the (?:goal|aim|objective|purpose) of (?:this|the present)|in (?:this|the present) (?:paper|study|work)|we (?:present|propose|report|investigate|explore|examine)|herein|a (?:novel|new) (?:method|model|approach|study))\b|(?:本文|本研究|该研究|针对|为了(?:解决|研究|探究)|提出了一?种|采用.{0,12}(?:方法|技术))/iu;
+    let picked = -1;
+    for (let i = 0; i < limit; i++) {
+      const line = lines[i];
+      if (line.length < 56 || line.startsWith('|') || STOP_LINE.test(line)) continue;
+      if (cue.test(line)) { picked = i; break; }
+    }
+    if (picked >= 0) {
+      for (let i = picked; i < lines.length && parts.join(' ').length < 520; i++) {
+        const line = lines[i];
+        if (i > picked && STOP_LINE.test(line)) break;
+        if (line.startsWith('|')) continue;
+        if (i > picked && line === line.toUpperCase() && /[A-Z]{4}/.test(line)) break;
+        parts.push(line);
+      }
+    } else {
+      parts = [];
+      let seen = 0;
+      const rawTitle = cleanMarkdownLine(original.split('\n').find((x) => /^#\s+/.test(x.trim())) || '');
+      const norm = (s) => s.replace(/[^a-z0-9\u4e00-\u9fff]+/gi, '').toLowerCase();
+      const titleKey = norm(rawTitle).slice(0, 45);
+      for (const line of lines) {
+        if (STOP_LINE.test(line) || line.startsWith('|') || line.length < 36) continue;
+        if (line === line.toUpperCase() && /[A-Z]/.test(line)) continue;
+        if (titleKey.length > 15 && norm(line).startsWith(titleKey)) continue;
+        if (/^(?:doi|https?:\/\/|www\.)/i.test(line)) continue;
+        parts.push(line);
+        seen++;
+        if (parts.join(' ').length >= 300 || seen >= 3) break;
+      }
+    }
+  }
+
+  return { text: clipText(parts.join(' ').replace(/\s+/g, ' ').trim(), 430), source };
+}
+
+function titleFromDoc(doc, rel) {
+  return doc.title || path.posix.basename(rel).replace(/\.md$/i, '');
+}
+
+function sourceFormat(item, manifestEntry, sourcePath) {
+  const kind = item?.source_kind;
+  if (kind === 'pdf') return 'PDF';
+  if (kind === 'pdf-ocr') return 'PDF · OCR';
+  if (kind === 'caj') return 'CAJ';
+  if (kind === 'caj-ocr') return 'CAJ · OCR';
+  if (kind === 'docx') return 'Word';
+  if (kind === 'xlsx') return 'Excel';
+  if (kind === 'pptx') return 'PowerPoint';
+  const ext = path.extname(sourcePath || '').toLowerCase();
+  if (ext === '.pdf') return 'PDF';
+  if (ext === '.caj') return 'CAJ';
+  if (ext === '.docx') return 'Word';
+  if (ext === '.xlsx') return 'Excel';
+  if (ext === '.pptx') return 'PowerPoint';
+  if (item?.kind === 'legacy') return 'Markdown · 旧库';
+  if (manifestEntry?.ocr) return '原文 · OCR';
+  return 'Markdown';
+}
+
+function normalizeSourcePath(docRel, item, manifestEntry, literatureRoot) {
+  const candidates = [];
+  if (item && typeof item.source_rel === 'string' && item.source_rel.trim() !== '') {
+    // Imported documents added after classification can live outside the
+    // original literature root. Prefer their own recorded source root.
+    const sourceRoot = typeof item.source_root === 'string' && item.source_root.trim() !== ''
+      ? item.source_root
+      : literatureRoot;
+    if (typeof sourceRoot === 'string' && sourceRoot.trim() !== '') {
+      candidates.push(path.resolve(sourceRoot, ...item.source_rel.replace(/\\/g, '/').split('/')));
+    }
+  }
+  if (manifestEntry && typeof manifestEntry.sourcePath === 'string' && manifestEntry.sourcePath.trim() !== '') {
+    candidates.push(path.resolve(manifestEntry.sourcePath));
+  }
+  // The browser only sees canonical source paths that exist at build time.
+  for (const candidate of candidates) {
+    try {
+      if (fs.statSync(candidate).isFile()) return candidate;
+    } catch {
+      // Try the next recorded location.
+    }
+  }
+  return '';
+}
+
+function describeNonLiterature(collection, rel) {
+  if (collection === '实验室毕业论文') return {
+    domain: '实验室学位论文',
+    tags: ['学位论文', '实验室'],
+  };
+  if (collection === 'DYNA' || collection === 'DYNA2') {
+    const lower = rel.toLowerCase();
+    const tags = ['LS-DYNA'];
+    if (/manual|guide|手册|tutorial|教程/.test(lower)) tags.push('手册 / 教程');
+    if (/keyword|control|contact|material|card|关键字|卡片/.test(lower)) tags.push('关键字');
+    if (/常用材料参数|材料参数/.test(rel)) tags.push('材料参数');
+    return { domain: 'LS-DYNA 资料库', tags };
+  }
+  return { domain: collection, tags: [collection] };
+}
+
+export async function buildBrowserCache(workspace = WORKSPACE_DEFAULT) {
+  workspace = path.resolve(workspace);
+  const knowledgeRoot = path.join(workspace, 'DSHKnowledge', 'knowledge');
+  const stateDir = path.join(workspace, 'DSHKnowledge', '.workspace-library');
+  const catalogPath = path.join(workspace, 'DSHKnowledge', '文献分类清单.json');
+  const manifestPath = path.join(stateDir, 'import-manifest.json');
+  const embeddingPath = path.join(stateDir, 'embedding-nemotron', 'manifest.json');
+  const { KnowledgeLibrary } = await import(pathToFileURL(path.join(__dirname, '..', 'src', 'knowledge-library.js')));
+  const knowledge = new KnowledgeLibrary(knowledgeRoot);
+  await knowledge.refresh({ force: true });
+  const catalog = JSON.parse(await fsp.readFile(catalogPath, 'utf8'));
+  // Never ship or assume a personal source location. A catalog that records
+  // its own source_root keeps working; otherwise manifest sourcePath is used.
+  const literatureRoot = typeof catalog.source_root === 'string' ? catalog.source_root : '';
+  const catalogMap = new Map(catalog.items.map((item) => [item.rel, item]));
+  const manifest = JSON.parse(await fsp.readFile(manifestPath, 'utf8'));
+  const manifestMap = new Map();
+  for (const entry of Object.values(manifest.sources || {})) {
+    if (entry && typeof entry.docRel === 'string') manifestMap.set(entry.docRel, entry);
+  }
+  const embedding = JSON.parse(await fsp.readFile(embeddingPath, 'utf8'));
+  const indexed = embedding.docs || {};
+
+  const humanCategories = (catalog.categories || []).map((c) => ({
+    key: c.name,
+    name: c.name,
+    shortName: stripNumericPrefix(c.name),
+    count: c.total,
+    legacy: c.legacy,
+    newDocuments: c.new,
+  }));
+  const allCategories = [...humanCategories];
+  const categoryNames = new Map(allCategories.map((c) => [c.name, c]));
+
+  const items = [];
+  for (const doc of [...knowledge.docs.values()].sort((a, b) => a.rel.localeCompare(b.rel))) {
+    const rel = doc.rel;
+    const collection = doc.collection;
+    const item = catalogMap.get(rel) || null;
+    const entry = manifestMap.get(rel) || null;
+    const sourcePath = normalizeSourcePath(rel, item, entry, literatureRoot);
+    const abstract = extractAbstract(doc.raw);
+    const pageParts = rel.split('/');
+    const pages = item?.pages ?? entry?.pages ?? null;
+    const chars = item?.chars ?? doc.raw.length;
+    let domain = '';
+    let tags = [];
+    let category = null;
+    if (collection === '文献') {
+      category = pageParts[1] || '';
+      const known = categoryNames.get(category);
+      domain = known?.shortName || stripNumericPrefix(category);
+      tags = [domain];
+    } else {
+      const described = describeNonLiterature(collection, rel);
+      domain = described.domain;
+      tags = described.tags;
+    }
+    const format = sourceFormat(item, entry, sourcePath);
+    if (!tags.includes(format)) tags.push(format);
+    if ((item?.source_kind || '').includes('ocr') || entry?.ocr) {
+      if (!tags.includes('OCR')) tags.push('OCR');
+    }
+    if (item?.kind === 'legacy') {
+      tags.push('旧版整理');
+    }
+    const isNewThisRepair = item?.batch === 'repair-2026-12-22'
+      || (item?.batch || '').startsWith('repair-2026-12-22-');
+    items.push({
+      id: rel,
+      title: titleFromDoc(doc, rel),
+      collection,
+      ...(category ? { category } : {}),
+      domain,
+      tags: [...new Set(tags)],
+      abstract: abstract.text,
+      abstractSource: abstract.source,
+      pages,
+      chars,
+      bytes: doc.size,
+      format,
+      sourcePath: sourcePath || null,
+      hasSource: Boolean(sourcePath),
+      ocr: Boolean((item?.source_kind || '').includes('ocr') || entry?.ocr),
+      legacy: item?.kind === 'legacy',
+      newThisRepair: Boolean(isNewThisRepair),
+      updatedAt: new Date(doc.mtimeMs).toISOString(),
+      indexed: Object.prototype.hasOwnProperty.call(indexed, rel),
+      chunks: indexed[rel]?.chunks ?? null,
+    });
+  }
+
+  // Categories are the eleven curated literature domains plus an "other" bucket
+  // only if a future Markdown file is deliberately placed at the 文献 root.
+  const literatureItems = items.filter((x) => x.collection === '文献');
+  for (const item of literatureItems) {
+    if (item.category && !categoryNames.has(item.category)) {
+      const entry = { key: item.category, name: item.category, shortName: stripNumericPrefix(item.category), count: 0, legacy: 0, newDocuments: 0 };
+      allCategories.push(entry);
+      categoryNames.set(item.category, entry);
+    }
+  }
+  for (const category of allCategories) {
+    const docs = literatureItems.filter((x) => x.category === category.key);
+    category.count = docs.length;
+    category.bytes = docs.reduce((sum, x) => sum + x.bytes, 0);
+  }
+  const byCollection = new Map();
+  for (const item of items) {
+    const c = byCollection.get(item.collection) || { name: item.collection, documents: 0, bytes: 0 };
+    c.documents++;
+    c.bytes += item.bytes;
+    byCollection.set(item.collection, c);
+  }
+  const collections = [...byCollection.values()].sort((a, b) => b.documents - a.documents || a.name.localeCompare(b.name)).map((c) => ({
+    ...c,
+    description: c.name === '文献'
+      ? '研究文献与方法资料'
+      : c.name === '实验室毕业论文'
+        ? '学位论文与专题索引'
+        : c.name === 'DYNA' || c.name === 'DYNA2'
+          ? 'LS-DYNA 手册、关键字与材料资料'
+          : '工作区知识集合',
+    ...(c.name === '文献' ? { categories: allCategories } : {}),
+  }));
+
+  const indexedCount = Object.keys(indexed).length;
+  const drift = items.filter((x) => !x.indexed).length;
+  const totalBytes = items.reduce((sum, x) => sum + x.bytes, 0);
+  const totalChars = items.reduce((sum, x) => sum + x.chars, 0);
+  return {
+    version: 1,
+    generatedAt: new Date().toISOString(),
+    workspace,
+    knowledgeRoot,
+    totals: {
+      documents: items.length,
+      bytes: totalBytes,
+      chars: totalChars,
+      collections: collections.length,
+      literature: literatureItems.length,
+      literatureCategories: allCategories.length,
+      withSource: items.filter((x) => x.hasSource).length,
+      indexed: items.filter((x) => x.indexed).length,
+      indexMissing: drift,
+    },
+    collections,
+    index: {
+      model: embedding.model?.id || 'Nemotron-3-Embed-1B-BF16',
+      dimension: embedding.model?.dim || 2048,
+      maxLength: embedding.model?.maxLength || 2048,
+      provider: embedding.provider || 'torch-cuda-bf16',
+      indexedDocuments: indexedCount,
+      indexedChunks: Object.values(indexed).reduce((sum, x) => sum + (x.chunks || 0), 0),
+      currentDocuments: items.length,
+      missingCurrentDocuments: drift,
+      staleIndexDocuments: Object.keys(indexed).filter((rel) => !knowledge.docs.has(rel)).length,
+      updatedAt: embedding.updatedAt || null,
+    },
+    docs: Object.fromEntries(items.map((item) => [item.id, item])),
+  };
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  const workspace = path.resolve(args.workspace || WORKSPACE_DEFAULT);
+  const cache = await buildBrowserCache(workspace);
+  const output = path.resolve(args.out || path.join(workspace, 'DSHKnowledge', '.workspace-library', 'knowledge-browser-cache.json'));
+  fs.mkdirSync(path.dirname(output), { recursive: true });
+  await fsp.writeFile(output, `${JSON.stringify(cache)}\n`, 'utf8');
+  if (!args.quiet) {
+    console.log(JSON.stringify({ output, bytes: Buffer.byteLength(JSON.stringify(cache)), generatedAt: cache.generatedAt, totals: cache.totals, index: cache.index }, null, 2));
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => { console.error(error); process.exitCode = 1; });
+}

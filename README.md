@@ -1,0 +1,171 @@
+# 工作区技能与知识库 · dsh-workspace-library
+
+一个面向 **DeepSeek Harness（DSH）** 的本地优先插件：把全局技能、Markdown 知识库、文献导入和本地检索放在可配置的工作区中，并提供原生知识库浏览器。
+
+> 当前版本：**1.15.0**（Windows / DSH `0.3.0-rc.4` 已验证）。源码与下载见 [GitHub 仓库](https://github.com/caiyijohn/dsh-workspace-library) 和 [Releases](https://github.com/caiyijohn/dsh-workspace-library/releases)。
+> 可选模型、Python 环境和用户知识库**不包含**在发布包中。本版本通过 GitHub 公开分享，尚未发布到 npm registry 或 DSH 插件市场索引。
+
+## 它能做什么
+
+- **工作区技能库**：`workspace_skill` 让所有会话浏览、校验、新建、修改和删除 `<root>/DSHSkills/skills/<name>/SKILL.md`。
+- **工作区知识库**：`workspace_knowledge` 管理 `<root>/DSHKnowledge/knowledge/<collection>/*.md`，支持跨会话检索、阅读和保存新知识。
+- **本地文献导入**：`workspace_ingest` 在本机把 PDF、Word、PowerPoint、Excel、HTML、CSV/TSV、TXT、Markdown 转为 Markdown；源文件只读，支持增量、冲突保护、去重和问题清单。
+- **原生知识库浏览器**：侧栏「知识库」提供集合、分类、格式与全文筛选、卡片/列表视图、摘要、详情和打开原始文件。「新增知识」支持选文件或整个文件夹；详情「管理」可移动或确认删除知识库副本。
+- **从徽标直接筛选**：点击卡片或列表中的分类标签、集合徽标，查看全部同标签或同集合文档；不误触发详情或双击打开原文。
+- **多种检索入口**：浏览器支持本地关键词、真实语义与混合检索；聊天工具默认共用中英双语的混合检索栈，并根据索引状态如实提示结果或降级。
+- **可选本地 AI**：MinerU 扫描 PDF OCR、Nemotron 嵌入和 Qwen3 复排；旧的 Qwen3-Embedding ONNX/DirectML 栈仍可切换。未准备可选运行时，技能、知识管理、导入、关键词检索和浏览器仍可使用。
+
+## 平台与兼容性
+
+| 项目 | 要求 |
+| --- | --- |
+| 操作系统 | Windows 10/11（`os: ["win32"]`）；原生文件选择、OCR 和本地运行时依赖 Windows |
+| DSH | `engines.dsh: ^0.3.0-rc.4`；本版本在 `0.3.0-rc.4` 验证 |
+| Node.js | 核心 JS 不依赖 npm 运行时包；开发验证使用 Node 24 |
+| 可选 Python | 仅完整文档抽取、嵌入、重排、OCR 需要；模型和依赖需单独准备 |
+
+若 DSH 升级到不满足此范围的新版本，请先确认兼容性再升级。
+
+## 安装与首次配置
+
+从 [GitHub Releases](https://github.com/caiyijohn/dsh-workspace-library/releases) 下载 `dsh-workspace-library-1.15.0.tgz`，或在已安装 DSH 且可访问 GitHub 的终端中使用插件命令（将 `web` 换成你自己的 profile）：
+
+```powershell
+# 方式一：直接安装 GitHub 源码（跟随默认分支）
+dsh plugin --profile web add github:caiyijohn/dsh-workspace-library
+
+# 方式二：安装下载好的 Release 包，路径按实际位置替换
+dsh plugin --profile web add D:\Downloads\dsh-workspace-library-1.15.0.tgz
+```
+
+插件市场索引不是 DSH 内置功能，因此目前不能在官方发现页直接搜索安装；`npm` 上也可能尚无同名包。
+
+安装后请在插件配置中显式提供专用且可写的工作区根目录：
+
+```yaml
+- id: workspace-library
+  name: dsh-workspace-library
+  config:
+    root: D:\MyWorkspace
+```
+
+未配置 `root` 时会兼容性回退到插件目录相邻位置，不适合发布后的全局安装，也不建议用来保存个人知识库。
+
+启用后会自动建立：
+
+```text
+<root>/
+├─ DSHSkills/
+│  └─ skills/<技能名>/SKILL.md
+└─ DSHKnowledge/
+   ├─ knowledge/                 # Markdown 知识库，按集合分目录
+   └─ .workspace-library/        # 清单、占位/导入状态、向量索引和浏览器偏好
+```
+
+可选模型权重、Python 依赖与 OCR 运行时放在插件目录或 `<root>/mineru-ocr`，不要放进 `knowledge`。详见 [docs/OPTIONAL_RUNTIME.md](docs/OPTIONAL_RUNTIME.md)。
+
+## 工具参考
+
+### `workspace_skill`
+
+| action | 用途 |
+| --- | --- |
+| `list` / `status` | 列出、搜索或查看技能库状态 |
+| `read` / `validate` | 读取技能全文 / 校验格式 |
+| `create` / `update` | 新建或修改技能 |
+| `delete` | 显式 `confirm: true` 后删除整个技能 |
+
+技能也保存在普通 Markdown 目录中，可用文件工具编辑；修改后由 DSH 的 `skill` 工具加载执行。
+
+### `workspace_knowledge`
+
+- `status`、`collections`、`documents` 浏览知识库。
+- `search` **默认 hybrid**（与浏览器语义/混合检索共用引擎）：本地双语扩展、BM25 + Nemotron 向量 RRF 融合、Qwen3 复排，默认 `limit=20`、`rerank=true`、`rerank_candidates=20`，结果最多 30 篇。可选 `mode: "semantic"`、`rerank: false`、`rerank_candidates`（2–50）、`collection`；显式 **`mode: "lexical"`** 才是不加载模型的本地关键词检索，可用 `context_chars`（≤800）调整片段。
+- `read` 按相对 `path` 读取上下文；`create`、`update`、`append` 写入当前工作区；`delete` 需要 `confirm: true`，只删除知识库副本。
+
+模型不可用或索引缺失时，混合/语义检索会按实际结果与 warning 说明降级，不把关键词回退伪装成正常语义结果。`query_expansion` 与 `language_balance` 返回实际扩展词和候选语言计数。引用结果时请保留返回的相对 `path` 和行号。
+
+### `workspace_ingest`
+
+| action | 关键参数 | 用途 |
+| --- | --- | --- |
+| `status` | — | 导入/嵌入状态、失败或冲突项、可选模型与 OCR 是否可用 |
+| `convert` | `source`（文件或目录绝对路径）、`collection` | 本地抽取为 Markdown；`force`、`overwrite`、`ocr`、`limit` 可选 |
+| `embed` | `collection` 或 `path`、`limit`（默认 500，最大 5000）、`force` | 为知识库文档增量建立或更新 Nemotron 向量索引 |
+| `search` | `query`、`mode=hybrid/semantic/lexical` | 与 `workspace_knowledge search` 共用检索引擎；默认 hybrid、20 篇、双语扩展、语言均衡与 Qwen3 复排；`rerank`、`rerank_candidates`、`limit` 可选 |
+
+`convert` 只读取原始文献，不调用云模型。相同来源/内容默认跳过；若目标 Markdown 被手动修改，默认保护用户内容，除非明确 `overwrite: true`。PDF 先读文本层，提取不足 20 字符时回退本地 MinerU OCR；`ocr: true` 可强制所有 PDF 走 OCR。`.caj` 仍不是支持的转换输入格式。
+
+浏览器「新增知识」使用同一导入服务。网页不能直接选择任意主机路径；文件选择由主机端 Windows PowerShell/WinForms 对话框完成。
+
+## 原生知识库浏览器
+
+侧栏「知识库」打开主区域面板，使用 DSH 已有鉴权的 Web 服务，不另起端口：
+
+- 顶部显示真实的嵌入、重排与 OCR 状态灯。绿色为运行中，红色为故障或不可用，灰色为未加载，黄色为加载/检测中，橙色仅表示主动停用；悬停查看原因、模型、维度和索引明细。状态文字在无障碍标签和浮层中提供。
+- 搜索框支持「关键词 / 语义 / 混合」三态。**默认关键词**，输入即时在本地过滤，不调用模型；选择语义或混合后需按回车或点击搜索才发请求。检索范围为当前集合、领域、格式与排序，最多返回 20 篇；显示真实命中片段、实际返回篇数、用时及语言均衡/双语标注。加载中可取消旧请求，空范围或降级会给出提示。
+- 结果可在 **卡片 / 列表** 间切换，偏好保存在工作区状态目录；工具栏历史卡片/列表和全部筛选仍可用。默认隐藏容量统计，点击「知识详情」展开、再次点击收起。
+- 单击卡片或列表行打开详情；**双击文档标题**或使用详情中的「打开原始文件」在系统默认程序打开有来源映射的原件。没有可用来源时按钮不会伪装可用。
+- 「新增知识」选择文件（可多选）或文件夹、目标已有/新集合；后台显示扫描、导入、重复、冲突与失败数量，结束后自动刷新缓存与计数。
+- 「管理」可把当前文档移动到另一个集合并同步清单、目录和索引，或确认删除知识库副本；不会删除原始文献，也不覆盖已有目标文件。
+- 浏览器缓存构建优先使用每篇文献自己的来源根；普通浏览和检索不改 Markdown、原文或向量索引。
+
+### 语义与混合检索细节
+
+- **向量模型**：`Nemotron-3-Embed-1B-BF16`，2048 维，最长 2048 tokens，CUDA/BF16；查询与文档分别加 `query:` / `passage:` 前缀，用余弦相似度召回。
+- **混合召回**：BM25 与向量候选经 Reciprocal Rank Fusion 合并。**重排**：`Qwen3-Reranker-0.6B` 处理候选，返回排序、logit、概率与截断标记；默认候选 20（2–50），可关闭。
+- **中英双语扩展**：内置只读领域词表为中文问题补充英文术语式、为英文问题补充中文术语式；不调用在线翻译，不扩大用户选择的集合、领域或格式。
+- **语言均衡**：在复排前对可用候选按语言均衡取样，复排输出仍按相关性排序；不是硬性保证每条查询 50/50。属于无需训练的轻量初版，未收录的词汇保持原查询。
+- **按需常驻**：打开知识库或发起真实的语义/混合查询时按需加载嵌入与重排 worker；普通关键词浏览不调用模型。离开知识库后默认空闲 300000 ms 回收（`DSH_WORKSPACE_MODEL_IDLE_MS` 或配置 `modelIdleMs`，最小 10000 ms）。聊天工具直接调用时可独立按需预热。MinerU 只在导入抽取阶段启动，抽取结束后立即回收，不与整个嵌入/重排流程同时常驻。
+- **向量索引**：默认在 `DSHKnowledge/.workspace-library/embedding-nemotron/`，只使用源哈希仍匹配且成功嵌入的文档。旧的 `embeddingBackend: "qwen"` 栈（`embedding/`、1024 维 ONNX）保持可用，二者不会混用。嵌入或复排失败不会写入半批向量或伪造分数。
+
+## 配置参考
+
+| 配置键 | 作用 |
+| --- | --- |
+| `root` | 工作区根目录，强烈建议显式设置 |
+| `python` | 可选 Python 解释器；也可用 `DSH_WORKSPACE_PYTHON` |
+| `embeddingBackend` | `nemotron`（默认）或 `qwen`（旧 ONNX 栈） |
+| `embeddingModel` / `embeddingModelId` | 覆盖嵌入模型目录 / 模型标识 |
+| `embeddingMaxLength`、`embeddingBatchSize`、`embeddingThreads`、`embeddingChunkChars`、`embeddingOverlap`、`embeddingProvider` | 嵌入长度、批大小、线程、分块和旧后端 CPU/DirectML provider |
+| `rerankerEnabled`、`rerankerModel`、`rerankerMaxLength`、`rerankCandidates`、`rerankerBatchSize` | 重排开关、模型、长度、候选数（2–50）和批大小 |
+| `modelIdleMs` | 常驻嵌入/重排空闲回收毫秒数，默认 300000，最小 10000 |
+
+环境变量：`DSH_WORKSPACE_PYTHON`、`DSH_WORKSPACE_TORCH_PYTHON`、`DSH_WORKSPACE_EMBEDDING_BACKEND`、`DSH_WORKSPACE_EMBEDDING_MODEL`、`DSH_WORKSPACE_RERANKER_MODEL`、`DSH_WORKSPACE_MINERU_DIR`、`DSH_WORKSPACE_MODEL_IDLE_MS`。更完整的准备与排错见 [docs/OPTIONAL_RUNTIME.md](docs/OPTIONAL_RUNTIME.md)。
+
+可选资产路径：`.pydeps`、`.pydeps-dml`、`.venv-nemotron`、`models` 位于插件目录；OCR 默认位于 `<root>/mineru-ocr`。发布包不包含这些文件。更新或卸载插件前请备份模型/环境和独立的知识库。
+
+## 工作流示例
+
+1. **保存生成的笔记**：通过 `workspace_knowledge.create` 存入 `<root>/DSHKnowledge/knowledge`，不写到 C 盘用户目录；技能由 `workspace_skill` 保存到 `<root>/DSHSkills/skills`。
+2. **导入文献**：在浏览器「新增知识」选择文件或文件夹，或让代理调用 `workspace_ingest.convert`。确认 `status` 无意外失败项后，为新增 Markdown 调用 `embed`。浏览器负责展示；导入不会伪造 OCR 或向量成功。
+3. **普通提问**：直接调用 `workspace_knowledge.search`（或备用 `workspace_ingest.search`），默认返回最多 20 篇真实双语混合检索结果与可核验路径；需要精确快速查词时显式 `mode: "lexical"`。浏览器用户仍可默认关键词筛选，或主动选择语义/混合。
+4. **整理**：点分类/集合徽标直达筛选；在详情「管理」移动或删除副本；需要新增文档时直接由浏览器或工具保存到工作区。
+
+## 数据、隐私与限制
+
+- 本地优先：无遥测、无云端 OCR/嵌入/重排；查询、Markdown、清单、缓存和向量保存在本机工作区/插件状态目录，不随发布包分发。
+- 不修改或删除原始文献；移动/删除仅影响工作区知识库副本，删除需要显式确认。
+- 仅支持 Windows。需要可选 Python、CUDA/GPU 或 DirectML 的能力在环境缺失时不可用或明确降级；纯关键词与已有 Markdown 仍可用。
+- 模型权重、Python 运行时、MinerU、发布包内不包含的依赖以及知识库数据不随包发布；请从上游合法获取并自行核对许可。PyMuPDF 为 AGPL/商业双许可，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- 新索引依赖真实模型与索引质量；双语词表覆盖有限，对普通查询不保证语言比例或相关性。已验证 GitHub 上的源码/发布包与隔离 tarball 测试；没有发布到 npm registry 或 DSH 插件市场索引，也未在自动化的全新机器上做安装验收。
+
+## 测试与打包
+
+开发环境安装 Node 后：
+
+```text
+npm test
+npm run test:ingest
+```
+
+测试在系统临时目录中创建自己的知识和数据根，不接触运行中的个人知识库。`test:ingest` 需要可用的 Python 抽取环境，并可通过 `DSH_WORKSPACE_PYTHON` 指定；缺少可选模型时相应用例会如实跳过。维护者发布检查表、tarball 清单与验收规范见 [docs/PUBLISHING.md](docs/PUBLISHING.md)。
+
+## 许可证与文档
+
+- 项目原创代码与文档：[MIT](LICENSE)
+- 第三方依赖与可选模型：[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+- 变更记录：[CHANGELOG.md](CHANGELOG.md)
+- 安全模型与报告方式：[SECURITY.md](SECURITY.md)
+- 可选运行时：[docs/OPTIONAL_RUNTIME.md](docs/OPTIONAL_RUNTIME.md)
+- 发布检查表：[docs/PUBLISHING.md](docs/PUBLISHING.md)
