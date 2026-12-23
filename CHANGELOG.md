@@ -2,6 +2,14 @@
 
 本项目遵循 [Semantic Versioning](https://semver.org/)。1.8.0–1.14.0 是本地发布候选；1.15.0 起通过 [GitHub](https://github.com/caiyijohn/dsh-workspace-library) 公开发布源码和 Release 包。尚未发布到 npm registry 或 DSH 插件市场索引；更早版本仅用于追溯。
 
+## [1.16.1] - 2026-12-23
+
+### Fixed
+
+- 修正聊天工具的回答引用无法点击的问题：`workspace_knowledge search` 与 `workspace_ingest search` 的每个结果现在包含 DSH 可识别的本地 Markdown 引用链接（数字标签、工作区绝对路径、原文行号），并提示模型复制链接式引用，不再只输出裸 `[n]`。裸 `[n]` 在 DSH Markdown 中不会自动变成链接。
+- `cite_check` 同时识别裸数字引用与带数字标签的本地 Markdown 链接，并以相同的证据映射、启发式重合程度及边界检查呈现；代码块和行内代码仍被忽略。
+- 系统引导与工具说明改用可点击引用约定，回归测试覆盖链接渲染文本、链接式引用抽取与 `cite_check` 输入。
+
 ## [1.16.0] - 2026-12-23
 
 ### Added

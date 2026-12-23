@@ -1,6 +1,7 @@
 /** DSH native tool definitions for the workspace skill and knowledge libraries. */
 
 import { checkCitations, diagnoseKnowledgeIndex } from './knowledge-quality.js';
+import path from 'node:path';
 
 const SKILL_ACTIONS = ['list', 'status', 'read', 'validate', 'create', 'update', 'delete'];
 const KNOWLEDGE_ACTIONS = ['status', 'collections', 'documents', 'search', 'cite_check', 'diagnose', 'read', 'create', 'update', 'append', 'delete', 'rebuild'];
@@ -18,6 +19,17 @@ function jsonText(value) {
   return [{ type: 'text', text: JSON.stringify(value, null, 2) }];
 }
 
+function citationLink(root, relativePath, line, label) {
+  const absolute = path.resolve(root, ...String(relativePath).split('/')).replace(/\\/g, '/');
+  const destination = encodeURI(absolute).replace(/#/g, '%23').replace(/\?/g, '%3F');
+  const suffix = Number.isInteger(line) && line > 0 ? `#L${line}` : '';
+  return `[${label}](<${destination}${suffix}>)`;
+}
+
+function citationHint(root, result, index) {
+  return `点击定位原文：${citationLink(root, result.path, result.line, index)}。在回答中引用这条证据时，直接使用这个 Markdown 链接；不要只写裸 [${index}]。`;
+}
+
 function prettyCollections(value) {
   const lines = [`知识库根目录：${value.root}`, `文档总数：${value.total_documents}`, '', '集合（collection）：'];
   for (const c of value.collections) lines.push(`- ${c.name}: ${c.documents} 篇, ${c.bytes} bytes`);
@@ -33,7 +45,7 @@ function prettyDocuments(value) {
   return [{ type: 'text', text: lines.join('\n') }];
 }
 
-function prettySearch(value) {
+function prettySearch(value, root = '') {
   const lines = [
     `知识库检索：${value.query}`,
     `命中 ${value.total_matches} 篇，返回前 ${value.returned} 篇；用时 ${value.took_ms} ms。`,
@@ -43,10 +55,10 @@ function prettySearch(value) {
     lines.push('', '没有命中。可换更短的关键词（中文两字词或英文术语），或用 documents 浏览文件清单。');
   }
   value.results.forEach((r, i) => {
-    lines.push('', `[${i + 1}] ${r.path}（第 ${r.line} 行，score ${r.score}，命中 ${r.matched_terms} 个检索词）`, `标题：${r.title}`, r.snippet);
+    lines.push('', `[${i + 1}] ${r.path}（第 ${r.line} 行，score ${r.score}，命中 ${r.matched_terms} 个检索词）`, `标题：${r.title}`, r.snippet, citationHint(root, r, i + 1));
   });
   if (value.returned < value.total_matches) lines.push('', '只显示了部分结果；可以缩小查询或增大 limit。');
-  lines.push('', '需要原文上下文时，对上面的 path 调用 workspace_knowledge 的 read（可带 offset/limit）；回答时请引用来源 path。');
+  lines.push('', '需要原文上下文时，对上面的 path 调用 workspace_knowledge 的 read（可带 offset/limit）。引用证据时请复制上面对应的可点击 Markdown 链接，例如 `[1](<D:/…/文档.md#L行号>)`；DSH 不会把裸 [1] 变成链接。');
   return [{ type: 'text', text: lines.join('\n') }];
 }
 
@@ -155,13 +167,13 @@ export function createWorkspaceSkillTool(library) {
 export function createWorkspaceKnowledgeTool(library, embedding = null) {
   return {
     name: 'workspace_knowledge',
-    description: '检索并维护工作目录中的全局 Markdown 知识库（本机所有 DSH 会话共享，不依赖云端）。回答技术、工程或文献类问题前，先用 search 检索已有知识：默认 hybrid，与知识库浏览器共用本地 Nemotron 语义+BM25 混合检索、中英双语扩展、复排候选语言均衡和 Qwen3 复排，默认返回 20 篇；再 read 相关段落，documents 可浏览目录。只有快速精确关键词查询才显式传 mode:"lexical"（不调用模型）；mode 还可选 "semantic" 或传 rerank:false。cite_check 对已经写好的回答做引用核验：重新执行同一检索，解析正文数字引用[n]（支持 [1,2] 与 [1-3]），将每条陈述映射到返回证据，并报告关键词覆盖、语义相似度与越界编号；这是启发式筛查，不是事实核验。diagnose 只读检查向量索引一致性、陈旧/未索引文档、片段长度和完全重复块，不改动索引。新生成、总结或导入的知识用 create / update / append 保存到这个工作区知识库（不要写到 C 盘）。path 是相对知识库根目录的 .md 路径，可带子目录；search/documents 返回的 path 可直接用作 read/update/append/delete 的 path。delete 必须显式 confirm:true。',
+    description: '检索并维护工作目录中的全局 Markdown 知识库（本机所有 DSH 会话共享，不依赖云端）。回答技术、工程或文献类问题前，先用 search 检索已有知识：默认 hybrid，与知识库浏览器共用本地 Nemotron 语义+BM25 混合检索、中英双语扩展、复排候选语言均衡和 Qwen3 复排，默认返回 20 篇；再 read 相关段落，documents 可浏览目录。只有快速精确关键词查询才显式传 mode:"lexical"（不调用模型）；mode 还可选 "semantic" 或传 rerank:false。每个命中含可点击的本地 Markdown 引用链接；向用户作答时必须用链接标签形式 [n](<绝对路径.md#L行号>) 标注证据，让读者点击定位到工作区原文，不要只写裸 [n]（DSH 不会自动链接裸编号）。cite_check 对已经写好的回答做引用核验：重新执行同一检索，解析裸数字引用[n]（支持 [1,2] 与 [1-3]）及上述数字 Markdown 链接，将每条陈述映射到返回证据，并报告关键词覆盖、语义相似度与越界编号；这是启发式筛查，不是事实核验。diagnose 只读检查向量索引一致性、陈旧/未索引文档、片段长度和完全重复块，不改动索引。新生成、总结或导入的知识用 create / update / append 保存到这个工作区知识库（不要写到 C 盘）。path 是相对知识库根目录的 .md 路径，可带子目录；search/documents 返回的 path 可直接用作 read/update/append/delete 的 path。delete 必须显式 confirm:true。',
     parameters: {
       type: 'object',
       properties: {
         action: { type: 'string', enum: KNOWLEDGE_ACTIONS, description: '状态/浏览：status、collections、documents、rebuild；检索：search、read；核验/诊断：cite_check、diagnose；写入：create、update、append、delete。' },
         query: { type: 'string', description: 'search/cite_check 必填：要查的问题或关键词（中文两字词、LS-DYNA 术语、英文单词均可，支持多词）。cite_check 会用同一 query、collection、mode 重新检索。documents 可选：按标题/路径子串过滤。' },
-        answer: { type: 'string', description: '仅 cite_check 必填：要核验的 Markdown 回答正文，最多 30000 字符；其中的 [1]、[1,2]、[1-3] 按本次检索结果从 1 开始编号，代码块/行内代码中的方括号不参与。' },
+        answer: { type: 'string', description: '仅 cite_check 必填：要核验的 Markdown 回答正文，最多 30000 字符；其中的 [1]、[1,2]、[1-3] 及数字 Markdown 本地链接（如 [1](<文档.md#L3>)）按本次检索结果从 1 开始编号，代码块/行内代码中的方括号不参与。' },
         path: { type: 'string', description: '文档的相对路径（如 DYNA2/xxx.md 或 通用/笔记.md）。read/update/append/delete 必填；create 可选，省略时保存到 collection/标题.md。' },
         collection: { type: 'string', description: '可选：集合目录名（如 DYNA、DYNA2、文献、通用）。documents/search 用它限定范围；create 省略 path 时用它决定保存目录（默认 通用）。' },
         mode: { type: 'string', enum: SEARCH_MODES, description: 'search/cite_check：默认 hybrid（BM25+本地 Nemotron 语义，带中英扩展、语言均衡与 Qwen3 复排）；semantic 只用语义；lexical 只用本地关键词，不调用模型。' },
@@ -181,8 +193,8 @@ export function createWorkspaceKnowledgeTool(library, embedding = null) {
       schema: { type: 'object' },
       render(args, value) {
         if (args.action === 'search' && value && Array.isArray(value.results)) {
-          if (value.mode === undefined || value.mode === 'lexical') return prettySearch(value);
-          return prettyIngest(args, value);
+          if (value.mode === undefined || value.mode === 'lexical') return prettySearch(value, library.root);
+          return prettyIngest(args, value, library.root);
         }
         if (args.action === 'read' && value && typeof value.text === 'string') return prettyReading(value);
         if (args.action === 'documents' && value && Array.isArray(value.documents)) return prettyDocuments(value);
@@ -242,7 +254,7 @@ export function createWorkspaceKnowledgeTool(library, embedding = null) {
   };
 }
 
-function prettyIngest(args, value) {
+function prettyIngest(args, value, root = '') {
   if (args.action === 'convert') {
     const lines = [
       `本地文档导入：${value.source} → 知识集合「${value.collection}」`,
@@ -290,10 +302,10 @@ function prettyIngest(args, value) {
       const rerankSignal = r.rerank_rank !== null && r.rerank_rank !== undefined
         ? `；重排名次 ${r.rerank_rank}，rerank_logit ${r.rerank_logit}，rerank_prob ${r.rerank_prob}`
         : '';
-      lines.push('', `[${i + 1}] ${r.path}（第 ${r.line} 行，融合分 ${r.score}${signal}${rerankSignal}）`, `标题：${r.title}`, r.snippet);
+      lines.push('', `[${i + 1}] ${r.path}（第 ${r.line} 行，融合分 ${r.score}${signal}${rerankSignal}）`, `标题：${r.title}`, r.snippet, citationHint(root, r, i + 1));
     });
     if (value.reranked === true) lines.push('', `已用 Qwen3-Reranker-0.6B 对融合检索候选的前 ${value.rerank_candidates} 篇做交叉重排；结果按 rerank_logit 从高到低排列。`);
-    lines.push('', '命中结果仍需用 workspace_knowledge 的 read 读取上下文并核对来源；documents 可按 collection 浏览导入文档。');
+    lines.push('', '命中结果仍需用 workspace_knowledge 的 read 读取上下文并核对来源；documents 可按 collection 浏览导入文档。引用证据时请复制上面对应的可点击 Markdown 链接（如 `[1](<D:/…/文档.md#L行号>)`）；DSH 不会把裸 [1] 变成链接。');
     return [{ type: 'text', text: lines.join('\n') }];
   }
   const value0 = value;
@@ -343,7 +355,7 @@ export function createWorkspaceIngestTool(service) {
     },
     output: {
       schema: { type: 'object' },
-      render(args, value) { return prettyIngest(args, value); },
+      render(args, value) { return prettyIngest(args, value, service.knowledgeRoot ?? service.knowledge?.root ?? ''); },
     },
     async execute(args) {
       const action = args.action;

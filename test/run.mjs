@@ -319,7 +319,7 @@ await check('chat search: workspace_knowledge defaults to unified bilingual hybr
     },
   };
   const tool = createWorkspaceKnowledgeTool(knowledge, embedding);
-  const ingestTool = createWorkspaceIngestTool({ embedding });
+  const ingestTool = createWorkspaceIngestTool({ embedding, knowledgeRoot: knowledge.root });
   assert.deepEqual(tool.parameters.properties.mode.enum, ['hybrid', 'semantic', 'lexical']);
   assert.equal(tool.parameters.properties.rerank.type, 'boolean');
   assert.equal(tool.parameters.properties.rerank_candidates.type, 'integer');
@@ -333,6 +333,8 @@ await check('chat search: workspace_knowledge defaults to unified bilingual hybr
   assert.match(hybridText, /返回 20 篇/);
   assert.match(hybridText, /本地双语扩展：zh-en/);
   assert.match(hybridText, /复排候选语言均衡：中文 1 篇 \/ 英文 0 篇 \/ 其他 0 篇/);
+  assert.match(hybridText, /点击定位原文：\[1\]\(<[^>]+\.md#L1>\)/);
+  assert.equal(hybridText.includes('不要只写裸 [1]'), true);
 
   const beforeLexical = calls.length;
   const lexical = await tool.execute({ action: 'search', query: 'airbag 接触', collection: '统一检索', mode: 'lexical', context_chars: 180 }, {});
@@ -348,6 +350,7 @@ await check('chat search: workspace_knowledge defaults to unified bilingual hybr
   const ingestDefault = await ingestTool.execute({ action: 'search', query: 'airbag calibration' }, {});
   assert.deepEqual(calls.at(-1), { query: 'airbag calibration', collection: undefined, mode: 'hybrid', limit: 20, rerank: undefined, rerank_candidates: undefined });
   assert.match(textOf(ingestTool.output.render({ action: 'search' }, ingestDefault)), /知识库混合检索（hybrid）/);
+  assert.match(textOf(ingestTool.output.render({ action: 'search' }, ingestDefault)), /点击定位原文：\[1\]\(<[^>]+\.md#L1>\)/);
   await ingestTool.execute({ action: 'search', query: 'airbag calibration', collection: '统一检索', mode: 'lexical', limit: 3, rerank: false }, {});
   assert.deepEqual(calls.at(-1), { query: 'airbag calibration', collection: '统一检索', mode: 'lexical', limit: 3, rerank: false, rerank_candidates: undefined });
 });
@@ -1188,7 +1191,7 @@ await check('knowledge browser: imported docs keep originals from their own sour
     categories: [{ name: '05_活性材料与含能结构', total: 1, legacy: 0, new: 1 }],
     items: [{
       rel, pages: 8, chars: 9000, kind: 'imported', source_kind: 'pdf',
-      source_root: sourceRoot, source_rel: '外部导入样例_附录.pdf', batch: 'external-refs-2026-12-22',
+      source_root: sourceRoot, source_rel: '外部导入样例_附录.pdf', batch: 'external-refs-sample',
     }],
   }), 'utf8');
   fs.writeFileSync(path.join(state, 'import-manifest.json'), JSON.stringify({ sources: {} }), 'utf8');
@@ -1248,6 +1251,10 @@ await check('citation quality: numeric citations are mapped to claims, ignore co
   const trailing = extractCitedClaims('第一句已经结束。[2]\n\n第二句紧贴引用[1]。\n\n第三句。[9]');
   assert.deepEqual(trailing.map((item) => item.source), [2, 1, 9]);
   assert.deepEqual(trailing.map((item) => item.claim.startsWith('第一句') || item.claim.startsWith('第二句') || item.claim.startsWith('第三句')), [true, true, true]);
+  const linked = '结论一[1](<D:/知识库/证据一.md#L3>)。结论二[2,3](<D:/知识库/证据二.md#L8>)，引用范围[1-2](<D:/知识库/证据一.md#L3>)。';
+  const linkedClaims = extractCitedClaims(linked);
+  assert.deepEqual(linkedClaims.map((item) => item.source), [1, 2, 3, 1, 2]);
+  assert.deepEqual(linkedClaims.map((item) => item.claim), ['结论一', '结论二', '结论二', '引用范围', '引用范围']);
   const results = [
     { path: '测试/证据一.md', title: '证据一', line: 3, snippet: '结论一 说明对象的主要性能与实验结果。' },
     { path: '测试/证据二.md', title: '证据二', line: 8, snippet: '无关的天气记录。' },
@@ -1258,6 +1265,9 @@ await check('citation quality: numeric citations are mapped to claims, ignore co
   assert.equal(checked.citations.find((item) => item.source === 3).assessment, 'citation_out_of_range');
   assert.equal(checked.citations.some((item) => item.assessment === 'strong_overlap' || item.assessment === 'partial_overlap'), true);
   assert.equal(checked.citations[0].evidence.path, '测试/证据一.md');
+  const linkedChecked = await checkCitations({ answer: linked, query: '测试问题', results, requestedMode: 'lexical' });
+  assert.equal(linkedChecked.citations_found, 5);
+  assert.equal(linkedChecked.citations[0].evidence.path, '测试/证据一.md');
   const generic = await checkCitations({
     answer: '活性破片全部采用3D打印工艺制造。[1]',
     query: '测试问题', requestedMode: 'lexical',

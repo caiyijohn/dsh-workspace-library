@@ -20,7 +20,10 @@ function sha256(text) {
 export function extractCitedClaims(answer) {
   if (typeof answer !== 'string' || answer.trim() === '') throw new Error('answer 必须是非空字符串');
   if (answer.length > 30000) throw new Error('answer 过长（最多 30000 字符）');
-  const visible = answer.normalize('NFKC').replace(/```[\s\S]*?```/g, ' ').replace(/`[^`\n]*`/g, ' ');
+  const visible = answer.normalize('NFKC').replace(/```[\s\S]*?```/g, ' ').replace(/`[^`\n]*`/g, ' ')
+    // DSH renders a numeric Markdown link as a clickable local file link. Keep
+    // its visible citation label for checking, but never accept code as above.
+    .replace(/\[([0-9][0-9\s,，、;；~～\-–—]*)\]\(\s*(?:<[^>\n]+>|[^\s)]+)(?:\s+["'][^"'\n]*["'])?\s*\)/g, '[$1]');
   const citation = /\[([0-9][0-9\s,，、;；~～\-–—]*)\]/g;
   const claims = [];
   let previousClaim = '';
