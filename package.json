@@ -1,6 +1,6 @@
 {
   "name": "dsh-workspace-library",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "private": false,
   "license": "MIT",
   "author": "CaiCai",
@@ -16,7 +16,7 @@
     "access": "public"
   },
   "type": "module",
-  "description": "Workspace-global skills and knowledge base with a native DSH browser and unified chat search: workspace_knowledge and workspace_ingest default to the same local bilingual hybrid retrieval with Nemotron embeddings, balanced RRF candidates, Qwen3 reranking and 20 results, while explicit lexical keyword search stays local. Search results include clickable DSH-local Markdown citations with file line anchors, and citation screening accepts them. Includes read-only vector index diagnostics, remembered card/list views, scoped browser search, live model lifecycle status, on-demand workers, import-only MinerU OCR, local import and document management. Clicking a card or list title opens details; explicit source-file arrow buttons open the mapped original without opening details.",
+  "description": "Workspace-global skills and knowledge base with a native DSH browser and unified local bilingual hybrid chat search. Search results carry verifiable evidence snapshots and adjacent same-document context, plus clickable DSH-local Markdown citations; an opt-in localhost read-only retrieval MVP exposes search and evidence verification. Includes citation screening, read-only index diagnostics, remembered card/list views, scoped browser search, live model lifecycle status, on-demand workers, import-only MinerU OCR, local import and document management.",
   "keywords": [
     "deepseek-harness",
     "dsh",
@@ -32,6 +32,8 @@
     "reranking",
     "knowledge-management",
     "citation-check",
+    "evidence-verification",
+    "local-api",
     "index-diagnostics",
     "ocr"
   ],

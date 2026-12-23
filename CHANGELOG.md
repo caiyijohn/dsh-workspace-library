@@ -2,6 +2,20 @@
 
 本项目遵循 [Semantic Versioning](https://semver.org/)。1.8.0–1.14.0 是本地发布候选；1.15.0 起通过 [GitHub](https://github.com/caiyijohn/dsh-workspace-library) 公开发布源码和 Release 包。尚未发布到 npm registry 或 DSH 插件市场索引；更早版本仅用于追溯。
 
+## [1.18.0] - 2026-12-23
+
+### Added
+
+- 搜索结果新增可校验证据快照 `evidence`（`workspace-evidence-v1`）：稳定文档 ID、相对路径、原文与片段 SHA-256、块序号、起止行号和完整片段。`src/evidence-version.js` 可只读区分 `unchanged`、`moved`、`updated`、`evidence_changed`、`removed`、`invalid`，并保留旧证据文本用于对照。
+- 每条结果附同文档相邻片段 `evidence_context`，每个相邻片段是独立可校验快照；主证据契约不变，混合检索中的纯关键词候选、无索引的关键词降级也会携带主证据。
+- 新增可选只读本机接口 `scripts/standalone-search.mjs`，默认仅绑定 `127.0.0.1` 随机端口：`/health`、`/v1/search`（hybrid/semantic/lexical，1–20 条）、`/v1/evidence/verify`、`/v1/shutdown`。复用现有知识库和检索索引，不常驻、不写入、不下载模型，支持显式降级及常驻 worker 回收。
+- 本地 README 增补证据溯源、相邻上下文、证据版本校验与本地 MVP 的使用和限制。DSH 聊天工具仍返回面向聊天的摘要与可点击引用，不直接暴露完整证据对象；浏览器核验面板与独立本地接口提供证据详情。
+
+### Changed
+
+- 证据与相邻上下文仅追加在检索结果组装层；不改变命中集合、排序、BM25/向量/RRF 分数、片段文本、Markdown 文档或向量索引。固定 30 题对照评测中，混合 top-20 事实词覆盖从 94/117 提高到 105/117，Hit/MRR 保持一致；时延为单次观测而不是受控性能基准。
+- 核心测试增加到 25 项，覆盖证据快照字段与哈希、六类版本判定、相邻上下文一致性、独立服务输入边界及局部模型安全卸载；可选导入测试保持 8 项。
+
 ## [1.17.0] - 2026-12-23
 
 ### Changed

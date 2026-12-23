@@ -851,6 +851,18 @@ await check('embedding index: semantic and hybrid search respect allowed scope a
   assert.deepEqual(semantic.results.map((hit) => hit.path), ['文献/a.md', '文献/b.md', 'DYNA/c.md']);
   assert.equal(semantic.results[0].semantic_rank, 1);
   assert.equal(typeof semantic.results[0].score, 'number');
+  assert.equal(semantic.requested_mode, 'semantic');
+  assert.equal(semantic.degraded, false);
+  const ev = semantic.results[0].evidence;
+  assert.equal(ev.schema, 'workspace-evidence-v1');
+  assert.match(ev.document_id, /^whl-doc:[0-9a-f]{64}$/);
+  assert.equal(ev.path, '文献/a.md');
+  assert.equal(ev.start_line, 1);
+  assert.equal(ev.end_line, 3);
+  assert.equal(ev.text, rawByPath['文献/a.md']);
+  assert.equal(ev.source_sha256, digest(rawByPath['文献/a.md']));
+  assert.equal(ev.chunk_sha256, digest(ev.text));
+  assert.equal(ev.truncated, false);
   const scopedSemantic = await index.search({ query: 'granite shock', mode: 'semantic', limit: 10, allowed_paths: new Set(['DYNA/c.md']) });
   assert.equal(scopedSemantic.semantic_chunks, 1);
   assert.deepEqual(scopedSemantic.results.map((hit) => hit.path), ['DYNA/c.md']);
@@ -867,6 +879,73 @@ await check('embedding index: semantic and hybrid search respect allowed scope a
   const semanticMismatch = await makeIndex('other-provider').search({ query: 'granite shock', mode: 'semantic', limit: 1 });
   assert.equal(semanticMismatch.returned, 0);
   assert.match(semanticMismatch.warning, /不同后端|重建/);
+  // A workspace with no vector sidecar at all still returns keyword evidence:
+  // snapshots are derived in memory from the Markdown, without writing an index.
+  const noIndex = new EmbeddingIndex(knowledge, {
+    dir: path.join(root, 'missing-index'), dim: 2, modelId: 'Tiny', maxLength: 2, provider: 'test',
+    embedTexts: async () => { throw new Error('must not call the embedding worker when the index is missing'); },
+    formatQuery: (query) => query, rerank: null,
+  });
+  const fallback = await noIndex.search({ query: 'granite', mode: 'hybrid', limit: 2 });
+  assert.equal(fallback.mode, 'lexical-fallback');
+  assert.equal(fallback.degraded, true);
+  assert.equal(fallback.results.length, 2);
+  assert.equal(fallback.results.every((hit) => hit.evidence?.schema === 'workspace-evidence-v1' && hit.evidence.chunk_sha256 === digest(hit.evidence.text) && hit.evidence.source_sha256 === digest(rawByPath[hit.path]) && Array.isArray(hit.evidence_context)), true);
+  assert.equal(fs.existsSync(path.join(root, 'missing-index', 'manifest.json')), false);
+});
+
+await check('evidence context: adjacent same-document chunks are verifiable snapshots on lexical and semantic results', async () => {
+  const root = tempDir('evidence-context');
+  const kbroot = path.join(root, 'DSHKnowledge', 'knowledge');
+  fs.mkdirSync(path.join(kbroot, '文献'), { recursive: true });
+  const rel = '文献/context.md';
+  const raw = '# 冲击证据\n\nALPHA 起始段\n\nBETA 中间段\n\nGAMMA 末段\n';
+  fs.writeFileSync(path.join(kbroot, ...rel.split('/')), raw, 'utf8');
+  const knowledge = new KnowledgeLibrary(kbroot);
+  await knowledge.refresh();
+  const digest = (value) => createHash('sha256').update(value, 'utf8').digest('hex');
+  const dir = path.join(root, 'embedding');
+  fs.mkdirSync(dir, { recursive: true });
+  const texts = ['# 冲击证据\n\nALPHA 起始段', 'BETA 中间段', 'GAMMA 末段'];
+  const vectors = [[0.4, 0.1], [1, 0], [0.1, 0.9]];
+  const chunks = texts.map((text, index) => ({
+    path: rel, title: '冲击证据', collection: '文献', startLine: [1, 5, 7][index], endLine: [3, 5, 7][index],
+    text, offset: index, index,
+  }));
+  fs.writeFileSync(path.join(dir, 'chunks.json'), JSON.stringify(chunks));
+  fs.writeFileSync(path.join(dir, 'vectors.f32'), Buffer.concat(vectors.map((vector) => Buffer.from(new Float32Array(vector).buffer))));
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
+    version: 1, model: { id: 'Tiny', dim: 2, maxLength: 2 }, provider: 'test', nextOffset: 3,
+    docs: { [rel]: { chunks: 3, sha256: digest(raw) } },
+  }));
+  const index = new EmbeddingIndex(knowledge, {
+    dir, dim: 2, modelId: 'Tiny', maxLength: 2, provider: 'test', rerank: null,
+    embedTexts: async () => Buffer.from(new Float32Array([1, 0]).buffer),
+    formatQuery: (query) => query,
+  });
+  const semantic = await index.search({ query: 'BETA', mode: 'semantic', limit: 3, expand_query: false });
+  const hit = semantic.results[0];
+  assert.equal(hit.evidence.chunk_index, 1);
+  assert.equal(hit.evidence.text, texts[1]);
+  assert.equal(hit.evidence.chunk_sha256, digest(texts[1]));
+  assert.equal(hit.evidence.source_sha256, digest(raw));
+  assert.deepEqual(hit.evidence_context.map((item) => item.chunk_index), [0, 2]);
+  assert.deepEqual(hit.evidence_context.map((item) => item.text), [texts[0], texts[2]]);
+  for (const snapshot of hit.evidence_context) {
+    assert.equal(snapshot.schema, 'workspace-evidence-v1');
+    assert.equal(snapshot.path, rel);
+    assert.equal(snapshot.source_sha256, digest(raw));
+    assert.equal(snapshot.chunk_sha256, digest(snapshot.text));
+    assert.equal(snapshot.truncated, false);
+  }
+  const lexical = await index.search({ query: 'GAMMA', mode: 'lexical', limit: 3 });
+  assert.equal(lexical.results[0].evidence.path, rel);
+  const primary = lexical.results.find((item) => item.evidence.chunk_index === 2);
+  assert.ok(primary, 'the final chunk should carry lexical evidence');
+  assert.deepEqual(primary.evidence_context.map((item) => item.chunk_index), [1]);
+  const hybrid = await index.search({ query: 'GAMMA', mode: 'hybrid', limit: 3, expand_query: false });
+  assert.equal(hybrid.results.every((item) => item.evidence?.schema === 'workspace-evidence-v1'), true);
+  assert.equal(hybrid.results.every((item) => Array.isArray(item.evidence_context)), true);
 });
 
 await check('knowledge browser: local import job reports progress and indexes only when documents changed', async () => {
@@ -1098,6 +1177,9 @@ await check('browser client: ModuleLoader factory registers sidebar entry and ma
   assert.equal(code.includes("h('div', { className: 'wl-searchwait', role: 'status', 'aria-live': 'polite' }"), true);
   assert.equal(code.includes("className: 'wl-searchwait wl-searchfail', role: 'alert'"), true);
   assert.equal(code.includes('const allCss = CSS + LIST_CSS + SEARCH_CSS;'), true);
+  assert.equal(code.includes('function EvidenceDetails({ evidence, context })'), true);
+  assert.equal(code.includes('相邻上下文 ${adjacent.length} 片'), true);
+  assert.equal((code.match(/h\(EvidenceDetails, \{ evidence: doc\.evidence, context: doc\.evidence_context \}\)/g) || []).length, 2);
   assert.equal(/RAG|AI 问答|生成答案/.test(code), false);
   const loaded = [];
   const doc = { getElementById() { return null; }, createElement() { return { textContent: '' }; }, head: { appendChild() {} } };
@@ -1347,6 +1429,27 @@ await check('quality tools: workspace_knowledge exposes cite_check and diagnose 
   assert.equal(checked.citations_found, 1);
   assert.equal(typeof textOf(tool.output.render({ action: 'cite_check' }, checked)), 'string');
   assert.equal(typeof textOf(tool.output.render({ action: 'diagnose' }, { action: 'diagnosed', summary: { status: 'healthy', errors: 0, warnings: 0, documents: 0, indexed_documents: 0, chunks: 0, vector_bytes: 0, indexed_ready: false, stale_documents: 0, unindexed_documents: 0, missing_documents: 0, orphan_chunks: 0, duplicate_groups: 0, invalid_offsets: 0 }, chunks: { count: 0 }, issues: [], samples: { duplicate_groups: [] }, notes: [] })), 'string');
+});
+
+await check('evidence snapshots: unchanged, moved, updated, chunk-changed, removed and invalid are distinct', async () => {
+  const { verifyEvidenceSnapshot } = await import(pathToFileURL(path.join(pluginDir, 'src', 'evidence-version.js')).href);
+  const text = '# Alpha\n\nBody text';
+  const digest = (value) => createHash('sha256').update(value).digest('hex');
+  const evidence = {
+    schema: 'workspace-evidence-v1', path: '文献/a.md', source_sha256: digest(text),
+    chunk_sha256: digest(text), chunk_index: 0, start_line: 1, end_line: 3, text, truncated: false,
+  };
+  const docsA = new Map([['文献/a.md', { rel: '文献/a.md', raw: text }]]);
+  const chunksA = [{ path: '文献/a.md', index: 0, text }];
+  assert.equal(verifyEvidenceSnapshot(evidence, docsA, chunksA).status, 'unchanged');
+  assert.equal(verifyEvidenceSnapshot(evidence, docsA, chunksA).snapshot.text, text);
+  const moved = verifyEvidenceSnapshot(evidence, new Map([['文献/renamed.md', { rel: '文献/renamed.md', raw: text }]]), chunksA);
+  assert.equal(moved.status, 'moved');
+  assert.deepEqual(moved.moved_to, ['文献/renamed.md']);
+  assert.equal(verifyEvidenceSnapshot(evidence, new Map([['文献/a.md', { rel: '文献/a.md', raw: text + '!' }]]), chunksA).status, 'updated');
+  assert.equal(verifyEvidenceSnapshot(evidence, docsA, [{ path: '文献/a.md', index: 0, text: 'changed' }]).status, 'evidence_changed');
+  assert.equal(verifyEvidenceSnapshot(evidence, new Map(), chunksA).status, 'removed');
+  assert.equal(verifyEvidenceSnapshot({ schema: 'wrong' }, docsA, chunksA).status, 'invalid');
 });
 
 try {

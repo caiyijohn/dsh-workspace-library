@@ -625,6 +625,23 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', className: 'wl-btn primary', disabled: running, onClick: onClose }, running ? '正在处理…' : '完成'))))));
     }
 
+    function EvidenceDetails({ evidence, context }) {
+      if (!evidence || typeof evidence.text !== 'string') return null;
+      const stop = (event) => event.stopPropagation();
+      const adjacent = Array.isArray(context)
+        ? context.filter((item) => item && typeof item.text === 'string' && item.chunk_index !== evidence.chunk_index)
+        : [];
+      const label = { fontSize: 11, fontWeight: 600, color: 'var(--wl-muted)', margin: '10px 0 4px' };
+      return h('div', { className: 'wl-evidence', onClick: stop, onKeyDown: stop, style: { marginTop: 8, borderTop: '1px solid color-mix(in srgb, var(--wl-line) 70%, transparent)', paddingTop: 6 } },
+        h('details', null,
+          h('summary', { style: { cursor: 'pointer', color: 'var(--wl-accent)', fontSize: 12 } }, `核验证据 · 第 ${evidence.start_line}–${evidence.end_line} 行 · 完整片段 ${evidence.text.length} 字${adjacent.length ? ` · 相邻上下文 ${adjacent.length} 片` : ''}`),
+          h('pre', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'inherit', fontSize: 12, lineHeight: 1.65, margin: '8px 0 4px', padding: '10px 12px', borderRadius: 8, background: 'var(--wl-bg)', maxHeight: 320, overflow: 'auto' } }, evidence.text),
+          adjacent.map((item, index) => h('div', { key: `${item.chunk_index}-${index}` },
+            h('div', { style: label }, `相邻上下文 ${index + 1} · 第 ${item.start_line}–${item.end_line} 行 · ${item.text.length} 字`),
+            h('pre', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'inherit', fontSize: 12, lineHeight: 1.65, margin: '0 0 4px', padding: '10px 12px', borderRadius: 8, background: 'var(--wl-bg)', maxHeight: 240, overflow: 'auto' } }, item.text))),
+          h('div', { style: { fontSize: 11, color: 'var(--wl-muted)', overflowWrap: 'anywhere' } }, `文档 ${String(evidence.source_sha256 || '').slice(0, 12)}… · 片段 ${String(evidence.chunk_sha256 || '').slice(0, 12)}… · ${evidence.truncated ? '片段有截断' : '完整未截断'}`)));
+    }
+
     function ListRow({ doc, openingId, onOpen, onOpenSource, onTag, onCollection }) {
       const tags = keywordTags(doc, 5);
       const domainText = doc.domain ? shortDomain(doc.domain) : doc.collection;
@@ -648,7 +665,8 @@ window.__ModuleLoader__.load({
           }, doc.collection),
           tags.length ? h('div', { className: 'wl-row-tags', role: 'list', 'aria-label': '文档标签' }, tags.map((tag) => h('span', { key: tag, className: 'wl-tag', role: 'listitem' }, tag))) : null),
         h('h3', { className: 'wl-row-title' }, doc.title),
-        h('p', { className: 'wl-row-abstract', title: abstract }, abstract)),
+        h('p', { className: 'wl-row-abstract', title: abstract }, abstract),
+        h(EvidenceDetails, { evidence: doc.evidence, context: doc.evidence_context })),
       h('div', { className: 'wl-row-side' },
         h('span', { className: 'wl-row-meta' },
           doc.format || 'Markdown',
@@ -1130,6 +1148,7 @@ window.__ModuleLoader__.load({
           return tags.length ? h('div', { className: 'wl-tags', role: 'list', 'aria-label': '文档标签' }, tags.map((tag) => h('span', { key: tag, className: 'wl-tag', role: 'listitem' }, tag))) : null;
         })(),
         h('p', { className: 'wl-abstract' }, doc.abstract || '该文档暂无摘要节录，点击可查看正文预览。'),
+        h(EvidenceDetails, { evidence: doc.evidence, context: doc.evidence_context }),
         h('div', { className: 'wl-card-foot' },
           h('span', { className: 'wl-card-meta' }, doc.format || 'Markdown', doc.pages ? h(React.Fragment, null, h('span', { className: 'wl-sep' }, '·'), `${doc.pages} 页`) : null, h('span', { className: 'wl-sep' }, '·'), formatTime(doc.updatedAt), doc.ocr && !String(doc.format || '').includes('OCR') ? h(React.Fragment, null, h('span', { className: 'wl-sep' }, '·'), 'OCR') : null),
           doc.hasSource ? h('button', {

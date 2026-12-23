@@ -2,7 +2,7 @@
 
 一个面向 **DeepSeek Harness（DSH）** 的本地优先插件：把全局技能、Markdown 知识库、文献导入和本地检索放在可配置的工作区中，并提供原生知识库浏览器。
 
-> 当前版本：**1.17.0**（Windows / DSH `0.3.0-rc.4` 已验证）。源码与下载见 [GitHub 仓库](https://github.com/caiyijohn/dsh-workspace-library) 和 [Releases](https://github.com/caiyijohn/dsh-workspace-library/releases)。
+> 当前版本：**1.18.0**（Windows / DSH `0.3.0-rc.4` 已验证）。源码与下载见 [GitHub 仓库](https://github.com/caiyijohn/dsh-workspace-library) 和 [Releases](https://github.com/caiyijohn/dsh-workspace-library/releases)。
 > 可选模型、Python 环境和用户知识库**不包含**在发布包中。本版本通过 GitHub 公开分享，尚未发布到 npm registry 或 DSH 插件市场索引。
 
 ## 它能做什么
@@ -15,6 +15,9 @@
 - **多种检索入口**：浏览器支持本地关键词、真实语义与混合检索；聊天工具默认共用中英双语的混合检索栈，并根据索引状态如实提示结果或降级。
 - **可点击本地引用**：`workspace_knowledge search` 与 `workspace_ingest search` 的每个命中直接附带 `点击定位原文` 的 DSH 本地 Markdown 链接（带 `#L行号`），在回答中复制它即可点击并在 DSH 右侧预览原文；裸 `[n]` 不会自动变成链接。
 - **引用核验与索引诊断**：`cite_check` 把回答里的数字引用重新映射到当前检索证据并显示关键词覆盖、语义相似度和越界编号；`diagnose` 只读检查向量索引一致性、陈旧或未索引文档、索引缺失与重复文本块。
+- **可校验证据快照（v1.18.0）**：检索引擎的有效命中附 `evidence`（`schema: "workspace-evidence-v1"`），保存稳定文档 ID、相对路径、原文与片段 SHA-256、块序号、起止行号及完整片段文本。核验可区分原件未变、文档改名或移动、原文已更新、证据片段已变、已删除和无效快照；不会拿当前正文悄悄替换旧证据。DSH 聊天工具仍返回摘要和可点击引用，完整证据对象供浏览器核验面板和独立本地接口使用。
+- **相邻上下文（v1.18.0）**：在保留主命中 `evidence` 不变的前提下，附同文档相邻的前后片段 `evidence_context`，每片都是独立可校验的快照。只追加结果上下文，不改变检索排序、分数、知识文档或向量索引。
+- **可选只读本地检索 MVP（v1.18.0）**：`scripts/standalone-search.mjs` 复用现有知识库与检索栈，只为本地客户端提供显式启动的只读接口，不是默认常驻服务，不提供写入或 LLM 问答。
 - **可选本地 AI**：MinerU 扫描 PDF OCR、Nemotron 嵌入和 Qwen3 复排；旧的 Qwen3-Embedding ONNX/DirectML 栈仍可切换。未准备可选运行时，技能、知识管理、导入、关键词检索和浏览器仍可使用。
 
 ## 平台与兼容性
@@ -30,14 +33,14 @@
 
 ## 安装与首次配置
 
-从 [GitHub Releases](https://github.com/caiyijohn/dsh-workspace-library/releases) 下载 `dsh-workspace-library-1.17.0.tgz`，或在已安装 DSH 且可访问 GitHub 的终端中使用插件命令（将 `web` 换成你自己的 profile）：
+从 [GitHub Releases](https://github.com/caiyijohn/dsh-workspace-library/releases) 下载 `dsh-workspace-library-1.18.0.tgz`，或在已安装 DSH 且可访问 GitHub 的终端中使用插件命令（将 `web` 换成你自己的 profile）：
 
 ```powershell
 # 方式一：直接安装 GitHub 源码（跟随默认分支）
 dsh plugin --profile web add github:caiyijohn/dsh-workspace-library
 
 # 方式二：安装下载好的 Release 包，路径按实际位置替换
-dsh plugin --profile web add D:\Downloads\dsh-workspace-library-1.17.0.tgz
+dsh plugin --profile web add D:\Downloads\dsh-workspace-library-1.18.0.tgz
 ```
 
 插件市场索引不是 DSH 内置功能，因此目前不能在官方发现页直接搜索安装；`npm` 上也可能尚无同名包。
@@ -125,6 +128,21 @@ dsh plugin --profile web add D:\Downloads\dsh-workspace-library-1.17.0.tgz
 - **按需常驻**：打开知识库或发起真实的语义/混合查询时按需加载嵌入与重排 worker；普通关键词浏览不调用模型。离开知识库后默认空闲 300000 ms 回收（`DSH_WORKSPACE_MODEL_IDLE_MS` 或配置 `modelIdleMs`，最小 10000 ms）。聊天工具直接调用时可独立按需预热。MinerU 只在导入抽取阶段启动，抽取结束后立即回收，不与整个嵌入/重排流程同时常驻。
 - **向量索引**：默认在 `DSHKnowledge/.workspace-library/embedding-nemotron/`，只使用源哈希仍匹配且成功嵌入的文档。旧的 `embeddingBackend: "qwen"` 栈（`embedding/`、1024 维 ONNX）保持可用，二者不会混用。嵌入或复排失败不会写入半批向量或伪造分数。
 
+### 可选：本地只读检索 MVP（v1.18.0）
+
+这是面向本地检索客户端的最小 HTTP 接口，不是默认启动的服务，也不需要另建知识库或第二套索引：
+
+```powershell
+node scripts\standalone-search.mjs --port 0
+```
+
+- 默认仅绑定 `127.0.0.1` 的随机端口；`--port` 或 `DSH_LIBRARY_PORT` 可指定端口（`0` 表示随机）。`DSH_LIBRARY_WORKSPACE` / `DSH_LIBRARY_KNOWLEDGE` 可指定工作区或知识库目录。
+- `GET /health`：只读状态、索引可用性和模型实际状态。OCR 不在该 MVP 中启用。
+- `POST /v1/search`：JSON `{ "query": "...", "mode": "hybrid", "limit": 5 }`；`mode` 可为 `hybrid`（默认）、`semantic`、`lexical`，`limit` 为 1–20。响应包含结果证据与相邻上下文、实际模式、降级标识、warning 和耗时。
+- `POST /v1/evidence/verify`：JSON `{ "evidence": { ... } }`，只读返回 `unchanged`、`moved`、`updated`、`evidence_changed`、`removed` 或 `invalid` 及可用定位。
+- `POST /v1/shutdown`、Ctrl+C 或普通终止信号：关闭监听端口、回收常驻模型并退出。
+- 没有向量索引时，语义查询会说明降级；混合查询可返回明确标注 `lexical-fallback` 的关键词结果，不伪装成正常语义检索。服务无写入、导入、重排模型管理或跨设备访问端点。
+
 ## 配置参考
 
 | 配置键 | 作用 |
@@ -151,6 +169,7 @@ dsh plugin --profile web add D:\Downloads\dsh-workspace-library-1.17.0.tgz
 ## 数据、隐私与限制
 
 - 本地优先：无遥测、无云端 OCR/嵌入/重排；查询、Markdown、清单、缓存和向量保存在本机工作区/插件状态目录，不随发布包分发。
+- 独立只读 MVP 仅显式启动，默认绑定 `127.0.0.1` 随机端口，无写入或模型下载端点；它是本机工具，不应把端口转发到不可信网络。启用后同一系统上能访问该回环端口的进程可执行只读检索或请求退出。
 - 不修改或删除原始文献；移动/删除仅影响工作区知识库副本，删除需要显式确认。
 - 仅支持 Windows。需要可选 Python、CUDA/GPU 或 DirectML 的能力在环境缺失时不可用或明确降级；纯关键词与已有 Markdown 仍可用。
 - 模型权重、Python 运行时、MinerU、发布包内不包含的依赖以及知识库数据不随包发布；请从上游合法获取并自行核对许可。PyMuPDF 为 AGPL/商业双许可，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
@@ -166,6 +185,8 @@ npm run test:ingest
 ```
 
 测试在系统临时目录中创建自己的知识和数据根，不接触运行中的个人知识库。`test:ingest` 需要可用的 Python 抽取环境，并可通过 `DSH_WORKSPACE_PYTHON` 指定；缺少可选模型时相应用例会如实跳过。维护者发布检查表、tarball 清单与验收规范见 [docs/PUBLISHING.md](docs/PUBLISHING.md)。
+
+核心回归包含证据快照、哈希版本校验、相邻上下文和独立只读服务的输入边界。独立服务还可用隔离工作区手工验证；其真实检索会按需加载本地模型，不需要常驻 DSH。
 
 ## 许可证与文档
 

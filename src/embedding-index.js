@@ -457,6 +457,38 @@ export class EmbeddingIndex {
     const allowedPaths = options.allowed_paths;
     if (allowedPaths !== undefined && !(allowedPaths instanceof Set)) fail('allowed_paths 必须是 Set');
     await this.knowledge.refresh();
+    const allChunks = this._chunks();
+    const chunksByPath = new Map();
+    for (const chunk of allChunks) {
+      const list = chunksByPath.get(chunk.path);
+      if (list) list.push(chunk); else chunksByPath.set(chunk.path, [chunk]);
+    }
+    for (const list of chunksByPath.values()) list.sort((a, b) => a.index - b.index);
+    const chunkAtLine = (docPath, line) => {
+      const list = chunksByPath.get(docPath) ?? [];
+      const at = Number.isInteger(line) ? line : 1;
+      return list.find((chunk) => chunk.startLine <= at && chunk.endLine >= at) ?? list[0] ?? null;
+    };
+    const evidenceForChunk = (docPath, chunk) => {
+      const doc = this.knowledge.docs.get(docPath);
+      return {
+        schema: 'workspace-evidence-v1', document_id: `whl-doc:${sha256(docPath)}`,
+        path: docPath, source_sha256: doc ? sha256(doc.raw) : null, chunk_index: chunk.index,
+        chunk_sha256: sha256(chunk.text), start_line: chunk.startLine, end_line: chunk.endLine,
+        text: chunk.text, truncated: false,
+      };
+    };
+    // A single 900-character chunk can end in the middle of an explanation.
+    // Attach the immediately adjacent chunks from the SAME document as
+    // separately verifiable snapshots. evidence.text remains the exact primary
+    // chunk (and its hash verifies as before); the neighbors only provide read-
+    // only context and never change ranking, indexing, or source documents.
+    const evidenceContext = (docPath, primary, savedList) => {
+      const list = savedList ?? chunksByPath.get(docPath) ?? [];
+      const position = list.findIndex((chunk) => chunk.index === primary.index);
+      if (position < 0) return [];
+      return [list[position - 1], list[position + 1]].filter(Boolean).map((chunk) => evidenceForChunk(docPath, chunk));
+    };
     const bm25Limit = mode === 'lexical' ? limit : Math.min(30, Math.max(limit * 3, 12));
     const lexicalOptions = {
       collection: collection || undefined,
@@ -467,8 +499,32 @@ export class EmbeddingIndex {
       ...(allowedPaths !== undefined ? { allowed_paths: allowedPaths } : {}),
     };
     const bm25 = mode === 'semantic' ? null : await this.knowledge.search({ query, ...lexicalOptions });
+    const attachLexicalEvidence = (entries) => {
+      return entries.map((hit) => {
+        const doc = this.knowledge.docs.get(hit.path);
+        let chunk = chunkAtLine(hit.path, hit.line);
+        let chunkList = chunksByPath.get(hit.path) ?? [];
+        if (!chunk && doc) {
+          // Lexical search remains available before a document has been
+          // embedded (and when the vector sidecar is missing). Derive the
+          // same deterministic line-addressed snapshots in memory so those
+          // results still carry evidence and surrounding context; never write
+          // an index or pretend an ephemeral chunk exists in the vector store.
+          chunkList = chunkMarkdown(doc.raw, { maxChars: this.maxChars, overlap: this.overlap });
+          const at = Number.isInteger(hit.line) ? hit.line : 1;
+          chunk = chunkList.find((item) => item.startLine <= at && item.endLine >= at) ?? chunkList[0] ?? null;
+        }
+        if (!doc || !chunk) return hit;
+        return {
+          ...hit, document_id: `whl-doc:${sha256(hit.path)}`,
+          evidence: evidenceForChunk(hit.path, chunk),
+          evidence_context: evidenceContext(hit.path, chunk, chunkList),
+        };
+      });
+    };
     if (mode === 'lexical') {
-      return { ...bm25, action: 'searched', mode: 'lexical', took_ms: Date.now() - started };
+      const results = attachLexicalEvidence(bm25.results);
+      return { ...bm25, results, action: 'searched', mode: 'lexical', requested_mode: 'lexical', effective_mode: 'lexical', degraded: false, took_ms: Date.now() - started };
     }
     // Lexical search keeps its exact existing contract. Semantic and hybrid
     // queries can add a second, English-expanded query so cross-language
@@ -497,13 +553,13 @@ export class EmbeddingIndex {
       if (bm25) {
         // bm25 asked for extra candidates for hybrid fusion; a fallback is
         // lexical-only, so trim it to the caller's requested result count.
-        const results = bm25.results.slice(0, limit);
+        const results = attachLexicalEvidence(bm25.results.slice(0, limit));
         return {
           ...bm25, results, returned: results.length,
-          action: 'searched', mode: 'lexical-fallback', warning: lexicalWarning, took_ms: Date.now() - started,
+          action: 'searched', mode: 'lexical-fallback', requested_mode: options.mode ?? 'hybrid', effective_mode: 'lexical-fallback', degraded: true, warning: lexicalWarning, took_ms: Date.now() - started,
         };
       }
-      return { action: 'searched', mode: 'semantic', query, returned: 0, results: [], total_matches: 0, warning: lexicalWarning, took_ms: Date.now() - started };
+      return { action: 'searched', mode: 'semantic', requested_mode: 'semantic', effective_mode: 'semantic', degraded: true, query, returned: 0, results: [], total_matches: 0, warning: lexicalWarning, took_ms: Date.now() - started };
     }
     const queryInputs = [{ id: 'query', text: this.formatQuery(query) }];
     if (expansion) queryInputs.push({ id: 'expanded_query', text: this.formatQuery(expansion.text) });
@@ -649,8 +705,19 @@ export class EmbeddingIndex {
           snippet = makeSnippet(combined, 360);
         }
       }
+      const sourceDoc = this.knowledge.docs.get(item.path);
+      const sourceSha256 = sourceDoc ? sha256(sourceDoc.raw) : null;
+      const lexicalChunk = lexicalEntry ? chunkAtLine(item.path, lexicalEntry.line) : null;
+      const primaryChunk = semantic?.chunk ?? lexicalChunk;
+      const evidence = primaryChunk ? {
+        ...evidenceForChunk(item.path, primaryChunk),
+        // Keep the source digest available even if the document metadata map
+        // changed between the initial refresh and result assembly.
+        source_sha256: sourceSha256,
+      } : null;
       return {
         path: item.path,
+        document_id: `whl-doc:${sha256(item.path)}`,
         title,
         collection: item.path.includes('/') ? item.path.split('/')[0] : '未分类',
         score: Number(item.rrf.toFixed(6)),
@@ -676,10 +743,14 @@ export class EmbeddingIndex {
         ].filter(Boolean),
         line,
         snippet,
+        ...(evidence ? { evidence } : {}),
+        evidence_context: evidence ? evidenceContext(item.path, primaryChunk) : [],
       };
     });
+    const effectiveMode = rerankWarning ? 'hybrid-degraded-rerank' : mode;
     return {
-      action: 'searched', query, mode, returned: results.length,
+      action: 'searched', query, mode, requested_mode: mode, effective_mode: effectiveMode,
+      degraded: Boolean(rerankWarning), returned: results.length,
       semantic_chunks: chunks.length, semantic_candidates: semanticRanked.length,
       lexical_matches: bm25?.total_matches ?? 0, reranked, rerank_candidates: rerankedCount,
       ...(expansion ? {

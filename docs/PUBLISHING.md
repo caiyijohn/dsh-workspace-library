@@ -9,8 +9,8 @@
 | 源码仓库 | <https://github.com/caiyijohn/dsh-workspace-library> |
 | 作者 | CaiCai |
 | 包名 | `dsh-workspace-library` |
-| 版本 | `1.17.0` |
-| 发布标签 | `v1.17.0` |
+| 版本 | `1.18.0` |
+| 发布标签 | `v1.18.0` |
 | 许可证 | MIT（第三方依赖不随包分发） |
 | DSH 兼容范围 | `engines.dsh: ^0.3.0-rc.4` |
 | 已验证 DSH | `0.3.0-rc.4` |
@@ -28,7 +28,7 @@
 dsh plugin --profile web add github:caiyijohn/dsh-workspace-library
 
 # 或者先下载 Release 的 tarball，再安装本地路径
-dsh plugin --profile web add <path-to-dsh-workspace-library-1.17.0.tgz>
+dsh plugin --profile web add <path-to-dsh-workspace-library-1.18.0.tgz>
 ```
 
 安装后显式配置可写的专用工作区根目录 `root`，不要指向模型目录或别的插件目录。公开仓库不携带接口凭据、个人路径、用户知识或模型权重。
@@ -62,12 +62,12 @@ node _evidence/build-evidence.mjs
 ## Git 与 GitHub 发布
 
 - 首次：创建公开仓库 `caiyijohn/dsh-workspace-library`，默认分支 `main`，推送不含本机证据/产物/模型/知识库的提交。
-- 版本 tag 使用 `v1.17.0`。在 GitHub Releases 创建对应的公开 release，附加 `dist/dsh-workspace-library-1.17.0.tgz`，不要只推 tag 不留可下载包。
+- 版本 tag 使用 `v1.18.0`。在 GitHub Releases 创建对应的公开 release，附加 `dist/dsh-workspace-library-1.18.0.tgz`，不要只推 tag 不留可下载包。
 - 验证匿名访问：`https://api.github.com/repos/caiyijohn/dsh-workspace-library` 的 `private` 为 `false`；默认分支可读；Release 附件可下载且 SHA-256 与本地相同；GitHub 仓库内容不含 tarball、证据目录或个人数据。
 - 用 GitHub 的私密漏洞报告渠道处理安全问题；不要在公开 issue 中附真实文献、凭据、许可证密钥或私人路径。
 
 ## 版本与回滚
 
-- Semantic Versioning：新功能 minor，纯修复 patch，破坏性改动 major。已经公开的版本不应悄悄替换成不同内容；上一个公开版本为 `1.16.1`，本次为 `1.17.0`。
+- Semantic Versioning：新功能 minor，纯修复 patch，破坏性改动 major。已经公开的版本不应悄悄替换成不同内容；上一个公开版本为 `1.17.0`，本次为 `1.18.0`。
 - 本发布副本来自隔离目录。直接修改或解压本目录**不会**自动替换正在运行的 DSH 插件；只有安装或链接到指定 profile 才会影响该 profile。
 - 回滚时恢复上一份 profile 插件或重新安装先前版本即可；独立 `root` 下的知识库不随插件升级自动删除。公开发布是持久的，若误推私有内容应立即移除仓库/Release 并按 GitHub 与凭据轮换流程处理，不能只依赖本地备份。
