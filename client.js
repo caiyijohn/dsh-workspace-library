@@ -32,7 +32,7 @@ window.__ModuleLoader__.load({
 .wl-select{height:44px;border:1px solid var(--wl-line);border-radius:11px;padding:0 31px 0 11px;color:var(--wl-text);background:var(--wl-card);outline:none;font-size:12.5px;max-width:190px}.wl-select:focus{border-color:var(--wl-accent)}.wl-collectionbar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:15px}.wl-facet-label{font-size:11px;color:var(--wl-sub);font-weight:650;letter-spacing:.07em;margin-right:4px}.wl-tab{border:1px solid transparent;border-radius:999px;background:transparent;color:var(--wl-sub);padding:6px 12px;font-size:12.5px;line-height:1.3;font-weight:600}.wl-tab:hover{background:var(--wl-card2);color:var(--wl-text)}.wl-tab.active{color:var(--wl-accent);background:color-mix(in srgb,var(--wl-accent) 10%,var(--wl-card));border-color:color-mix(in srgb,var(--wl-accent) 23%,var(--wl-card))}.wl-count{font-size:11px;opacity:.68;margin-left:4px;font-variant-numeric:tabular-nums}
 .wl-filters{display:flex;flex-direction:column;gap:10px;margin-top:13px;padding-top:13px;border-top:1px dashed var(--wl-line)}.wl-filterline{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.wl-chip{border:1px solid var(--wl-line);border-radius:9px;background:transparent;color:var(--wl-sub);padding:5px 10px;font-size:11.5px;line-height:1.35;font-weight:550}.wl-chip:hover{color:var(--wl-text);border-color:color-mix(in srgb,var(--wl-accent) 30%,var(--wl-line))}.wl-chip.active{color:var(--wl-accent);background:color-mix(in srgb,var(--wl-accent) 8%,transparent);border-color:color-mix(in srgb,var(--wl-accent) 30%,var(--wl-line));font-weight:650}.wl-toolbar{display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap;padding:9px 8px 5px}.wl-result-summary{font-size:12.5px;color:var(--wl-sub);line-height:1.4}.wl-result-summary strong{color:var(--wl-text);font-weight:680}.wl-clearbtn{border:0;background:transparent;color:var(--wl-accent);font-size:12px;padding:5px 8px}.wl-clearbtn:hover{text-decoration:underline}
 .wl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr));gap:15px;margin-top:10px}.wl-card{display:flex;flex-direction:column;min-height:222px;border:1px solid var(--wl-line);border-radius:19px;padding:19px 20px 16px;background:var(--wl-card);cursor:pointer;outline:none;transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease;position:relative;overflow:hidden}.wl-card:hover,.wl-card:focus-visible{transform:translateY(-3px);border-color:color-mix(in srgb,var(--wl-accent) 40%,var(--wl-line));box-shadow:0 17px 32px rgba(39,52,106,.11)}.wl-card:focus-visible{box-shadow:0 0 0 3px color-mix(in srgb,var(--wl-accent) 25%,transparent),0 17px 32px rgba(39,52,106,.11)}
-  .wl-card-top{display:flex;align-items:center;justify-content:space-between;gap:9px;margin-bottom:10px}.wl-badge{display:inline-flex;align-items:center;max-width:100%;border-radius:7px;padding:4px 7px;font-size:10.5px;line-height:1.2;font-weight:650;color:var(--wl-accent);background:color-mix(in srgb,var(--wl-accent) 9%,transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wl-badge.neutral{color:var(--wl-sub);background:var(--wl-card2)}.wl-badge-btn{appearance:none;border:0;font-family:inherit;cursor:pointer}.wl-badge-btn:focus-visible{outline:2px solid var(--wl-accent);outline-offset:2px}.wl-card .wl-badge{font-size:14px;line-height:1.2;font-weight:650}.wl-card h3{font-size:16px;line-height:1.52;letter-spacing:-.011em;font-weight:700;margin:0 0 8px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}.wl-tags{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 9px}.wl-tag{display:inline-block;max-width:100%;padding:2px 6px;border-radius:5px;background:var(--wl-card2);color:var(--wl-muted);font-size:10px;line-height:1.45;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wl-abstract{font-size:12.5px;line-height:1.76;color:var(--wl-sub);margin:0;white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;flex:1}.wl-card-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding-top:11px;border-top:1px solid color-mix(in srgb,var(--wl-line) 70%,transparent);font-size:10.8px;color:var(--wl-sub)}.wl-card-meta{display:flex;align-items:center;gap:7px;white-space:nowrap;overflow:hidden}.wl-sep{opacity:.35}.wl-arrow{display:inline-flex;width:25px;height:25px;align-items:center;justify-content:center;border-radius:50%;background:var(--wl-card2);color:var(--wl-sub);transition:all .18s;flex:none}.wl-card:hover .wl-arrow{background:color-mix(in srgb,var(--wl-accent) 18%,var(--wl-card));color:var(--wl-accent);transform:translateX(1px)}
+  .wl-card-top{display:flex;align-items:center;justify-content:space-between;gap:9px;margin-bottom:10px}.wl-badge{display:inline-flex;align-items:center;max-width:100%;border-radius:7px;padding:4px 7px;font-size:10.5px;line-height:1.2;font-weight:650;color:var(--wl-accent);background:color-mix(in srgb,var(--wl-accent) 9%,transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wl-badge.neutral{color:var(--wl-sub);background:var(--wl-card2)}.wl-badge-btn{appearance:none;border:0;font-family:inherit;cursor:pointer}.wl-badge-btn:focus-visible{outline:2px solid var(--wl-accent);outline-offset:2px}.wl-card .wl-badge{font-size:14px;line-height:1.2;font-weight:650}.wl-card h3{font-size:16px;line-height:1.52;letter-spacing:-.011em;font-weight:700;margin:0 0 8px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.wl-tags{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 9px}.wl-tag{display:inline-block;max-width:100%;padding:2px 6px;border-radius:5px;background:var(--wl-card2);color:var(--wl-muted);font-size:10px;line-height:1.45;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wl-abstract{font-size:12.5px;line-height:1.76;color:var(--wl-sub);margin:0;white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;flex:1}.wl-card-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding-top:11px;border-top:1px solid color-mix(in srgb,var(--wl-line) 70%,transparent);font-size:10.8px;color:var(--wl-sub)}.wl-card-meta{display:flex;align-items:center;gap:7px;white-space:nowrap;overflow:hidden}.wl-sep{opacity:.35}.wl-arrow{appearance:none;border:0;padding:0;font:inherit;display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;border-radius:50%;background:var(--wl-card2);color:var(--wl-sub);transition:all .18s;flex:none;cursor:pointer}.wl-arrow:hover,.wl-arrow:focus-visible{color:var(--wl-accent);background:color-mix(in srgb,var(--wl-accent) 18%,var(--wl-card))}.wl-arrow:focus-visible{outline:2px solid var(--wl-accent);outline-offset:2px}.wl-arrow:disabled{opacity:.55;cursor:default}.wl-card:hover .wl-arrow{background:color-mix(in srgb,var(--wl-accent) 18%,var(--wl-card));color:var(--wl-accent);transform:translateX(1px)}
 .wl-empty{border:1px dashed var(--wl-line);border-radius:22px;padding:57px 20px;text-align:center;margin-top:13px;color:var(--wl-sub)}.wl-empty strong{display:block;color:var(--wl-text);font-size:17px;margin-bottom:6px}.wl-empty p{font-size:13px;margin:0 0 17px}.wl-sentinel{display:flex;justify-content:center;margin-top:24px}.wl-loadmore{padding:9px 25px;border-radius:999px}.wl-status-page{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;min-height:65vh;color:var(--wl-sub);font-size:13px}.wl-errorbox{max-width:540px;border:1px solid rgba(224,75,90,.28);background:var(--wl-card);border-radius:20px;padding:28px 30px;margin:60px auto;text-align:center;color:var(--wl-sub)}.wl-errorbox h2{font-size:20px;color:var(--wl-text);margin:0 0 8px}.wl-errorbox p{margin:0 0 16px;line-height:1.7}
 .wl-skeleton{height:222px;border-radius:19px;border:1px solid var(--wl-line);background:linear-gradient(100deg,var(--wl-card) 30%,var(--wl-card2) 48%,var(--wl-card) 67%);background-size:300% 100%;animation:wlShimmer 1.5s infinite}@keyframes wlShimmer{from{background-position:100% 0}to{background-position:-100% 0}}
 .wl-overlay{position:fixed;inset:0;z-index:30000;display:flex;align-items:flex-start;justify-content:center;padding:40px 20px;background:rgba(12,19,39,.58);backdrop-filter:blur(7px);overflow:auto;animation:wlFade .16s ease}@keyframes wlFade{from{opacity:0}to{opacity:1}}.wl-modal{width:min(940px,100%);max-height:calc(100vh - 80px);display:flex;flex-direction:column;border:1px solid color-mix(in srgb,var(--wl-line) 90%,#fff 10%);border-radius:24px;background:var(--wl-card);box-shadow:0 35px 100px rgba(3,10,32,.28);overflow:hidden;animation:wlRise .2s ease}@keyframes wlRise{from{opacity:.6;transform:translateY(9px) scale(.99)}to{opacity:1;transform:none}}
@@ -106,7 +106,6 @@ window.__ModuleLoader__.load({
         h('path', { d: 'M20 6v5h-5' }), h('path', { d: 'M4 18v-5h5' }),
         h('path', { d: 'M6.1 9a7 7 0 0 1 11.6-2.5L20 9M4 15l2.3 2.5A7 7 0 0 0 18 15' }));
     }
-    function ArrowIcon(props) { return h(Icon, props, h('path', { d: 'M5 12h14M13 6l6 6-6 6' })); }
     function CardViewIcon(props) { return h(Icon, props, h('rect', { x: 3, y: 4, width: 18, height: 7, rx: 2 }), h('rect', { x: 3, y: 14, width: 8, height: 6, rx: 2 }), h('rect', { x: 13, y: 14, width: 8, height: 6, rx: 2 })); }
     function ListViewIcon(props) { return h(Icon, props, h('path', { d: 'M8 6h13M8 12h13M8 18h13' }), h('circle', { cx: 3.5, cy: 6, r: .8, fill: 'currentColor', stroke: 'none' }), h('circle', { cx: 3.5, cy: 12, r: .8, fill: 'currentColor', stroke: 'none' }), h('circle', { cx: 3.5, cy: 18, r: .8, fill: 'currentColor', stroke: 'none' })); }
     function FolderIcon(props) { return h(Icon, props, h('path', { d: 'M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z' })); }
@@ -343,6 +342,7 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState('');
       const [manageError, setManageError] = useState('');
       const dialogRef = useRef(null);
+      const backdropReadyAt = useRef(Date.now() + 500);
       useEffect(() => {
         let live = true;
         setDetail(null); setError(''); setMessage(null);
@@ -423,7 +423,7 @@ window.__ModuleLoader__.load({
 
       return h('div', {
         className: 'wl-overlay', role: 'presentation',
-        onMouseDown: (event) => { if (event.target === event.currentTarget) onClose(); },
+        onMouseDown: (event) => { if (event.target === event.currentTarget && Date.now() >= backdropReadyAt.current) onClose(); },
       }, h('section', {
         ref: dialogRef, tabIndex: -1, className: 'wl-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': detail?.title || '文档详情',
         style: { outline: 'none' },
@@ -625,7 +625,7 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', className: 'wl-btn primary', disabled: running, onClick: onClose }, running ? '正在处理…' : '完成'))))));
     }
 
-    function ListRow({ doc, onOpen, onOpenSource, onTag, onCollection }) {
+    function ListRow({ doc, openingId, onOpen, onOpenSource, onTag, onCollection }) {
       const tags = keywordTags(doc, 5);
       const domainText = doc.domain ? shortDomain(doc.domain) : doc.collection;
       const abstract = doc.abstract || '该文档暂无摘要节录，点击可查看正文预览。';
@@ -647,12 +647,7 @@ window.__ModuleLoader__.load({
             onClick: (event) => { event.stopPropagation(); onCollection(doc.collection); },
           }, doc.collection),
           tags.length ? h('div', { className: 'wl-row-tags', role: 'list', 'aria-label': '文档标签' }, tags.map((tag) => h('span', { key: tag, className: 'wl-tag', role: 'listitem' }, tag))) : null),
-        h('h3', {
-          className: 'wl-row-title',
-          title: doc.hasSource ? '双击标题打开原始文件' : '双击查看文档详情',
-          onDoubleClick: (event) => { event.preventDefault(); event.stopPropagation(); if (doc.hasSource) onOpenSource(doc); else onOpen(doc.id); },
-          onClick: (event) => event.stopPropagation(),
-        }, doc.title),
+        h('h3', { className: 'wl-row-title' }, doc.title),
         h('p', { className: 'wl-row-abstract', title: abstract }, abstract)),
       h('div', { className: 'wl-row-side' },
         h('span', { className: 'wl-row-meta' },
@@ -660,7 +655,11 @@ window.__ModuleLoader__.load({
           doc.pages ? h(React.Fragment, null, h('span', { className: 'wl-sep' }, '·'), `${doc.pages} 页`) : null,
           h('span', { className: 'wl-sep' }, '·'), formatTime(doc.updatedAt),
           doc.ocr && !String(doc.format || '').includes('OCR') ? h(React.Fragment, null, h('span', { className: 'wl-sep' }, '·'), 'OCR') : null),
-        h('span', { className: 'wl-arrow', 'aria-hidden': 'true' }, h(ArrowIcon, { size: 14 }))));
+        doc.hasSource ? h('button', {
+          type: 'button', className: 'wl-arrow', title: '打开原始文件', 'aria-label': `打开原始文件：${doc.title}`,
+          disabled: openingId === doc.id,
+          onClick: (event) => { event.stopPropagation(); onOpenSource(doc); },
+        }, h(ExternalIcon, { size: 14 })) : null));
     }
 
     function KnowledgeBrowser() {
@@ -1108,7 +1107,7 @@ window.__ModuleLoader__.load({
                     ? '输入自然语言问题后按回车或点击搜索。语义检索会在当前集合、标签与格式范围内按语义相似度返回最相关的文档。'
                     : '输入关键词或自然语言问题后按回车或点击搜索。混合检索融合全文关键词、语义相似度与重排结果。')))
         ) : shown.length ? (view === 'list' ? h('div', { className: 'wl-list', 'aria-label': '知识文档列表' }, shown.map((doc) => h(ListRow, {
-          key: doc.id, doc, onOpen: setSelectedId, onOpenSource: openFromCard, onTag: browseByTag, onCollection: browseByCollection,
+          key: doc.id, doc, openingId, onOpen: setSelectedId, onOpenSource: openFromCard, onTag: browseByTag, onCollection: browseByCollection,
         }))) : h('div', { className: 'wl-grid' }, shown.map((doc) => h('article', {
           key: doc.id, className: 'wl-card', tabIndex: 0, role: 'button', 'aria-label': `查看文档详情：${doc.title}`,
           onClick: () => setSelectedId(doc.id),
@@ -1125,11 +1124,7 @@ window.__ModuleLoader__.load({
             title: `点击查看集合「${doc.collection}」的全部文档`, 'aria-label': `搜索相同集合的文档：${doc.collection}`,
             onClick: (event) => { event.stopPropagation(); browseByCollection(doc.collection); },
           }, doc.collection)),
-        h('h3', {
-          title: doc.hasSource ? '双击标题打开原始文件' : '双击查看文档详情',
-          onDoubleClick: (event) => { event.preventDefault(); event.stopPropagation(); if (doc.hasSource) openFromCard(doc); else setSelectedId(doc.id); },
-          onClick: (event) => event.stopPropagation(),
-        }, doc.title),
+        h('h3', null, doc.title),
         (() => {
           const tags = keywordTags(doc, 5);
           return tags.length ? h('div', { className: 'wl-tags', role: 'list', 'aria-label': '文档标签' }, tags.map((tag) => h('span', { key: tag, className: 'wl-tag', role: 'listitem' }, tag))) : null;
@@ -1137,7 +1132,11 @@ window.__ModuleLoader__.load({
         h('p', { className: 'wl-abstract' }, doc.abstract || '该文档暂无摘要节录，点击可查看正文预览。'),
         h('div', { className: 'wl-card-foot' },
           h('span', { className: 'wl-card-meta' }, doc.format || 'Markdown', doc.pages ? h(React.Fragment, null, h('span', { className: 'wl-sep' }, '·'), `${doc.pages} 页`) : null, h('span', { className: 'wl-sep' }, '·'), formatTime(doc.updatedAt), doc.ocr && !String(doc.format || '').includes('OCR') ? h(React.Fragment, null, h('span', { className: 'wl-sep' }, '·'), 'OCR') : null),
-          h('span', { className: 'wl-arrow', 'aria-hidden': 'true' }, h(ArrowIcon, { size: 14 }))))))) :
+          doc.hasSource ? h('button', {
+            type: 'button', className: 'wl-arrow', title: '打开原始文件', 'aria-label': `打开原始文件：${doc.title}`,
+            disabled: openingId === doc.id,
+            onClick: (event) => { event.stopPropagation(); openFromCard(doc); },
+          }, h(ExternalIcon, { size: 14 })) : null))))) :
           isRemoteMode ? h('div', { className: 'wl-empty wl-search-empty' }, h(SearchIcon, { size: 34, style: { opacity: 0.48, marginBottom: 10 } }),
             h('strong', null, `${searchMode === 'semantic' ? '语义检索' : '混合检索'}没有找到相关文档`),
             h('p', null, '可以换一种表述、放宽筛选条件，或切换到关键词检索。'),

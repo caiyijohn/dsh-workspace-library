@@ -966,7 +966,7 @@ await check('browser client: ModuleLoader factory registers sidebar entry and ma
   // The bundle is a classic script evaluated by DSH's ModuleLoader.
   // It receives React through the factory's `require`, not via ESM syntax.
   assert.equal(/^\s*(?:import|export)\s/m.test(code), false);
-  assert.equal(code.includes('onDoubleClick'), true);
+  assert.equal(code.includes('onDoubleClick'), false);
   assert.equal(code.includes("const [view, setView] = useState('card')"), true);
   assert.equal(code.includes("request('/preference'"), true);
   assert.equal(code.includes("className: 'wl-layoutswitcher'"), true);
@@ -980,10 +980,23 @@ await check('browser client: ModuleLoader factory registers sidebar entry and ma
   const listStart = code.indexOf('function ListRow(');
   const listEnd = code.indexOf('function KnowledgeBrowser', listStart);
   const listCode = code.slice(listStart, listEnd);
-  for (const token of ['onOpen(doc.id)', 'onOpenSource(doc)', 'onTag(doc)', 'onCollection(doc.collection)', 'onDoubleClick', '文档标签', 'role: \'listitem\'']) {
+  for (const token of ['onOpen(doc.id)', 'onOpenSource(doc)', 'onTag(doc)', 'onCollection(doc.collection)', '文档标签', 'role: \'listitem\'']) {
     assert.equal(listCode.includes(token), true, `list row must retain existing function: ${token}`);
   }
   assert.equal(listCode.includes('onOpenSource(doc)'), true);
+  assert.equal(listCode.includes('onDoubleClick'), false);
+  assert.equal(listCode.includes("h('h3', { className: 'wl-row-title' }, doc.title)"), true);
+  assert.equal(listCode.includes('event.stopPropagation(); onOpen(doc.id)'), false);
+  assert.equal(listCode.includes("type: 'button', className: 'wl-arrow'"), true);
+  assert.equal(listCode.includes("'aria-label': `打开原始文件：${doc.title}`"), true);
+  assert.equal(listCode.includes('disabled: openingId === doc.id'), true);
+  assert.equal(listCode.includes('event.stopPropagation(); onOpenSource(doc);'), true);
+  assert.equal(listCode.includes("doc.hasSource ? h('button'"), true);
+  assert.equal(code.includes("h('h3', null, doc.title)"), true);
+  assert.equal(code.includes('event.stopPropagation(); openFromCard(doc);'), true);
+  assert.equal(code.includes('onDoubleClick'), false);
+  assert.equal(code.includes('const backdropReadyAt = useRef(Date.now() + 500);'), true);
+  assert.equal(code.includes('Date.now() >= backdropReadyAt.current) onClose();'), true);
   assert.equal(code.includes("className: 'wl-tags'"), true);
   assert.equal(code.includes('function keywordTags(doc, limit = Infinity)'), true);
   assert.equal(code.includes("const tags = keywordTags(doc, 5);"), true);

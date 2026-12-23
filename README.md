@@ -2,7 +2,7 @@
 
 一个面向 **DeepSeek Harness（DSH）** 的本地优先插件：把全局技能、Markdown 知识库、文献导入和本地检索放在可配置的工作区中，并提供原生知识库浏览器。
 
-> 当前版本：**1.16.1**（Windows / DSH `0.3.0-rc.4` 已验证）。源码与下载见 [GitHub 仓库](https://github.com/caiyijohn/dsh-workspace-library) 和 [Releases](https://github.com/caiyijohn/dsh-workspace-library/releases)。
+> 当前版本：**1.17.0**（Windows / DSH `0.3.0-rc.4` 已验证）。源码与下载见 [GitHub 仓库](https://github.com/caiyijohn/dsh-workspace-library) 和 [Releases](https://github.com/caiyijohn/dsh-workspace-library/releases)。
 > 可选模型、Python 环境和用户知识库**不包含**在发布包中。本版本通过 GitHub 公开分享，尚未发布到 npm registry 或 DSH 插件市场索引。
 
 ## 它能做什么
@@ -11,7 +11,7 @@
 - **工作区知识库**：`workspace_knowledge` 管理 `<root>/DSHKnowledge/knowledge/<collection>/*.md`，支持跨会话检索、阅读和保存新知识。
 - **本地文献导入**：`workspace_ingest` 在本机把 PDF、Word、PowerPoint、Excel、HTML、CSV/TSV、TXT、Markdown 转为 Markdown；源文件只读，支持增量、冲突保护、去重和问题清单。
 - **原生知识库浏览器**：侧栏「知识库」提供集合、分类、格式与全文筛选、卡片/列表视图、摘要、详情和打开原始文件。「新增知识」支持选文件或整个文件夹；详情「管理」可移动或确认删除知识库副本。
-- **从徽标直接筛选**：点击卡片或列表中的分类标签、集合徽标，查看全部同标签或同集合文档；不误触发详情或双击打开原文。
+- **从徽标直接筛选**：点击卡片或列表中的分类标签、集合徽标，查看全部同标签或同集合文档；不误触发详情或原文打开。
 - **多种检索入口**：浏览器支持本地关键词、真实语义与混合检索；聊天工具默认共用中英双语的混合检索栈，并根据索引状态如实提示结果或降级。
 - **可点击本地引用**：`workspace_knowledge search` 与 `workspace_ingest search` 的每个命中直接附带 `点击定位原文` 的 DSH 本地 Markdown 链接（带 `#L行号`），在回答中复制它即可点击并在 DSH 右侧预览原文；裸 `[n]` 不会自动变成链接。
 - **引用核验与索引诊断**：`cite_check` 把回答里的数字引用重新映射到当前检索证据并显示关键词覆盖、语义相似度和越界编号；`diagnose` 只读检查向量索引一致性、陈旧或未索引文档、索引缺失与重复文本块。
@@ -30,14 +30,14 @@
 
 ## 安装与首次配置
 
-从 [GitHub Releases](https://github.com/caiyijohn/dsh-workspace-library/releases) 下载 `dsh-workspace-library-1.16.1.tgz`，或在已安装 DSH 且可访问 GitHub 的终端中使用插件命令（将 `web` 换成你自己的 profile）：
+从 [GitHub Releases](https://github.com/caiyijohn/dsh-workspace-library/releases) 下载 `dsh-workspace-library-1.17.0.tgz`，或在已安装 DSH 且可访问 GitHub 的终端中使用插件命令（将 `web` 换成你自己的 profile）：
 
 ```powershell
 # 方式一：直接安装 GitHub 源码（跟随默认分支）
 dsh plugin --profile web add github:caiyijohn/dsh-workspace-library
 
 # 方式二：安装下载好的 Release 包，路径按实际位置替换
-dsh plugin --profile web add D:\Downloads\dsh-workspace-library-1.16.1.tgz
+dsh plugin --profile web add D:\Downloads\dsh-workspace-library-1.17.0.tgz
 ```
 
 插件市场索引不是 DSH 内置功能，因此目前不能在官方发现页直接搜索安装；`npm` 上也可能尚无同名包。
@@ -111,7 +111,7 @@ dsh plugin --profile web add D:\Downloads\dsh-workspace-library-1.16.1.tgz
 - 顶部显示真实的嵌入、重排与 OCR 状态灯。绿色为运行中，红色为故障或不可用，灰色为未加载，黄色为加载/检测中，橙色仅表示主动停用；悬停查看原因、模型、维度和索引明细。状态文字在无障碍标签和浮层中提供。
 - 搜索框支持「关键词 / 语义 / 混合」三态。**默认关键词**，输入即时在本地过滤，不调用模型；选择语义或混合后需按回车或点击搜索才发请求。检索范围为当前集合、领域、格式与排序，最多返回 20 篇；显示真实命中片段、实际返回篇数、用时及语言均衡/双语标注。加载中可取消旧请求，空范围或降级会给出提示。
 - 结果可在 **卡片 / 列表** 间切换，偏好保存在工作区状态目录；工具栏历史卡片/列表和全部筛选仍可用。默认隐藏容量统计，点击「知识详情」展开、再次点击收起。
-- 单击卡片或列表行打开详情；**双击文档标题**或使用详情中的「打开原始文件」在系统默认程序打开有来源映射的原件。没有可用来源时按钮不会伪装可用。
+- 点击卡片或列表的标题、正文及其他非操作区一律打开详情（聚焦后按 Enter 也一样）；**双击标题不再打开原文，也不会吞掉首次单击或刚打开的详情**。原文入口是明确的箭头按钮——列表每行右侧、卡片右下角——以及详情中的「打开原始文件」；箭头只对有来源映射的原件显示，支持键盘焦点和打开中的禁用态，点击时不冒泡触发详情。没有可用来源时不会伪装可用。
 - 「新增知识」选择文件（可多选）或文件夹、目标已有/新集合；后台显示扫描、导入、重复、冲突与失败数量，结束后自动刷新缓存与计数。
 - 「管理」可把当前文档移动到另一个集合并同步清单、目录和索引，或确认删除知识库副本；不会删除原始文献，也不覆盖已有目标文件。
 - 浏览器缓存构建优先使用每篇文献自己的来源根；普通浏览和检索不改 Markdown、原文或向量索引。
