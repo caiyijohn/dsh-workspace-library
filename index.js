@@ -79,6 +79,9 @@ export function apply(ctx, config = {}) {
       maxLength: config.rerankerMaxLength,
       candidates: config.rerankCandidates,
       batchSize: config.rerankerBatchSize,
+      rrfWeight: config.rerankRrfWeight,
+      supportingWindows: config.supportingEvidenceWindows,
+      supportingScope: config.supportingEvidenceScope,
     },
     modelIdleMs: config.modelIdleMs,
   });

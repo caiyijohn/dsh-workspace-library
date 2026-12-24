@@ -78,6 +78,14 @@ function prettyCitations(value) {
     const score = `关键词覆盖 ${c.lexical_coverage ?? '—'}${c.semantic_similarity !== null && c.semantic_similarity !== undefined ? `，语义相似度 ${c.semantic_similarity}` : ''}`;
     lines.push('', `[${c.source}] ${c.assessment}（${score}）`, c.evidence ? `来源：${c.evidence.path} 第 ${c.evidence.line} 行 — ${c.evidence.title}\n${c.evidence.snippet}` : c.reason);
     lines.push(`所支持的陈述：${c.claim}`);
+    if (c.match_warning) lines.push(`注意：${c.match_warning}`);
+    if (c.arithmetic_warning) lines.push(`算术复核：${c.arithmetic_warning}`);
+    if (c.source_conflict_warning) lines.push(`来源差异：${c.source_conflict_warning}`);
+  }
+  if (value.trust_checks) {
+    const checks = value.trust_checks;
+    lines.push('', `可信作答提示：${checks.status}；算术复算 ${checks.arithmetic.checked} 条，发现 ${checks.arithmetic.mismatches} 条不一致；跨来源数字差异 ${checks.numeric_source_conflicts.length} 条。`);
+    lines.push(checks.guidance);
   }
   lines.push('', ...value.notes.map((note) => `- ${note}`));
   return [{ type: 'text', text: lines.join('\n') }];
@@ -167,7 +175,7 @@ export function createWorkspaceSkillTool(library) {
 export function createWorkspaceKnowledgeTool(library, embedding = null) {
   return {
     name: 'workspace_knowledge',
-    description: '检索并维护工作目录中的全局 Markdown 知识库（本机所有 DSH 会话共享，不依赖云端）。回答技术、工程或文献类问题前，先用 search 检索已有知识：默认 hybrid，与知识库浏览器共用本地 Nemotron 语义+BM25 混合检索、中英双语扩展、复排候选语言均衡和 Qwen3 复排，默认返回 20 篇；再 read 相关段落，documents 可浏览目录。只有快速精确关键词查询才显式传 mode:"lexical"（不调用模型）；mode 还可选 "semantic" 或传 rerank:false。每个命中含可点击的本地 Markdown 引用链接；向用户作答时必须用链接标签形式 [n](<绝对路径.md#L行号>) 标注证据，让读者点击定位到工作区原文，不要只写裸 [n]（DSH 不会自动链接裸编号）。cite_check 对已经写好的回答做引用核验：重新执行同一检索，解析裸数字引用[n]（支持 [1,2] 与 [1-3]）及上述数字 Markdown 链接，将每条陈述映射到返回证据，并报告关键词覆盖、语义相似度与越界编号；这是启发式筛查，不是事实核验。diagnose 只读检查向量索引一致性、陈旧/未索引文档、片段长度和完全重复块，不改动索引。新生成、总结或导入的知识用 create / update / append 保存到这个工作区知识库（不要写到 C 盘）。path 是相对知识库根目录的 .md 路径，可带子目录；search/documents 返回的 path 可直接用作 read/update/append/delete 的 path。delete 必须显式 confirm:true。',
+    description: '检索并维护工作目录中的全局 Markdown 知识库（本机所有 DSH 会话共享，不依赖云端）。回答技术、工程或文献类问题前，先用 search 检索已有知识：默认 hybrid，与知识库浏览器共用本地 Nemotron 语义+BM25 混合检索、中英双语扩展、复排候选语言均衡和 Qwen3 复排，默认返回 20 篇；再 read 相关段落，documents 可浏览目录。只有快速精确关键词查询才显式传 mode:"lexical"（不调用模型）；mode 还可选 "semantic" 或传 rerank:false。每个命中含可点击的本地 Markdown 引用链接；向用户作答时必须用链接标签形式 [n](<绝对路径.md#L行号>) 标注证据，让读者点击定位到工作区原文，不要只写裸 [n]（DSH 不会自动链接裸编号）。cite_check 对已经写好的回答做引用核验（还会复算明示百分比并提示同单位跨来源数值差异；trust_checks.status=manual_review_required 时必须核对原句与条件，算术错误写原文数值和正确复算/来源不自洽，来源冲突并列归属，不能硬选一个；证据不足时只说明缺项、请求限定或弃答，不编造理由）：重新执行同一检索，解析裸数字引用[n]（支持 [1,2] 与 [1-3]）及上述数字 Markdown 链接，将每条陈述映射到返回证据，并报告关键词覆盖、语义相似度与越界编号；这是启发式筛查，不是事实核验。diagnose 只读检查向量索引一致性、陈旧/未索引文档、片段长度和完全重复块，不改动索引。新生成、总结或导入的知识用 create / update / append 保存到这个工作区知识库（不要写到 C 盘）。path 是相对知识库根目录的 .md 路径，可带子目录；search/documents 返回的 path 可直接用作 read/update/append/delete 的 path。delete 必须显式 confirm:true。',
     parameters: {
       type: 'object',
       properties: {
@@ -178,7 +186,8 @@ export function createWorkspaceKnowledgeTool(library, embedding = null) {
         collection: { type: 'string', description: '可选：集合目录名（如 DYNA、DYNA2、文献、通用）。documents/search 用它限定范围；create 省略 path 时用它决定保存目录（默认 通用）。' },
         mode: { type: 'string', enum: SEARCH_MODES, description: 'search/cite_check：默认 hybrid（BM25+本地 Nemotron 语义，带中英扩展、语言均衡与 Qwen3 复排）；semantic 只用语义；lexical 只用本地关键词，不调用模型。' },
         rerank: { type: 'boolean', description: '仅 search/cite_check 的 hybrid/semantic：默认 true，用 Qwen3-Reranker-0.6B 复排；false 只看融合/向量顺序。' },
-        rerank_candidates: { type: 'integer', description: '仅 search/cite_check 的 hybrid/semantic：复排候选数，默认 20，范围 2–50，仅影响本次临时排序。' },
+    rerank_candidates: { type: 'integer', description: '仅 search/cite_check 的 hybrid/semantic：复排候选数，默认 50，范围 2–50，仅影响本次临时排序。' },
+    supporting_windows: { type: 'integer', description: '仅 search/cite_check 的 hybrid/semantic：为最终排名前 3 篇各附加多少块同文档互补证据，默认 2，范围 0–3；0 关闭。补充窗口不改变文档排序。' },
         title: { type: 'string', description: 'create 必填：文档标题；正文没有一级标题时会自动加上 "# 标题"。' },
         content: { type: 'string', description: 'Markdown 正文。create/update/append 必填；update 是整体替换，append 是追加到文末。' },
         limit: { type: 'integer', description: '数量上限：documents 默认 50（最大 500）；search/cite_check 默认 20（最大 30）；diagnose 可选重复组样例数 1–30（默认 10）；read 默认 200 行（最大 1000）。' },
@@ -216,7 +225,7 @@ export function createWorkspaceKnowledgeTool(library, embedding = null) {
         }
         const result = await embedding.search({
           query: args.query, collection: args.collection, mode, limit,
-          rerank: args.rerank, rerank_candidates: args.rerank_candidates,
+          rerank: args.rerank, rerank_candidates: args.rerank_candidates, supporting_windows: args.supporting_windows,
         });
         return { ...result, requested_mode: mode };
       };
@@ -294,6 +303,7 @@ function prettyIngest(args, value, root = '') {
     if (value.warning) lines.push(`提示：${value.warning}`);
     if (value.query_expansion?.matched) lines.push(`本地双语扩展：${value.query_expansion.direction}，检索式「${value.query_expansion.query}」。`);
     if (value.language_balance) lines.push(`复排候选语言均衡：中文 ${value.language_balance.languages.zh} 篇 / 英文 ${value.language_balance.languages.en} 篇 / 其他 ${value.language_balance.languages.other} 篇。`);
+    if (value.supporting_windows > 0) lines.push(`同文档补充证据：前 ${value.supporting_scope} 篇每篇最多 ${value.supporting_windows} 片，共 ${value.supporting_returned ?? 0} 片；只补充证据，不参与文档排序。`);
     if ((value.results ?? []).length === 0) lines.push('', '没有命中。可以换更短的查询、换一种 mode，或先给目标 collection 调 embed。');
     (value.results ?? []).forEach((r, i) => {
       const signal = r.semantic_rank !== null && r.semantic_rank !== undefined
@@ -303,8 +313,16 @@ function prettyIngest(args, value, root = '') {
         ? `；重排名次 ${r.rerank_rank}，rerank_logit ${r.rerank_logit}，rerank_prob ${r.rerank_prob}`
         : '';
       lines.push('', `[${i + 1}] ${r.path}（第 ${r.line} 行，融合分 ${r.score}${signal}${rerankSignal}）`, `标题：${r.title}`, r.snippet, citationHint(root, r, i + 1));
+      const supporting = Array.isArray(r.supporting_evidence) ? r.supporting_evidence : [];
+      if (supporting.length > 0) {
+        lines.push(`同文档补充证据（${supporting.length} 片；未参与排序）：`);
+        supporting.forEach((item, j) => {
+          lines.push(`补充 ${j + 1} · 第 ${item.start_line}–${item.end_line} 行 · 相似分 ${item.supporting_score}`, item.text,
+            `点击定位补充证据：${citationLink(root, r.path, item.start_line, `补充${j + 1}`)}`);
+        });
+      }
     });
-    if (value.reranked === true) lines.push('', `已用 Qwen3-Reranker-0.6B 对融合检索候选的前 ${value.rerank_candidates} 篇做交叉重排；结果按 rerank_logit 从高到低排列。`);
+      if (value.reranked === true) lines.push('', `已用 Qwen3-Reranker-0.6B 对融合检索候选的前 ${value.rerank_candidates} 篇做交叉重排；最终顺序综合 rerank_logit 与 RRF 排名先验（保护关键词与语义双路都强的候选）。`);
     lines.push('', '命中结果仍需用 workspace_knowledge 的 read 读取上下文并核对来源；documents 可按 collection 浏览导入文档。引用证据时请复制上面对应的可点击 Markdown 链接（如 `[1](<D:/…/文档.md#L行号>)`）；DSH 不会把裸 [1] 变成链接。');
     return [{ type: 'text', text: lines.join('\n') }];
   }
@@ -333,7 +351,7 @@ function prettyIngest(args, value, root = '') {
 export function createWorkspaceIngestTool(service) {
   return {
     name: 'workspace_ingest',
-    description: '把本机文献（PDF、DOCX、PPTX、XLSX/XLSM、HTML、CSV/TSV、TXT、Markdown）在本地抽取成 Markdown，分类保存到工作区全局知识库 collection，并支持增量同步与冲突保护；不把原文发送给模型或上传云端。PDF 默认用 PyMuPDF 读文字层；无文字层的扫描 PDF 自动回退到工作区本地 MinerU OCR，convert 传 ocr:true 可强制所有 PDF 走 MinerU；OCR 不可用或识别失败会如实进入 issues。action=convert：source 为本地文件或文件夹绝对路径，collection 默认“导入”；源未变化跳过，手工修改冲突默认不覆盖。action=status：查看文档、失败清单、本地 Nemotron 嵌入模型、Qwen3 reranker 与 MinerU OCR 是否可用。action=embed：为 collection 或 path 的 Markdown 建立/更新本地 Nemotron-3-Embed-1B-BF16 向量索引（独立新索引；耗时且占磁盘，支持 force 重建）；旧版可用 embeddingBackend=qwen 切回 Qwen3-Embedding-0.6B-ONNX。action=search：与 workspace_knowledge search 共用同一套检索栈，默认 hybrid（BM25+本地 Nemotron 语义）、semantic 或 lexical，默认返回20篇；默认带中英双语扩展、复排候选语言均衡，并用 Qwen3-Reranker-0.6B 对前20个融合候选重排，rerank:false 可关闭；无索引时回退关键词。普通问答优先用 workspace_knowledge search；workspace_ingest 主要用于导入、索引维护和备用检索。导入后用 workspace_knowledge 的 read/search 浏览和引用，原始文件绝不会被修改。',
+    description: '把本机文献（PDF、DOCX、PPTX、XLSX/XLSM、HTML、CSV/TSV、TXT、Markdown）在本地抽取成 Markdown，分类保存到工作区全局知识库 collection，并支持增量同步与冲突保护；不把原文发送给模型或上传云端。PDF 默认用 PyMuPDF 读文字层；无文字层的扫描 PDF 自动回退到工作区本地 MinerU OCR，convert 传 ocr:true 可强制所有 PDF 走 MinerU；OCR 不可用或识别失败会如实进入 issues。action=convert：source 为本地文件或文件夹绝对路径，collection 默认“导入”；源未变化跳过，手工修改冲突默认不覆盖。action=status：查看文档、失败清单、本地 Nemotron 嵌入模型、Qwen3 reranker 与 MinerU OCR 是否可用。action=embed：为 collection 或 path 的 Markdown 建立/更新本地 Nemotron-3-Embed-1B-BF16 向量索引（独立新索引；耗时且占磁盘，支持 force 重建）；旧版可用 embeddingBackend=qwen 切回 Qwen3-Embedding-0.6B-ONNX。action=search：与 workspace_knowledge search 共用同一套检索栈，默认 hybrid（BM25+本地 Nemotron 语义）、semantic 或 lexical，默认返回20篇；默认带中英双语扩展、复排候选语言均衡，并用 Qwen3-Reranker-0.6B 对前50个融合候选重排，最终综合 rerank_logit 与 RRF 先验排序，rerank:false 可关闭；无索引时回退关键词。普通问答优先用 workspace_knowledge search；workspace_ingest 主要用于导入、索引维护和备用检索。导入后用 workspace_knowledge 的 read/search 浏览和引用，原始文件绝不会被修改。',
     parameters: {
       type: 'object',
       properties: {
@@ -343,7 +361,8 @@ export function createWorkspaceIngestTool(service) {
         query: { type: 'string', description: 'search 必填：自然语言问题或关键词。' },
         mode: { type: 'string', enum: ['hybrid', 'semantic', 'lexical'], description: 'search 可选：hybrid（默认，RRF融合关键词与语义）、semantic（仅向量）、lexical（走原 workspace_knowledge 关键词）。' },
         rerank: { type: 'boolean', description: 'search 可选：默认 true。对融合检索的前 rerank_candidates 个候选使用本地 Qwen3-Reranker-0.6B 复排；false 时只返回向量/混合排序。lexical 模式不重排。' },
-        rerank_candidates: { type: 'integer', description: 'search 可选：重排候选数，默认20，范围2–50。仅影响检索时的临时打分，不修改向量索引。' },
+    rerank_candidates: { type: 'integer', description: 'search 可选：重排候选数，默认50，范围2–50。仅影响检索时的临时打分，不修改向量索引。' },
+        supporting_windows: { type: 'integer', description: 'search 可选：语义/混合检索为最终前3篇各附加的同文档互补证据窗口数，默认2，范围0–3；0关闭。不影响文档排序。' },
         path: { type: 'string', description: 'embed 可选：只嵌入知识库内某篇相对路径（如 文献/xxx.md）；不给则处理该 collection 全部文档。' },
         limit: { type: 'integer', description: 'convert：本次最多处理的源文件数（默认/最大5000）；embed：本次最多嵌入的文档数（默认500，最大5000）；search：返回条数（默认20，最大30）。' },
         force: { type: 'boolean', description: 'convert/embed 可选：忽略“源/内容未变化”的缓存，强制重新抽取或重新嵌入。' },
@@ -367,7 +386,7 @@ export function createWorkspaceIngestTool(service) {
         return service.embedding.search({
           query: args.query, collection: args.collection, mode: chatSearchMode(args.mode),
           limit: args.limit ?? DEFAULT_CHAT_SEARCH_LIMIT,
-          rerank: args.rerank, rerank_candidates: args.rerank_candidates,
+          rerank: args.rerank, rerank_candidates: args.rerank_candidates, supporting_windows: args.supporting_windows,
         });
       }
       throw new Error('unreachable');

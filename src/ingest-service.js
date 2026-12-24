@@ -111,11 +111,25 @@ export class IngestService {
     this.rerankerEnabled = this.rerankerOptions.enabled ?? (this.embeddingBackend === 'nemotron');
     this.rerankerModelDir = path.resolve(this.rerankerOptions.modelDir ?? process.env.DSH_WORKSPACE_RERANKER_MODEL ?? path.join(this.packageDir, 'models', 'Qwen3-Reranker-0.6B'));
     this.rerankerMaxLength = this.rerankerOptions.maxLength ?? 4096;
-    this.rerankCandidates = this.rerankerOptions.candidates ?? 20;
+    // Use the full supported reranker window by default: narrower shortlists
+    // can miss the correct source before the cross-encoder sees it.
+    this.rerankCandidates = this.rerankerOptions.candidates ?? 50;
+    this.rerankRrfWeight = this.rerankerOptions.rrfWeight ?? 30;
+    this.supportingEvidenceWindows = this.rerankerOptions.supportingWindows ?? 2;
+    this.supportingEvidenceScope = this.rerankerOptions.supportingScope ?? 3;
     this.rerankBatchSize = this.rerankerOptions.batchSize ?? 8;
     this.rerankerPython = path.resolve(this.rerankerOptions.python ?? process.env.DSH_WORKSPACE_TORCH_PYTHON ?? this.torchPython ?? path.join(this.packageDir, '.venv-nemotron', 'Scripts', 'python.exe'));
     if (!Number.isInteger(this.rerankCandidates) || this.rerankCandidates < 2 || this.rerankCandidates > 50) {
       fail('reranker.candidates 必须是 2–50 的整数');
+    }
+    if (!Number.isFinite(this.rerankRrfWeight) || this.rerankRrfWeight < 0 || this.rerankRrfWeight > 1000) {
+      fail('reranker.rrfWeight 必须是 0–1000 的数字');
+    }
+    if (!Number.isInteger(this.supportingEvidenceWindows) || this.supportingEvidenceWindows < 0 || this.supportingEvidenceWindows > 3) {
+      fail('reranker.supportingWindows 必须是 0–3 的整数');
+    }
+    if (!Number.isInteger(this.supportingEvidenceScope) || this.supportingEvidenceScope < 1 || this.supportingEvidenceScope > 10) {
+      fail('reranker.supportingScope 必须是 1–10 的整数');
     }
     this.embedding = new EmbeddingIndex(knowledge, {
       // A new model gets a fresh generation directory. The old Qwen ONNX
@@ -131,6 +145,9 @@ export class IngestService {
       formatQuery: this.formatQuery,
       rerank: this.rerankerEnabled ? (query, documents) => this.rerankTexts(query, documents) : null,
       rerankCandidates: this.rerankCandidates,
+      rerankRrfWeight: this.rerankRrfWeight,
+      supportingEvidenceWindows: this.supportingEvidenceWindows,
+      supportingEvidenceScope: this.supportingEvidenceScope,
     });
     // Keep the local Transformer runtimes warm during a browser session. The
     // manager is owned by this service so every embedding/rerank caller shares
@@ -650,6 +667,9 @@ export class IngestService {
       model_dir: this.rerankerModelDir,
       max_length: this.rerankerMaxLength,
       candidates: this.rerankCandidates,
+      rrf_weight: this.rerankRrfWeight,
+      supporting_windows: this.supportingEvidenceWindows,
+      supporting_scope: this.supportingEvidenceScope,
       lifecycle: this.modelRuntime?.snapshot('reranker') ?? null,
     };
     const ocrAvailable = this.mineruAvailable();

@@ -141,7 +141,27 @@ export class EmbeddingIndex {
     this.provider = options.provider ?? 'cpu';
     this.formatQuery = options.formatQuery ?? ((query) => QUERY_INSTRUCTION + query);
     this.rerank = options.rerank ?? null;
-    this.rerankCandidates = options.rerankCandidates ?? 20;
+    this.rerankCandidates = options.rerankCandidates ?? 50;
+    // The cross-encoder logit is the primary score; this small RRF prior
+    // keeps candidates that were strong in both retrieval arms from being
+    // pushed below a narrowly higher neural score. This is a fixed fusion
+    // score, not a calibrated probability.
+    this.rerankRrfWeight = options.rerankRrfWeight ?? 30;
+    if (!Number.isFinite(this.rerankRrfWeight) || this.rerankRrfWeight < 0 || this.rerankRrfWeight > 1000) {
+      fail('rerankRrfWeight 必须是 0–1000 的数字');
+    }
+    // P0 same-document supporting evidence. The primary result and its
+    // immediate neighbours stay untouched; these are additional, separately
+    // verifiable chunks for the highest-ranked documents only. They never
+    // participate in document ranking.
+    this.supportingEvidenceWindows = options.supportingEvidenceWindows ?? 2;
+    this.supportingEvidenceScope = options.supportingEvidenceScope ?? 3;
+    if (!Number.isInteger(this.supportingEvidenceWindows) || this.supportingEvidenceWindows < 0 || this.supportingEvidenceWindows > 3) {
+      fail('supportingEvidenceWindows 必须是 0–3 的整数');
+    }
+    if (!Number.isInteger(this.supportingEvidenceScope) || this.supportingEvidenceScope < 1 || this.supportingEvidenceScope > 10) {
+      fail('supportingEvidenceScope 必须是 1–10 的整数');
+    }
     this.vectorsFile = path.join(this.dir, 'vectors.f32');
     this.manifestFile = path.join(this.dir, 'manifest.json');
     this.chunksFile = path.join(this.dir, 'chunks.json');
@@ -442,6 +462,14 @@ export class EmbeddingIndex {
     if (options.rerank !== undefined && typeof options.rerank !== 'boolean') fail('rerank 必须是布尔值');
     if (options.expand_query !== undefined && typeof options.expand_query !== 'boolean') fail('expand_query 必须是布尔值');
     if (options.language_balance !== undefined && typeof options.language_balance !== 'boolean') fail('language_balance 必须是布尔值');
+    let supportingWindows = this.supportingEvidenceWindows;
+    if (options.supporting_windows !== undefined) {
+      if (!Number.isInteger(options.supporting_windows) || options.supporting_windows < 0 || options.supporting_windows > 3) {
+        fail('supporting_windows 必须是 0–3 的整数');
+      }
+      supportingWindows = options.supporting_windows;
+    }
+    const supportingScope = this.supportingEvidenceScope;
     let rerank = Boolean(this.rerank) && options.rerank !== false && mode !== 'lexical';
     let rerankCandidates = this.rerankCandidates;
     if (options.rerank_candidates !== undefined) {
@@ -572,20 +600,55 @@ export class EmbeddingIndex {
     const vectorData = fs.readFileSync(this.vectorsFile);
     const vectorCopy = vectorData.buffer.slice(vectorData.byteOffset, vectorData.byteOffset + vectorData.byteLength);
     const floats = new Float32Array(vectorCopy, 0, Math.floor(vectorCopy.byteLength / 4));
+    // chunksByPath was built from allChunks while the ranking loop walks the
+    // filtered chunks array. Those arrays hold distinct parsed objects, so key
+    // dense scores by stable path/index instead of object identity.
+    const chunkScoreKey = (chunk) => `${chunk.path}\u0000${chunk.index}`;
     const rankVector = (queryVector) => {
       const best = new Map();
+      const scoresByChunk = new Map();
       for (const chunk of chunks) {
         if (!Number.isInteger(chunk.offset) || (chunk.offset + 1) * this.dim > floats.length) continue;
         let dot = 0;
         const base = chunk.offset * this.dim;
         for (let k = 0; k < this.dim; k++) dot += floats[base + k] * queryVector[k];
+        scoresByChunk.set(chunkScoreKey(chunk), dot);
         const previous = best.get(chunk.path);
         if (!previous || dot > previous.score) best.set(chunk.path, { score: dot, chunk });
       }
-      return [...best.entries()].sort((a, b) => b[1].score - a[1].score);
+      return {
+        ranked: [...best.entries()].sort((a, b) => b[1].score - a[1].score),
+        scoresByChunk,
+      };
     };
-    const semanticRanked = rankVector(queryVectors[0]);
-    const semanticExpandedRanked = expansion ? rankVector(queryVectors[1]) : [];
+    const semanticOriginal = rankVector(queryVectors[0]);
+    const semanticExpanded = expansion ? rankVector(queryVectors[1]) : null;
+    const semanticRanked = semanticOriginal.ranked;
+    const semanticExpandedRanked = semanticExpanded?.ranked ?? [];
+    // Choose extra windows strictly inside the same document and outside the
+    // evidence already returned (primary + immediate neighbours). Dense
+    // dot-products were computed above for ranking, so this adds no model
+    // inference. The original and expanded query vectors each contribute
+    // their best score for a candidate chunk.
+    const selectSupportingChunks = (docPath, primary, adjacent) => {
+      if (supportingWindows === 0 || !primary) return [];
+      const excluded = new Set([primary.index, ...adjacent.map((item) => item.chunk_index)]);
+      const candidates = [];
+      for (const chunk of chunksByPath.get(docPath) ?? []) {
+        if (excluded.has(chunk.index)) continue;
+        const originalScore = semanticOriginal.scoresByChunk.get(chunkScoreKey(chunk));
+        const expandedScore = semanticExpanded?.scoresByChunk.get(chunkScoreKey(chunk));
+        const score = Math.max(originalScore ?? -Infinity, expandedScore ?? -Infinity);
+        if (Number.isFinite(score)) candidates.push({ chunk, score });
+      }
+      candidates.sort((a, b) => b.score - a.score || a.chunk.index - b.chunk.index);
+      return candidates.slice(0, supportingWindows).map(({ chunk, score }, index) => ({
+        ...evidenceForChunk(docPath, chunk),
+        supporting_rank: index + 1,
+        supporting_score: Number(score.toFixed(6)),
+        supporting_method: 'same_document_dense_complement',
+      }));
+    };
     const candidates = new Map();
     const ensureCandidate = (docPath, title) => {
       let item = candidates.get(docPath);
@@ -629,7 +692,8 @@ export class EmbeddingIndex {
     // candidate uses the semantic body chunk that was actually embedded; for
     // a lexical-only candidate we fall back to its best vector chunk or its
     // lexical snippet. Qwen scores independent query/passages, so the ordering
-    // after this point is the reranker's log-odds rather than RRF.
+    // after this point combines the reranker's log-odds with a small RRF
+    // prior that protects genuinely strong dual-retrieval candidates.
     let ordered = combined;
     let reranked = false;
     let rerankWarning = '';
@@ -669,7 +733,8 @@ export class EmbeddingIndex {
               rerank: { rank: 0, logit: score.logit, prob: score.prob, truncated: Boolean(score.truncated) },
             };
           }
-          shortlist.sort((a, b) => b.rerank.logit - a.rerank.logit
+          shortlist.sort((a, b) => (b.rerank.logit + this.rerankRrfWeight * b.rrf)
+            - (a.rerank.logit + this.rerankRrfWeight * a.rrf)
             || b.rerank.prob - a.rerank.prob
             || a.path.localeCompare(b.path));
           shortlist.forEach((item, position) => { item.rerank.rank = position + 1; });
@@ -684,7 +749,7 @@ export class EmbeddingIndex {
         }
       }
     }
-    const results = ordered.slice(0, limit).map((item) => {
+    const results = ordered.slice(0, limit).map((item, position) => {
       const lexicalEntry = item.lexical_original?.entry ?? item.lexical_expanded?.entry ?? null;
       const semantic = item.semantic_original ?? item.semantic_expanded ?? null;
       const title = lexicalEntry?.title ?? semantic?.chunk.title ?? item.path.split('/').pop().replace(/\.md$/i, '');
@@ -715,6 +780,10 @@ export class EmbeddingIndex {
         // changed between the initial refresh and result assembly.
         source_sha256: sourceSha256,
       } : null;
+      const context = evidence ? evidenceContext(item.path, primaryChunk) : [];
+      const supporting = evidence && position < supportingScope
+        ? selectSupportingChunks(item.path, primaryChunk, context)
+        : [];
       return {
         path: item.path,
         document_id: `whl-doc:${sha256(item.path)}`,
@@ -744,7 +813,8 @@ export class EmbeddingIndex {
         line,
         snippet,
         ...(evidence ? { evidence } : {}),
-        evidence_context: evidence ? evidenceContext(item.path, primaryChunk) : [],
+        evidence_context: context,
+        ...(supporting.length > 0 ? { supporting_evidence: supporting } : {}),
       };
     });
     const effectiveMode = rerankWarning ? 'hybrid-degraded-rerank' : mode;
@@ -760,6 +830,8 @@ export class EmbeddingIndex {
       } : {}),
       ...(balanceSummary ? { language_balance: balanceSummary } : {}),
       ...(rerankWarning ? { warning: rerankWarning } : {}),
+      supporting_windows: supportingWindows, supporting_scope: supportingScope,
+      supporting_returned: results.reduce((count, hit) => count + (hit.supporting_evidence?.length ?? 0), 0),
       results, took_ms: Date.now() - started,
     };
   }

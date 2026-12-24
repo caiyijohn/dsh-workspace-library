@@ -64,6 +64,224 @@ function lexicalCoverage(claim, evidence) {
   return { ratio: round(matched.length / terms.length), matched: matched.length, total: terms.length, terms: matched.slice(0, 20) };
 }
 
+const sentenceSegmenter = new Intl.Segmenter(undefined, { granularity: 'sentence' });
+
+/** Sentence-like units with exact UTF-16 offsets in the original snapshot. */
+function sentenceUnits(text) {
+  const units = [];
+  let lineOffset = 0;
+  for (const line of String(text).split('\n')) {
+    if (line.trim() !== '') {
+      for (const part of sentenceSegmenter.segment(line)) {
+        const trimmed = part.segment.trim();
+        if (trimmed.length < 2) continue;
+        const leading = part.segment.length - part.segment.trimStart().length;
+        const start = lineOffset + part.index + leading;
+        units.push({ text: trimmed, start, end: start + trimmed.length });
+      }
+    }
+    lineOffset += line.length + 1;
+  }
+  return units;
+}
+
+function lineAtOffset(text, offset) {
+  let line = 0;
+  for (let i = 0; i < offset && i < text.length; i++) if (text.charCodeAt(i) === 10) line++;
+  return line;
+}
+
+function numericValues(text) {
+  const cleaned = String(text ?? '').normalize('NFKC')
+    .replace(/^\s*(?:[-*+]\s+|\d{1,2}[.)、]\s*|[（(]\d+[）)]\s*)/u, '');
+  return [...new Set((cleaned.match(/\d+(?:\.\d+)?/g) ?? []).map((value) => value.replace(/^0+(?=\d)/, '')))];
+}
+
+const INCREASE_WORDS = /(?:增大|增加|增长|提高|升高|上升|提升|增至|增加到|增大到|提高到|上升到|升至)/u;
+const DECREASE_WORDS = /(?:降低|减少|下降|减小|缩小|缩短|降至|降低到|减少到|下降到)/u;
+
+/**
+ * Check explicit before→after percent-change statements against the two
+ * numbers in the same sentence. This is deliberately narrow: it does not
+ * interpret statistical models, error propagation or ambiguous comparisons.
+ */
+export function checkArithmeticClaims(text) {
+  const input = String(text ?? '').normalize('NFKC').replace(/\s+/g, ' ');
+  const checks = [];
+  const pattern = /(\d+(?:\.\d+)?)\s*([A-Za-zμ°℃%/]+)?\s*(?:→|->|=>|增至|增加到|增大到|提高到|上升到|升至|降低至|降至|降到|降低到|减少到|下降到|变为)\s*(\d+(?:\.\d+)?)\s*([A-Za-zμ°℃%/]+)?[^。；;\n]{0,24}?(增大|增加|增长|提高|升高|上升|提升|降低|减少|下降|减小|缩小|缩短)(?:了|约|幅度为|幅度)?\s*(?:约|为)?\s*(\d+(?:\.\d+)?)\s*%/gu;
+  for (const match of input.matchAll(pattern)) {
+    const from = Number(match[1]); const to = Number(match[3]); const reported = Number(match[6]);
+    if (!(from > 0) || !Number.isFinite(to) || !Number.isFinite(reported)) continue;
+    const actualDirection = to > from ? 'increase' : to < from ? 'decrease' : 'unchanged';
+    const statedIncrease = INCREASE_WORDS.test(match[5]);
+    const statedDecrease = DECREASE_WORDS.test(match[5]);
+    const statedDirection = statedIncrease ? 'increase' : statedDecrease ? 'decrease' : 'other';
+    const computed = Math.abs(to - from) / from * 100;
+    const decimals = (match[6].split('.')[1] ?? '').length;
+    const roundingTolerance = Math.max(0.15, 0.5 * 10 ** -decimals);
+    const difference = Math.abs(reported - computed);
+    const directionConflict = actualDirection !== statedDirection;
+    checks.push({
+      kind: 'percent_change', text: match[0], from, to, unit: (match[4] ?? '').trim(), reported_percent: reported,
+      computed_percent: round(computed), difference_points: round(difference), stated_direction: statedDirection,
+      actual_direction: actualDirection, tolerance_points: round(roundingTolerance),
+      status: difference <= roundingTolerance ? (directionConflict ? 'mismatch' : 'consistent') : 'mismatch',
+      ...(directionConflict ? { direction_conflict: true } : {}),
+    });
+  }
+  return {
+    schema: 'workspace-arithmetic-check-v1', checked: checks.length,
+    mismatches: checks.filter((item) => item.status === 'mismatch').length, checks,
+    note: '仅复算同一句中“变化前数值→变化后数值，增大/降低百分比”的明示算式；不判断统计显著性，也不代表其他数值结论已验证。',
+  };
+}
+
+const QUANTITY_UNITS = '(?:m\\/s|km\\/s|mm|cm|m|μm|µm|°C|℃|GPa|MPa|kPa|HRC|%|kg)';
+function quantities(text) {
+  const s = String(text ?? '').normalize('NFKC');
+  const found = [];
+  const range = new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(?:[-–—~～至])\\s*(\\d+(?:\\.\\d+)?)\\s*(${QUANTITY_UNITS})(?![A-Za-z])`, 'gi');
+  const occupied = [];
+  for (const m of s.matchAll(range)) {
+    found.push({ min: Math.min(Number(m[1]), Number(m[2])), max: Math.max(Number(m[1]), Number(m[2])), unit: m[3].replace('℃', '°C'), raw: m[0] });
+    occupied.push([m.index, m.index + m[0].length]);
+  }
+  const single = new RegExp(`(?<![A-Za-z0-9.])(\\d+(?:\\.\\d+)?)\\s*(${QUANTITY_UNITS})(?![A-Za-z])`, 'gi');
+  for (const m of s.matchAll(single)) {
+    if (occupied.some(([a, b]) => m.index < b && m.index + m[0].length > a)) continue;
+    found.push({ min: Number(m[1]), max: Number(m[1]), unit: m[2].replace('℃', '°C'), raw: m[0] });
+  }
+  return found;
+}
+
+function valueWithin(quantity, other) {
+  return other.min <= quantity.max * 1.02 + 1e-9 && other.max >= quantity.min * 0.98 - 1e-9;
+}
+
+/** Find different reported values for the same claim and unit across returned evidence. */
+export function numericEvidenceConflicts(claim, source, results) {
+  if (!String(claim ?? '').trim() || !Array.isArray(results) || results.length < 2
+    || !Number.isInteger(source) || source < 1 || source > results.length) return [];
+  // Only compare numbers the answer actually asserts. Other quantities in the
+  // cited snippet (sample size, thickness, etc.) are not claims about a result.
+  const own = quantities(claim);
+  if (own.length === 0) return [];
+  const conflicts = [];
+  for (let index = 0; index < results.length; index++) {
+    if (index === source - 1) continue;
+    const other = results[index];
+    const match = other.evidence_match ?? matchEvidenceSpans(claim, other);
+    if (match.status !== 'matched' || match.coverage < 0.35 || match.matched_terms.length < 2) continue;
+    const values = quantities(match.quote || other.snippet);
+    for (const quantity of own) {
+      const alternatives = values.filter((candidate) => candidate.unit.toLowerCase() === quantity.unit.toLowerCase() && !valueWithin(quantity, candidate));
+      if (alternatives.length === 0) continue;
+      conflicts.push({
+        unit: quantity.unit, cited_value: quantity.raw, source, other_source: index + 1,
+        other_path: other.path ?? null, other_line: other.line ?? null, other_value: alternatives[0].raw,
+        other_quote: String(match.quote || '').slice(0, 320), coverage: match.coverage,
+      });
+      break;
+    }
+  }
+  return conflicts;
+}
+
+/** A deliberately small polarity screen, not a grammar or an entailment model. */
+function hasNegation(text) {
+  const cleaned = norm(text)
+    .replace(/是否|能否|可否|有无|与否|否则|不仅|不但|不论|无论|不断|不久|不同|不少|不锈|不定形|无定形|无疑|无需质疑|非常/g, ' ');
+  return /(?:不会|不能|无法|未能|尚未|没有|没发现|未见|未发现|未检测到|未观察到|不存在|并非|不是|不具有|不具备|不得|不应|禁止|排除|避免|缺乏|缺少|不包含|不包括|不受|未受|[不未没无否勿非])/u.test(cleaned)
+    || /\b(?:no|not|never|neither|nor|without|cannot|unable|fail(?:s|ed)?\s+to)\b|\b(?:can|do|does|did|is|are|was|were|will|would|could|should|has|have|had)n['’]?t\b/i.test(String(text ?? ''));
+}
+
+/**
+ * Find the original sentence window that best supports a query or claim.
+ * The return value always contains exact offsets into ONE supplied snapshot,
+ * so a client can mark the matching text without re-tokenizing or guessing.
+ * Shared topic words are only an overlap signal; numeric agreement is reported
+ * separately and never treated as proof of entailment.
+ */
+export function matchEvidenceSpans(query, result) {
+  const cleanQuery = String(query ?? '').trim();
+  let terms = [];
+  try { terms = [...new Set(tokenizeQuery(cleanQuery).terms.map(norm).filter(Boolean))]; } catch { terms = []; }
+  const claimedNumbers = numericValues(cleanQuery);
+  const empty = {
+    schema: 'workspace-evidence-match-v1', query: cleanQuery, status: 'no_match',
+    terms_total: terms.length, coverage: 0, matched_terms: [], missing_terms: terms.slice(0, 24),
+    numeric_consistent: null, claimed_numbers: claimedNumbers, missing_numbers: [], candidate_count: 0,
+    negation_conflict: null, query_negated: hasNegation(cleanQuery), evidence_negated: null,
+    source: null, chunk_index: null, start_line: null, end_line: null, start_char: null, end_char: null,
+    quote: '',
+  };
+  if (!result || terms.length === 0) return empty;
+  const queryNegated = hasNegation(cleanQuery);
+  const snapshots = [];
+  if (typeof result.evidence?.text === 'string') snapshots.push({ source: 'primary', ...result.evidence });
+  if (Array.isArray(result.evidence_context)) {
+    for (const context of result.evidence_context) {
+      if (typeof context?.text === 'string') snapshots.push({ source: 'context', ...context });
+    }
+  }
+  if (Array.isArray(result.supporting_evidence)) {
+    for (const supporting of result.supporting_evidence) {
+      if (typeof supporting?.text === 'string') snapshots.push({ source: 'supporting', ...supporting });
+    }
+  }
+  if (snapshots.length === 0 && typeof result.snippet === 'string' && result.snippet.trim() !== '') {
+    snapshots.push({ source: 'snippet', text: result.snippet, start_line: Number.isInteger(result.line) ? result.line : null, chunk_index: null });
+  }
+  if (snapshots.length === 0) return { ...empty, status: 'no_evidence' };
+  const candidates = [];
+  for (const snapshot of snapshots) {
+    const units = sentenceUnits(snapshot.text);
+    for (let i = 0; i < units.length; i++) {
+      for (let count = 1; count <= 3 && i + count <= units.length; count++) {
+        const start = units[i].start;
+        const end = units[i + count - 1].end;
+        const quote = snapshot.text.slice(start, end);
+        if (count > 1 && quote.length > 600) break;
+        const compact = norm(quote).replace(/\s+/g, '');
+        const matched = terms.filter((term) => compact.includes(term));
+        const coverage = round(matched.length / terms.length);
+        const candidateNumbers = numericValues(quote);
+        const missingNumbers = claimedNumbers.filter((value) => !candidateNumbers.includes(value));
+        const numericConsistent = claimedNumbers.length === 0 ? null : missingNumbers.length === 0;
+        const quoteNegated = hasNegation(quote);
+        const negationConflict = quoteNegated === queryNegated ? null : true;
+        const rank = coverage - (numericConsistent === false ? 0.25 : 0) - (negationConflict ? 0.15 : 0);
+        const baseLine = Number.isInteger(snapshot.start_line) ? snapshot.start_line : null;
+        const startLine = baseLine === null ? null : baseLine + lineAtOffset(snapshot.text, start);
+        const endLine = baseLine === null ? null : baseLine + lineAtOffset(snapshot.text, Math.max(start, end - 1));
+        candidates.push({
+          source: snapshot.source, chunk_index: Number.isInteger(snapshot.chunk_index) ? snapshot.chunk_index : null,
+          start_line: startLine, end_line: endLine, start_char: start, end_char: end, quote,
+          coverage, matched_terms: matched, missing_terms: terms.filter((term) => !matched.includes(term)).slice(0, 24),
+          matched_count: matched.length, terms_total: terms.length,
+          numeric_consistent: numericConsistent, missing_numbers: missingNumbers,
+          negation_conflict: negationConflict, evidence_negated: quoteNegated, rank: round(rank),
+        });
+      }
+    }
+  }
+  if (candidates.length === 0) return empty;
+  // Prefer the highest adjusted coverage: missing numbers and a different
+  // polarity are penalties, not verdicts. Then prefer the shorter span and
+  // original order (primary chunk before an identical context match).
+  const order = new Map(candidates.map((candidate, index) => [candidate, index]));
+  candidates.sort((a, b) => (b.rank - a.rank) || (b.coverage - a.coverage) || ((a.end_char - a.start_char) - (b.end_char - b.start_char)) || (order.get(a) - order.get(b)));
+  const best = candidates[0];
+  return {
+    schema: 'workspace-evidence-match-v1', query: cleanQuery, status: best.coverage > 0 ? 'matched' : 'no_match',
+    terms_total: terms.length, coverage: best.coverage, matched_terms: best.matched_terms, missing_terms: best.missing_terms,
+    numeric_consistent: best.numeric_consistent, claimed_numbers: claimedNumbers, missing_numbers: best.missing_numbers,
+    negation_conflict: best.negation_conflict, query_negated: queryNegated, evidence_negated: best.evidence_negated,
+    candidate_count: candidates.length, source: best.source, chunk_index: best.chunk_index,
+    start_line: best.start_line, end_line: best.end_line, start_char: best.start_char, end_char: best.end_char, quote: best.quote,
+  };
+}
+
 async function semanticSimilarity(embedding, claim, evidence) {
   if (!embedding || typeof embedding.embedTexts !== 'function') return null;
   const query = typeof embedding.formatQuery === 'function' ? embedding.formatQuery(claim) : claim;
@@ -89,6 +307,7 @@ async function semanticSimilarity(embedding, claim, evidence) {
 export async function checkCitations({ answer, query = '', results, requestedMode = 'hybrid', embedding = null }) {
   const claims = extractCitedClaims(answer);
   const citations = [];
+  const allConflicts = [];
   let semanticWarning = '';
   for (const item of claims) {
     const result = Number.isInteger(item.source) && item.source >= 1 ? results[item.source - 1] : null;
@@ -97,39 +316,71 @@ export async function checkCitations({ answer, query = '', results, requestedMod
       continue;
     }
     const text = String(result.snippet ?? '').trim();
-    const coverage = lexicalCoverage(item.claim, text);
+    const match = matchEvidenceSpans(item.claim, result);
+    const supportText = match.status === 'matched' ? match.quote : text;
+    const coverage = match.status === 'matched'
+      ? { ratio: match.coverage, matched: match.matched_terms.length, total: match.terms_total, terms: match.matched_terms.slice(0, 20) }
+      : lexicalCoverage(item.claim, text);
     let semantic = null;
     if (!semanticWarning && requestedMode !== 'lexical' && embedding) {
-      try { semantic = await semanticSimilarity(embedding, item.claim, text); }
+      try { semantic = await semanticSimilarity(embedding, item.claim, supportText); }
       catch (error) { semanticWarning = `语义复核未完成（保留关键词覆盖结果）：${error?.message ?? error}`; }
     }
     if (semanticWarning === '' && requestedMode !== 'lexical' && embedding && semantic === null) {
       semanticWarning = '当前嵌入接口未产生可用的语义相似度，仅报告关键词覆盖。';
     }
     const coverageRatio = coverage?.ratio ?? null;
+    const numericConflict = match.numeric_consistent === false;
+    const negationConflict = match.negation_conflict === true;
+    const arithmetic = checkArithmeticClaims(item.claim);
+    const derivationConflict = arithmetic.mismatches > 0;
+    const sourceConflicts = numericEvidenceConflicts(item.claim, item.source, results);
+    allConflicts.push(...sourceConflicts);
     let assessment = 'weak_or_unsupported';
-    if ((coverageRatio !== null && coverageRatio >= 0.75) || (semantic !== null && semantic >= 0.72)) assessment = 'strong_overlap';
-    else if ((coverageRatio !== null && coverageRatio >= 0.45) || (semantic !== null && semantic >= 0.58)) assessment = 'partial_overlap';
+    if (!numericConflict && !negationConflict && ((coverageRatio !== null && coverageRatio >= 0.75) || (semantic !== null && semantic >= 0.72))) assessment = 'strong_overlap';
+    else if (!numericConflict && !negationConflict && ((coverageRatio !== null && coverageRatio >= 0.45) || (semantic !== null && semantic >= 0.58))) assessment = 'partial_overlap';
+    if ((derivationConflict || sourceConflicts.length > 0) && assessment === 'strong_overlap') assessment = 'partial_overlap';
     citations.push({
       ...item, assessment,
       lexical_coverage: coverageRatio, semantic_similarity: round(semantic),
+      evidence_match: match,
+      ...(numericConflict ? { match_warning: `陈述中的数字 ${match.missing_numbers.join('、')} 未出现在匹配出的证据句中，已降级，请对照原句核对。` } : {}),
+      ...(negationConflict ? { match_warning: '陈述与匹配句的肯定/否定方向可能不一致，已降级，请人工对照原句核对。' } : {}),
+      ...(derivationConflict ? { arithmetic_warning: arithmetic.checks.filter((check) => check.status === 'mismatch').map((check) => `原文数字 ${check.from}→${check.to} 按所列口径复算约 ${check.computed_percent}%，陈述写 ${check.reported_percent}%；不能直接照抄为该增幅。`).join(' ') } : {}),
+      ...(sourceConflicts.length ? { source_conflict_warning: `另有 ${sourceConflicts.length} 条匹配证据给出不同数值（${sourceConflicts.map((conflict) => `[${conflict.other_source}] ${conflict.other_value}`).join('、')}），请核对条件并分别归属来源，不能据此断言单一取值。` } : {}),
+      arithmetic_check: arithmetic,
+      numeric_source_conflicts: sourceConflicts,
       evidence: { path: result.path, title: result.title, line: result.line, snippet: text },
     });
   }
   const counts = {};
   for (const c of citations) counts[c.assessment] = (counts[c.assessment] ?? 0) + 1;
   const uniqueSources = new Set(citations.map((c) => c.source)).size;
+  const arithmeticChecks = citations.flatMap((c) => c.arithmetic_check?.checks ?? []);
+  const arithmeticWarnings = arithmeticChecks.filter((check) => check.status === 'mismatch');
+  const reviewNeeded = arithmeticWarnings.length > 0 || allConflicts.length > 0;
   return {
     action: 'cited', query, query_length: query.length, answer_chars: answer.length,
     requested_mode: requestedMode, returned_evidence: results.length,
     citations_found: citations.length, unique_sources: uniqueSources,
     summary: { ...counts, strong_overlap: counts.strong_overlap ?? 0, partial_overlap: counts.partial_overlap ?? 0, weak_or_unsupported: counts.weak_or_unsupported ?? 0, citation_out_of_range: counts.citation_out_of_range ?? 0 },
     ...(semanticWarning ? { semantic_warning: semanticWarning } : {}),
+    trust_checks: {
+      schema: 'workspace-citation-trust-checks-v1',
+      arithmetic: { checked: arithmeticChecks.length, mismatches: arithmeticWarnings.length, items: arithmeticChecks },
+      numeric_source_conflicts: allConflicts,
+      status: reviewNeeded ? 'manual_review_required' : 'no_rule_triggered',
+      guidance: reviewNeeded
+        ? '规则触发只表示不能直接给出无条件结论：请核对原始来源/条件；对算术错误同时写出原文数值与正确复算或明确说明源文不自洽；对来源数值冲突并列来源，不擅自择一。证据仍不足时只说明缺项，不编造理由。'
+        : '未触发算术/跨来源数值规则不等于事实已核实；仍需对照原文，关键证据缺失时明确拒答或请求限定。',
+    },
     citations,
     notes: [
       '编号对应当前重新检索返回的证据；回答复用时请保留同一查询、范围与检索模式，否则编号可能指向不同文档。',
+      '优先在 evidence、evidence_context 与同文档补充证据的原始句中定位最匹配句段；返回 quote、行号及字符偏移，数字缺失或肯定/否定方向可能相反时会降级。',
       'strong/partial/weak 只是关键词重合与向量相似度的筛查，不是事实核验、蕴含判断或引用正确性的证明。',
       'citation_out_of_range 表示编号没有对应证据；被标为 weak 仍可能成立，请读取原文核对。',
+      'trust_checks 仅复算显式百分比并提示同单位跨来源数值差异；可能误报，不能替代原文核对、统计判断或事实裁决。',
     ],
   };
 }

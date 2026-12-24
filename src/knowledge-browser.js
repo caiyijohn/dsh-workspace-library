@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 import { buildBrowserCache } from '../scripts/build-knowledge-browser-cache.mjs';
 import { sanitizeCollectionName } from './knowledge-library.js';
+import { matchEvidenceSpans } from './knowledge-quality.js';
 import { SourcePicker } from './source-picker.js';
 import { DocumentManager } from './document-manager.js';
 
@@ -315,6 +316,7 @@ export class KnowledgeBrowser {
     };
     const results = (searched.results || []).map((hit) => {
       const doc = cache.docs[hit.path] || {};
+      const evidenceMatch = matchEvidenceSpans(query, hit);
       return {
         ...hit,
         id: hit.path,
@@ -327,6 +329,7 @@ export class KnowledgeBrowser {
         pages: doc.pages ?? null,
         updatedAt: doc.updatedAt || '',
         abstract: doc.abstract || '',
+        evidence_match: evidenceMatch,
       };
     });
     const sorted = sort === 'relevance' ? results : [...results].sort((a, b) => {

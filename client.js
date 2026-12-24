@@ -343,6 +343,11 @@ window.__ModuleLoader__.load({
       const [manageError, setManageError] = useState('');
       const dialogRef = useRef(null);
       const backdropReadyAt = useRef(Date.now() + 500);
+      // The parent refreshes runtime status every few seconds and rebuilds
+      // `collections`. Keep the open document (and its scroll position) tied
+      // only to the document id; read the latest props from this ref instead.
+      const latestDialogProps = useRef({ collections, onClose });
+      useEffect(() => { latestDialogProps.current = { collections, onClose }; });
       useEffect(() => {
         let live = true;
         setDetail(null); setError(''); setMessage(null);
@@ -350,20 +355,20 @@ window.__ModuleLoader__.load({
         request(`/document?id=${encodeURIComponent(id)}`).then((data) => {
           if (!live) return;
           setDetail(data);
-          const names = collections.map((item) => item.name).filter((name) => name && name !== data.collection);
+          const names = latestDialogProps.current.collections.map((item) => item.name).filter((name) => name && name !== data.collection);
           setTarget(names[0] || '');
         })
           .catch((err) => { if (live) setError(err.message || String(err)); });
         return () => { live = false; };
-      }, [id, collections]);
+      }, [id]);
       useEffect(() => {
         const oldOverflow = document.body.style.overflow;
         document.body.style.overflow = 'hidden';
-        const onKey = (event) => { if (event.key === 'Escape') onClose(); };
+        const onKey = (event) => { if (event.key === 'Escape') latestDialogProps.current.onClose(); };
         window.addEventListener('keydown', onKey);
         const timer = setTimeout(() => { try { dialogRef.current?.focus({ preventScroll: true }); } catch { /* optional */ } }, 0);
         return () => { clearTimeout(timer); document.body.style.overflow = oldOverflow; window.removeEventListener('keydown', onKey); };
-      }, [onClose]);
+      }, []);
 
       const openOriginal = async () => {
         if (!detail || opening) return;
@@ -625,20 +630,53 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', className: 'wl-btn primary', disabled: running, onClick: onClose }, running ? '正在处理…' : '完成'))))));
     }
 
-    function EvidenceDetails({ evidence, context }) {
+    function EvidenceDetails({ evidence, context, match, supporting }) {
       if (!evidence || typeof evidence.text !== 'string') return null;
       const stop = (event) => event.stopPropagation();
       const adjacent = Array.isArray(context)
         ? context.filter((item) => item && typeof item.text === 'string' && item.chunk_index !== evidence.chunk_index)
         : [];
+      const supplements = Array.isArray(supporting)
+        ? supporting.filter((item) => item && typeof item.text === 'string')
+        : [];
+      const matched = match && match.schema === 'workspace-evidence-match-v1' && match.status === 'matched'
+        && Number.isInteger(match.start_char) && Number.isInteger(match.end_char) && match.end_char > match.start_char
+        ? match : null;
+      const paintEvidence = (text, isMatch) => {
+        if (!isMatch) return text;
+        const start = Math.max(0, Math.min(text.length, matched.start_char));
+        const end = Math.max(start, Math.min(text.length, matched.end_char));
+        if (start === end) return text;
+        return h(React.Fragment, null,
+          text.slice(0, start),
+          h('mark', {
+            className: 'wl-evidence-hit', 'data-start-line': matched.start_line, 'data-end-line': matched.end_line,
+            style: {
+              background: 'color-mix(in srgb, var(--wl-accent) 27%, transparent)', color: 'inherit',
+              padding: '1px 2px', margin: '0 -1px', borderRadius: 3,
+              boxShadow: 'inset 0 -2px 0 color-mix(in srgb, var(--wl-accent) 65%, transparent)',
+            },
+          }, text.slice(start, end)), text.slice(end));
+      };
+      const matchHint = matched
+        ? ` · 最匹配句段已高亮（第 ${matched.start_line}–${matched.end_line} 行，词项覆盖 ${Math.round(matched.coverage * 100)}%${matched.numeric_consistent === false ? '，数字未对齐' : ''}）`
+        : '';
+      const primaryMatched = matched && matched.source === 'primary';
       const label = { fontSize: 11, fontWeight: 600, color: 'var(--wl-muted)', margin: '10px 0 4px' };
       return h('div', { className: 'wl-evidence', onClick: stop, onKeyDown: stop, style: { marginTop: 8, borderTop: '1px solid color-mix(in srgb, var(--wl-line) 70%, transparent)', paddingTop: 6 } },
         h('details', null,
-          h('summary', { style: { cursor: 'pointer', color: 'var(--wl-accent)', fontSize: 12 } }, `核验证据 · 第 ${evidence.start_line}–${evidence.end_line} 行 · 完整片段 ${evidence.text.length} 字${adjacent.length ? ` · 相邻上下文 ${adjacent.length} 片` : ''}`),
-          h('pre', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'inherit', fontSize: 12, lineHeight: 1.65, margin: '8px 0 4px', padding: '10px 12px', borderRadius: 8, background: 'var(--wl-bg)', maxHeight: 320, overflow: 'auto' } }, evidence.text),
+          h('summary', { style: { cursor: 'pointer', color: 'var(--wl-accent)', fontSize: 12 } }, `核验证据 · 第 ${evidence.start_line}–${evidence.end_line} 行 · 完整片段 ${evidence.text.length} 字${supplements.length ? ` · 同文档补充 ${supplements.length} 片` : ''}${adjacent.length ? ` · 相邻上下文 ${adjacent.length} 片` : ''}${matchHint}`),
+          primaryMatched ? h('div', { className: 'wl-evidence-match-note', style: { ...label, color: 'var(--wl-accent)', fontWeight: 500 } }, `匹配原文 · 第 ${matched.start_line}–${matched.end_line} 行 · ${matched.matched_terms.slice(0, 8).join('、')}`) : null,
+          h('pre', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'inherit', fontSize: 12, lineHeight: 1.65, margin: '8px 0 4px', padding: '10px 12px', borderRadius: 8, background: 'var(--wl-bg)', maxHeight: 320, overflow: 'auto' } }, paintEvidence(evidence.text, primaryMatched)),
           adjacent.map((item, index) => h('div', { key: `${item.chunk_index}-${index}` },
-            h('div', { style: label }, `相邻上下文 ${index + 1} · 第 ${item.start_line}–${item.end_line} 行 · ${item.text.length} 字`),
-            h('pre', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'inherit', fontSize: 12, lineHeight: 1.65, margin: '0 0 4px', padding: '10px 12px', borderRadius: 8, background: 'var(--wl-bg)', maxHeight: 240, overflow: 'auto' } }, item.text))),
+            h('div', { style: label }, `相邻上下文 ${index + 1} · 第 ${item.start_line}–${item.end_line} 行 · ${item.text.length} 字${matched && matched.source === 'context' && item.chunk_index === matched.chunk_index ? ' · 最匹配句段' : ''}`),
+            h('pre', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'inherit', fontSize: 12, lineHeight: 1.65, margin: '0 0 4px', padding: '10px 12px', borderRadius: 8, background: 'var(--wl-bg)', maxHeight: 240, overflow: 'auto' } }, paintEvidence(item.text, matched && matched.source === 'context' && item.chunk_index === matched.chunk_index)))),
+          supplements.map((item, index) => {
+            const isSupportMatch = matched && matched.source === 'supporting' && item.chunk_index === matched.chunk_index;
+            return h('div', { key: `support-${item.chunk_index}-${index}`, 'data-supporting-rank': item.supporting_rank },
+              h('div', { style: label }, `同文档补充证据 ${index + 1} · 第 ${item.start_line}–${item.end_line} 行 · ${item.text.length} 字 · 相似分 ${item.supporting_score}${isSupportMatch ? ' · 最匹配句段' : ''}`),
+              h('pre', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'inherit', fontSize: 12, lineHeight: 1.65, margin: '0 0 4px', padding: '10px 12px', borderRadius: 8, background: 'var(--wl-bg)', maxHeight: 240, overflow: 'auto' } }, paintEvidence(item.text, isSupportMatch)));
+          }),
           h('div', { style: { fontSize: 11, color: 'var(--wl-muted)', overflowWrap: 'anywhere' } }, `文档 ${String(evidence.source_sha256 || '').slice(0, 12)}… · 片段 ${String(evidence.chunk_sha256 || '').slice(0, 12)}… · ${evidence.truncated ? '片段有截断' : '完整未截断'}`)));
     }
 
@@ -666,7 +704,7 @@ window.__ModuleLoader__.load({
           tags.length ? h('div', { className: 'wl-row-tags', role: 'list', 'aria-label': '文档标签' }, tags.map((tag) => h('span', { key: tag, className: 'wl-tag', role: 'listitem' }, tag))) : null),
         h('h3', { className: 'wl-row-title' }, doc.title),
         h('p', { className: 'wl-row-abstract', title: abstract }, abstract),
-        h(EvidenceDetails, { evidence: doc.evidence, context: doc.evidence_context })),
+        h(EvidenceDetails, { evidence: doc.evidence, context: doc.evidence_context, match: doc.evidence_match, supporting: doc.supporting_evidence })),
       h('div', { className: 'wl-row-side' },
         h('span', { className: 'wl-row-meta' },
           doc.format || 'Markdown',
@@ -1148,7 +1186,7 @@ window.__ModuleLoader__.load({
           return tags.length ? h('div', { className: 'wl-tags', role: 'list', 'aria-label': '文档标签' }, tags.map((tag) => h('span', { key: tag, className: 'wl-tag', role: 'listitem' }, tag))) : null;
         })(),
         h('p', { className: 'wl-abstract' }, doc.abstract || '该文档暂无摘要节录，点击可查看正文预览。'),
-        h(EvidenceDetails, { evidence: doc.evidence, context: doc.evidence_context }),
+        h(EvidenceDetails, { evidence: doc.evidence, context: doc.evidence_context, match: doc.evidence_match, supporting: doc.supporting_evidence }),
         h('div', { className: 'wl-card-foot' },
           h('span', { className: 'wl-card-meta' }, doc.format || 'Markdown', doc.pages ? h(React.Fragment, null, h('span', { className: 'wl-sep' }, '·'), `${doc.pages} 页`) : null, h('span', { className: 'wl-sep' }, '·'), formatTime(doc.updatedAt), doc.ocr && !String(doc.format || '').includes('OCR') ? h(React.Fragment, null, h('span', { className: 'wl-sep' }, '·'), 'OCR') : null),
           doc.hasSource ? h('button', {

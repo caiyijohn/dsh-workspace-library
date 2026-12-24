@@ -165,9 +165,7 @@ function normalizeSourcePath(docRel, item, manifestEntry, literatureRoot) {
     const sourceRoot = typeof item.source_root === 'string' && item.source_root.trim() !== ''
       ? item.source_root
       : literatureRoot;
-    if (typeof sourceRoot === 'string' && sourceRoot.trim() !== '') {
-      candidates.push(path.resolve(sourceRoot, ...item.source_rel.replace(/\\/g, '/').split('/')));
-    }
+    candidates.push(path.resolve(sourceRoot, ...item.source_rel.replace(/\\/g, '/').split('/')));
   }
   if (manifestEntry && typeof manifestEntry.sourcePath === 'string' && manifestEntry.sourcePath.trim() !== '') {
     candidates.push(path.resolve(manifestEntry.sourcePath));
@@ -210,9 +208,7 @@ export async function buildBrowserCache(workspace = WORKSPACE_DEFAULT) {
   const knowledge = new KnowledgeLibrary(knowledgeRoot);
   await knowledge.refresh({ force: true });
   const catalog = JSON.parse(await fsp.readFile(catalogPath, 'utf8'));
-  // Never ship or assume a personal source location. A catalog that records
-  // its own source_root keeps working; otherwise manifest sourcePath is used.
-  const literatureRoot = typeof catalog.source_root === 'string' ? catalog.source_root : '';
+  const literatureRoot = catalog.source_root || 'D:\\文献';
   const catalogMap = new Map(catalog.items.map((item) => [item.rel, item]));
   const manifest = JSON.parse(await fsp.readFile(manifestPath, 'utf8'));
   const manifestMap = new Map();

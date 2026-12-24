@@ -23,9 +23,10 @@ const plugin = await import(pathToFileURL(path.join(pluginDir, 'index.js')).href
 const { KnowledgeBrowser, registerKnowledgeBrowser, runtimeFromStatus, failedRuntimeStatus } = await import(pathToFileURL(path.join(pluginDir, 'src', 'knowledge-browser.js')).href);
 const { DocumentManager } = await import(pathToFileURL(path.join(pluginDir, 'src', 'document-manager.js')).href);
 const { EmbeddingIndex, selectBalancedShortlist } = await import(pathToFileURL(path.join(pluginDir, 'src', 'embedding-index.js')).href);
+const { IngestService } = await import(pathToFileURL(path.join(pluginDir, 'src', 'ingest-service.js')).href);
 const { expandQuery } = await import(pathToFileURL(path.join(pluginDir, 'src', 'query-expansion.js')).href);
 const { buildBrowserCache } = await import(pathToFileURL(path.join(pluginDir, 'scripts', 'build-knowledge-browser-cache.mjs')).href);
-const { extractCitedClaims, checkCitations, diagnoseKnowledgeIndex } = await import(pathToFileURL(path.join(pluginDir, 'src', 'knowledge-quality.js')).href);
+const { extractCitedClaims, checkCitations, diagnoseKnowledgeIndex, matchEvidenceSpans, checkArithmeticClaims, numericEvidenceConflicts } = await import(pathToFileURL(path.join(pluginDir, 'src', 'knowledge-quality.js')).href);
 
 let passed = 0;
 const failures = [];
@@ -323,9 +324,11 @@ await check('chat search: workspace_knowledge defaults to unified bilingual hybr
   assert.deepEqual(tool.parameters.properties.mode.enum, ['hybrid', 'semantic', 'lexical']);
   assert.equal(tool.parameters.properties.rerank.type, 'boolean');
   assert.equal(tool.parameters.properties.rerank_candidates.type, 'integer');
+  assert.equal(tool.parameters.properties.supporting_windows.type, 'integer');
+  assert.equal(ingestTool.parameters.properties.supporting_windows.type, 'integer');
 
   const hybrid = await tool.execute({ action: 'search', query: 'airbag calibration' }, {});
-  assert.deepEqual(calls.at(-1), { query: 'airbag calibration', collection: undefined, mode: 'hybrid', limit: 20, rerank: undefined, rerank_candidates: undefined });
+  assert.deepEqual(calls.at(-1), { query: 'airbag calibration', collection: undefined, mode: 'hybrid', limit: 20, rerank: undefined, rerank_candidates: undefined, supporting_windows: undefined });
   assert.equal(hybrid.mode, 'hybrid');
   assert.equal(hybrid.returned, 20);
   const hybridText = textOf(tool.output.render({ action: 'search' }, hybrid));
@@ -343,16 +346,16 @@ await check('chat search: workspace_knowledge defaults to unified bilingual hybr
   assert.match(textOf(tool.output.render({ action: 'search' }, lexical)), /知识库检索/);
 
   const semantic = await tool.execute({ action: 'search', query: 'airbag calibration', mode: 'semantic', limit: 7, rerank: false, rerank_candidates: 12 }, {});
-  assert.deepEqual(calls.at(-1), { query: 'airbag calibration', collection: undefined, mode: 'semantic', limit: 7, rerank: false, rerank_candidates: 12 });
+  assert.deepEqual(calls.at(-1), { query: 'airbag calibration', collection: undefined, mode: 'semantic', limit: 7, rerank: false, rerank_candidates: 12, supporting_windows: undefined });
   assert.equal(semantic.mode, 'semantic');
 
   await assert.rejects(async () => tool.execute({ action: 'search', query: 'x', mode: 'bm25' }, {}), /mode 只能是 hybrid、semantic 或 lexical/);
   const ingestDefault = await ingestTool.execute({ action: 'search', query: 'airbag calibration' }, {});
-  assert.deepEqual(calls.at(-1), { query: 'airbag calibration', collection: undefined, mode: 'hybrid', limit: 20, rerank: undefined, rerank_candidates: undefined });
+  assert.deepEqual(calls.at(-1), { query: 'airbag calibration', collection: undefined, mode: 'hybrid', limit: 20, rerank: undefined, rerank_candidates: undefined, supporting_windows: undefined });
   assert.match(textOf(ingestTool.output.render({ action: 'search' }, ingestDefault)), /知识库混合检索（hybrid）/);
   assert.match(textOf(ingestTool.output.render({ action: 'search' }, ingestDefault)), /点击定位原文：\[1\]\(<[^>]+\.md#L1>\)/);
   await ingestTool.execute({ action: 'search', query: 'airbag calibration', collection: '统一检索', mode: 'lexical', limit: 3, rerank: false }, {});
-  assert.deepEqual(calls.at(-1), { query: 'airbag calibration', collection: '统一检索', mode: 'lexical', limit: 3, rerank: false, rerank_candidates: undefined });
+  assert.deepEqual(calls.at(-1), { query: 'airbag calibration', collection: '统一检索', mode: 'lexical', limit: 3, rerank: false, rerank_candidates: undefined, supporting_windows: undefined });
 });
 
 await check('plugin entry: injects provider, tools and policy against a temp workspace root', async () => {
@@ -799,6 +802,74 @@ await check('embedding index: bilingual expansion mixes languages and rerank res
   assert.equal(disabled.language_balance, undefined);
 });
 
+await check('embedding index: default rerank window protects strong dual-retrieval candidates with RRF prior', async () => {
+  const root = tempDir('rerank-fusion');
+  const kbroot = path.join(root, 'DSHKnowledge', 'knowledge');
+  fs.mkdirSync(path.join(kbroot, '文献'), { recursive: true });
+  const dir = path.join(root, 'embedding');
+  fs.mkdirSync(dir, { recursive: true });
+  const digest = (value) => createHash('sha256').update(value, 'utf8').digest('hex');
+  const rawA = '# Alpha 活性破片\n\n活性破片 活性破片 冲击 响应 正文记录甲。\n';
+  const rawB = '# Beta 一般记录\n\n一般 普通 背景 记录 正文乙。\n';
+  fs.writeFileSync(path.join(kbroot, '文献', 'alpha.md'), rawA, 'utf8');
+  fs.writeFileSync(path.join(kbroot, '文献', 'beta.md'), rawB, 'utf8');
+  const knowledge = new KnowledgeLibrary(kbroot);
+  await knowledge.refresh();
+  fs.writeFileSync(path.join(dir, 'chunks.json'), JSON.stringify([
+    { path: '文献/alpha.md', title: 'Alpha 活性破片', collection: '文献', startLine: 1, endLine: 3, text: rawA, offset: 0, index: 0 },
+    { path: '文献/beta.md', title: 'Beta 一般记录', collection: '文献', startLine: 1, endLine: 3, text: rawB, offset: 1, index: 0 },
+  ]));
+  fs.writeFileSync(path.join(dir, 'vectors.f32'), Buffer.concat([
+    Buffer.from(new Float32Array([1, 0]).buffer),
+    Buffer.from(new Float32Array([0.8, 0.6]).buffer),
+  ]));
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
+    version: 1, model: { id: 'Tiny', dim: 2, maxLength: 2 }, provider: 'test', nextOffset: 2,
+    docs: {
+      '文献/alpha.md': { chunks: 1, sha256: digest(rawA) },
+      '文献/beta.md': { chunks: 1, sha256: digest(rawB) },
+    },
+  }));
+  const options = {
+    dir, dim: 2, modelId: 'Tiny', maxLength: 2, provider: 'test',
+    embedTexts: async () => Buffer.from(new Float32Array([1, 0]).buffer),
+    formatQuery: (query) => query,
+    rerank: async (query, documents) => documents.map((item) => ({
+      id: item.id,
+      // Beta has a slightly higher cross-encoder logit. Alpha is the only
+      // lexical hit and is also the closest vector, so its RRF prior should win.
+      logit: item.text.includes('Beta') ? 5.2 : 5.0,
+      prob: item.text.includes('Beta') ? 0.9 : 0.8,
+      truncated: false,
+    })),
+  };
+  const index = new EmbeddingIndex(knowledge, options);
+  assert.equal(index.rerankCandidates, 50);
+  assert.equal(index.rerankRrfWeight, 30);
+  const searchOptions = {
+    query: '活性破片', mode: 'hybrid', rerank: true, limit: 5,
+    expand_query: false, language_balance: false,
+  };
+  const blended = await index.search(searchOptions);
+  assert.equal(blended.reranked, true);
+  assert.equal(blended.rerank_candidates, 2);
+  assert.deepEqual(blended.results.map((hit) => hit.path), ['文献/alpha.md', '文献/beta.md']);
+  assert.equal(blended.results[0].rerank_logit, 5);
+  assert.equal(blended.results[1].rerank_logit, 5.2);
+  const pureLogit = await new EmbeddingIndex(knowledge, { ...options, rerankRrfWeight: 0 }).search(searchOptions);
+  assert.deepEqual(pureLogit.results.map((hit) => hit.path), ['文献/beta.md', '文献/alpha.md']);
+
+  // The shared service defaults to the full supported reranker window and
+  // propagates the fixed RRF prior to its index. Bad overrides fail loudly.
+  const service = new IngestService(knowledge, { workspaceRoot: root, packageDir: pluginDir });
+  assert.equal(service.rerankCandidates, 50);
+  assert.equal(service.embedding.rerankCandidates, 50);
+  assert.equal(service.embedding.rerankRrfWeight, 30);
+  assert.throws(() => new IngestService(knowledge, {
+    workspaceRoot: root, packageDir: pluginDir, reranker: { rrfWeight: -1 },
+  }), /rrfWeight/);
+});
+
 await check('embedding index: semantic and hybrid search respect allowed scope and warn on degraded modes', async () => {
   const root = tempDir('semantic-search');
   const kbroot = path.join(root, 'DSHKnowledge', 'knowledge');
@@ -946,6 +1017,92 @@ await check('evidence context: adjacent same-document chunks are verifiable snap
   const hybrid = await index.search({ query: 'GAMMA', mode: 'hybrid', limit: 3, expand_query: false });
   assert.equal(hybrid.results.every((item) => item.evidence?.schema === 'workspace-evidence-v1'), true);
   assert.equal(hybrid.results.every((item) => Array.isArray(item.evidence_context)), true);
+});
+
+await check('embedding index: supporting evidence adds dense same-document windows without changing ranking', async () => {
+  const root = tempDir('supporting-windows');
+  const kbroot = path.join(root, 'DSHKnowledge', 'knowledge');
+  fs.mkdirSync(path.join(kbroot, '文献'), { recursive: true });
+  const dir = path.join(root, 'embedding');
+  fs.mkdirSync(dir, { recursive: true });
+  const digest = (value) => createHash('sha256').update(value, 'utf8').digest('hex');
+  const specs = [
+    { file: 'alpha.md', title: 'Alpha', texts: ['甲零 背景开头', '甲一 主证据', '甲二 主证据邻句', '甲三 补充条件', '甲四 补充结论'], vectors: [[0.99, 0], [1, 0], [0.98, 0], [0.6, 0], [0.3, 0]] },
+    { file: 'beta.md', title: 'Beta', texts: ['乙零 主证据', '乙一 邻句', '乙二 补充条件', '乙三 补充结果'], vectors: [[0.9, 0], [0.8, 0], [0.5, 0], [0.6, 0]] },
+    { file: 'gamma.md', title: 'Gamma', texts: ['丙零 主证据', '丙一 邻句', '丙二 唯一剩余窗口'], vectors: [[0.8, 0], [0.7, 0], [0.4, 0]] },
+    { file: 'delta.md', title: 'Delta', texts: ['丁零 主证据', '丁一 邻句', '丁二 超出前3篇范围'], vectors: [[0.7, 0], [0.6, 0], [0.3, 0]] },
+  ];
+  const chunks = [];
+  const vectors = [];
+  const manifestDocs = {};
+  for (const spec of specs) {
+    const rel = `文献/${spec.file}`;
+    const raw = `# ${spec.title}\n\n${spec.texts.join('\n\n')}\n`;
+    fs.writeFileSync(path.join(kbroot, ...rel.split('/')), raw, 'utf8');
+    manifestDocs[rel] = { chunks: spec.texts.length, sha256: digest(raw) };
+    spec.texts.forEach((text, index) => {
+      chunks.push({ path: rel, title: spec.title, collection: '文献', startLine: 1 + index * 2, endLine: 1 + index * 2, text, offset: chunks.length, index });
+      vectors.push(...spec.vectors[index]);
+    });
+  }
+  const knowledge = new KnowledgeLibrary(kbroot);
+  await knowledge.refresh();
+  fs.writeFileSync(path.join(dir, 'chunks.json'), JSON.stringify(chunks));
+  fs.writeFileSync(path.join(dir, 'vectors.f32'), Buffer.from(new Float32Array(vectors).buffer));
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
+    version: 1, model: { id: 'Tiny', dim: 2, maxLength: 2 }, provider: 'test', nextOffset: chunks.length,
+    docs: manifestDocs,
+  }));
+  const baseOptions = {
+    dir, dim: 2, modelId: 'Tiny', maxLength: 2, provider: 'test', rerank: null,
+    embedTexts: async (items) => {
+      assert.equal(items.length, 1);
+      return Buffer.from(new Float32Array([1, 0]).buffer);
+    },
+    formatQuery: (query) => query,
+  };
+  const index = new EmbeddingIndex(knowledge, baseOptions);
+  assert.equal(index.supportingEvidenceWindows, 2);
+  assert.equal(index.supportingEvidenceScope, 3);
+  const options = { query: '主证据与补充条件', mode: 'semantic', limit: 4, expand_query: false };
+  const defaultResult = await index.search(options);
+  assert.equal(defaultResult.supporting_windows, 2);
+  assert.equal(defaultResult.supporting_scope, 3);
+  assert.equal(defaultResult.supporting_returned, 5);
+  assert.deepEqual(defaultResult.results.map((hit) => hit.path), ['文献/alpha.md', '文献/beta.md', '文献/gamma.md', '文献/delta.md']);
+  const alpha = defaultResult.results[0];
+  assert.deepEqual(alpha.evidence_context.map((item) => item.chunk_index), [0, 2]);
+  assert.deepEqual(alpha.supporting_evidence.map((item) => item.chunk_index), [3, 4]);
+  assert.deepEqual(alpha.supporting_evidence.map((item) => item.supporting_rank), [1, 2]);
+  assert.deepEqual(alpha.supporting_evidence.map((item) => item.supporting_score), [0.6, 0.3]);
+  assert.deepEqual(defaultResult.results[1].supporting_evidence.map((item) => item.chunk_index), [3, 2]);
+  assert.deepEqual(defaultResult.results[1].supporting_evidence.map((item) => item.supporting_score), [0.6, 0.5]);
+  assert.deepEqual(defaultResult.results[2].supporting_evidence.map((item) => item.chunk_index), [2]);
+  assert.equal(Object.prototype.hasOwnProperty.call(defaultResult.results[3], 'supporting_evidence'), false);
+  const allSupporting = defaultResult.results.flatMap((hit) => hit.supporting_evidence ?? []);
+  assert.equal(allSupporting.length, 5);
+  for (const item of allSupporting) {
+    assert.equal(item.schema, 'workspace-evidence-v1');
+    assert.equal(item.path, defaultResult.results.find((hit) => hit.supporting_evidence?.includes(item)).path);
+    assert.equal(item.supporting_method, 'same_document_dense_complement');
+    assert.equal(item.chunk_sha256, digest(item.text));
+    assert.equal(item.source_sha256, digest(knowledge.docs.get(item.path).raw));
+    assert.equal(item.truncated, false);
+  }
+  const noWindows = await index.search({ ...options, supporting_windows: 0 });
+  assert.deepEqual(noWindows.results.map((hit) => hit.path), ['文献/alpha.md', '文献/beta.md', '文献/gamma.md', '文献/delta.md']);
+  assert.equal(noWindows.supporting_returned, 0);
+  assert.equal(noWindows.results.every((hit) => !Object.prototype.hasOwnProperty.call(hit, 'supporting_evidence')), true);
+  const oneWindow = await index.search({ ...options, supporting_windows: 1 });
+  assert.equal(oneWindow.supporting_returned, 3);
+  assert.deepEqual(oneWindow.results.slice(0, 3).map((hit) => hit.supporting_evidence.map((item) => item.chunk_index)), [[3], [3], [2]]);
+  await assert.rejects(() => index.search({ ...options, supporting_windows: 4 }), /supporting_windows/);
+  assert.throws(() => new EmbeddingIndex(knowledge, { ...baseOptions, supportingEvidenceWindows: 4 }), /supportingEvidenceWindows/);
+  assert.throws(() => new EmbeddingIndex(knowledge, { ...baseOptions, supportingEvidenceScope: 0 }), /supportingEvidenceScope/);
+  const service = new IngestService(knowledge, { workspaceRoot: root, packageDir: pluginDir });
+  assert.equal(service.embedding.supportingEvidenceWindows, 2);
+  assert.equal(service.embedding.supportingEvidenceScope, 3);
+  assert.throws(() => new IngestService(knowledge, { workspaceRoot: root, packageDir: pluginDir, reranker: { supportingWindows: 4 } }), /supportingWindows/);
 });
 
 await check('knowledge browser: local import job reports progress and indexes only when documents changed', async () => {
@@ -1177,9 +1334,13 @@ await check('browser client: ModuleLoader factory registers sidebar entry and ma
   assert.equal(code.includes("h('div', { className: 'wl-searchwait', role: 'status', 'aria-live': 'polite' }"), true);
   assert.equal(code.includes("className: 'wl-searchwait wl-searchfail', role: 'alert'"), true);
   assert.equal(code.includes('const allCss = CSS + LIST_CSS + SEARCH_CSS;'), true);
-  assert.equal(code.includes('function EvidenceDetails({ evidence, context })'), true);
+  assert.equal(code.includes('function EvidenceDetails({ evidence, context, match, supporting })'), true);
   assert.equal(code.includes('相邻上下文 ${adjacent.length} 片'), true);
-  assert.equal((code.match(/h\(EvidenceDetails, \{ evidence: doc\.evidence, context: doc\.evidence_context \}\)/g) || []).length, 2);
+  assert.equal((code.match(/h\(EvidenceDetails, \{ evidence: doc\.evidence, context: doc\.evidence_context, match: doc\.evidence_match, supporting: doc\.supporting_evidence \}\)/g) || []).length, 2);
+  assert.equal(code.includes("className: 'wl-evidence-hit'"), true);
+  assert.equal(code.includes("matched && matched.source === 'context' && item.chunk_index === matched.chunk_index"), true);
+  assert.equal(code.includes("matched && matched.source === 'supporting' && item.chunk_index === matched.chunk_index"), true);
+  assert.equal(code.includes("'data-supporting-rank': item.supporting_rank"), true);
   assert.equal(/RAG|AI 问答|生成答案/.test(code), false);
   const loaded = [];
   const doc = { getElementById() { return null; }, createElement() { return { textContent: '' }; }, head: { appendChild() {} } };
@@ -1269,13 +1430,30 @@ await check('browser client: ModuleLoader factory registers sidebar entry and ma
   assert.equal(typeof registrations[1].component, 'function');
 });
 
+await check('browser modal: runtime heartbeat props do not reload an open document or reset its preview scroll', () => {
+  const code = fs.readFileSync(path.join(pluginDir, 'client.js'), 'utf8');
+  const start = code.indexOf('function DocumentModal(');
+  const end = code.indexOf('function ImportDialog(', start);
+  assert.equal(start > 0 && end > start, true);
+  const modalCode = code.slice(start, end);
+  // Document fetching/reset must only react to a different document id.
+  assert.equal(modalCode.includes("const names = collections.map((item) => item.name)"), false);
+  assert.equal(modalCode.includes('latestDialogProps.current.collections.map((item) => item.name)'), true);
+  assert.equal((modalCode.match(/\}, \[id\]\);/g) || []).length, 1);
+  assert.equal(modalCode.includes('}, [id, collections]);'), false);
+  // The keyboard/body-lock effect also stays mounted for the dialog lifetime.
+  assert.equal(modalCode.includes('}, [onClose]);'), false);
+  assert.equal(modalCode.includes('latestDialogProps.current.onClose()'), true);
+  assert.equal(modalCode.includes('setDetail(null); setError(\'\'); setMessage(null);'), true);
+});
+
 await check('knowledge browser: imported docs keep originals from their own source_root', async () => {
   const root = tempDir('source-root');
   const rel = '文献/05_活性材料与含能结构/外部导入样例.md';
   const state = path.join(root, 'DSHKnowledge', '.workspace-library');
   const target = path.join(root, 'DSHKnowledge', 'knowledge', ...rel.split('/'));
   const sourceRoot = path.join(root, '其他来源', '外部文献');
-  const sourceFile = path.join(sourceRoot, '外部导入样例_附录.pdf');
+  const sourceFile = path.join(sourceRoot, '外部导入样例_匿名.pdf');
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.mkdirSync(sourceRoot, { recursive: true });
   fs.mkdirSync(path.join(state, 'embedding-nemotron'), { recursive: true });
@@ -1286,7 +1464,7 @@ await check('knowledge browser: imported docs keep originals from their own sour
     categories: [{ name: '05_活性材料与含能结构', total: 1, legacy: 0, new: 1 }],
     items: [{
       rel, pages: 8, chars: 9000, kind: 'imported', source_kind: 'pdf',
-      source_root: sourceRoot, source_rel: '外部导入样例_附录.pdf', batch: 'external-refs-sample',
+      source_root: sourceRoot, source_rel: '外部导入样例_匿名.pdf', batch: 'external-refs-2026-12-22',
     }],
   }), 'utf8');
   fs.writeFileSync(path.join(state, 'import-manifest.json'), JSON.stringify({ sources: {} }), 'utf8');
@@ -1373,10 +1551,126 @@ await check('citation quality: numeric citations are mapped to claims, ignore co
     dim: 2, formatQuery: (query) => query,
     embedTexts: async () => Buffer.from(new Float32Array([1, 0, 1, 0]).buffer),
   };
-  const semantic = await checkCitations({ answer: '无关键词重合[1]。', query: '语义测试', results, requestedMode: 'hybrid', embedding: fakeEmbedding });
+  const semantic = await checkCitations({
+    answer: '语义近似结果[1]。', query: '语义测试', requestedMode: 'hybrid', embedding: fakeEmbedding,
+    results: [{ path: '测试/语义.md', title: '语义', line: 1, snippet: '材料试验显示出明显变化。' }],
+  });
   assert.equal(semantic.citations[0].semantic_similarity, 1);
   assert.equal(semantic.citations[0].assessment, 'strong_overlap');
   await assert.rejects(() => checkCitations({ answer: '   ', query: 'x', results }), /answer/);
+});
+
+await check('evidence sentence locator: exact quotes and line offsets, context support, numeric and polarity guards', async () => {
+  const primaryText = '前言介绍材料的背景。\n活性破片在高速撞击下发生化学反应并释放能量。\n该活性破片的射速可调节至每分钟1200发，在同类试验中表现稳定。';
+  const evidence = {
+    schema: 'workspace-evidence-v1', path: '测试/材料.md', chunk_index: 2, start_line: 10, end_line: 12, text: primaryText,
+  };
+  const contextText = '玄武岩纤维增强铝基复合材料界面的结合机理主要包括机械啮合与化学键合。下一段讨论其他工艺。';
+  const context = {
+    schema: 'workspace-evidence-v1', path: '测试/材料.md', chunk_index: 3, start_line: 44, end_line: 44, text: contextText,
+  };
+  const result = { path: '测试/材料.md', title: '材料', line: 11, snippet: primaryText, evidence, evidence_context: [context] };
+  const grounded = matchEvidenceSpans('活性破片高速撞击是否发生化学反应', result);
+  assert.equal(grounded.status, 'matched');
+  assert.equal(grounded.source, 'primary');
+  assert.equal(grounded.quote, '活性破片在高速撞击下发生化学反应并释放能量。');
+  assert.equal(grounded.start_line, 11);
+  assert.equal(grounded.end_line, 11);
+  assert.equal(primaryText.slice(grounded.start_char, grounded.end_char), grounded.quote);
+  assert.equal(grounded.numeric_consistent, null);
+  assert.equal(grounded.negation_conflict, null);
+  const adjacent = matchEvidenceSpans('玄武岩纤维增强铝基复合材料的界面结合机理是什么', result);
+  assert.equal(adjacent.source, 'context');
+  assert.equal(adjacent.chunk_index, 3);
+  assert.equal(adjacent.start_line, 44);
+  assert.equal(adjacent.end_line, 44);
+  assert.equal(contextText.slice(adjacent.start_char, adjacent.end_char), adjacent.quote);
+  assert.equal(adjacent.quote.startsWith('玄武岩纤维增强铝基复合材料界面的结合机理'), true);
+  const supportingText = '另一段补充证据指出石墨烯涂层耐蚀温度达到650摄氏度。后续试验仍在进行。';
+  const supporting = {
+    schema: 'workspace-evidence-v1', path: '测试/材料.md', chunk_index: 8, start_line: 88, end_line: 89, text: supportingText,
+  };
+  const supplemented = { ...result, supporting_evidence: [supporting] };
+  const supportMatch = matchEvidenceSpans('石墨烯涂层耐蚀温度是否达到650摄氏度', supplemented);
+  assert.equal(supportMatch.status, 'matched');
+  assert.equal(supportMatch.source, 'supporting');
+  assert.equal(supportMatch.chunk_index, 8);
+  assert.equal(supportMatch.start_line, 88);
+  assert.equal(supportMatch.end_line, 88);
+  assert.equal(supportingText.slice(supportMatch.start_char, supportMatch.end_char), supportMatch.quote);
+  assert.equal(supportMatch.numeric_consistent, true);
+  const supportingChecked = await checkCitations({
+    answer: '石墨烯涂层的耐蚀温度达到650摄氏度。[1]', query: '石墨烯涂层耐蚀温度达到650摄氏度',
+    requestedMode: 'lexical', results: [supplemented],
+  });
+  assert.equal(supportingChecked.citations[0].evidence_match.source, 'supporting');
+  assert.equal(supportingChecked.citations[0].evidence_match.numeric_consistent, true);
+  assert.equal(supportingChecked.citations[0].assessment, 'strong_overlap');
+  const polarity = await checkCitations({
+    answer: '活性破片在低速撞击下不会发生反应并保持稳定。[1]', query: '测试', requestedMode: 'lexical', results: [result],
+  });
+  assert.equal(polarity.citations[0].evidence_match.negation_conflict, true);
+  assert.equal(polarity.citations[0].evidence_match.query_negated, true);
+  assert.equal(polarity.citations[0].evidence_match.evidence_negated, false);
+  assert.equal(polarity.citations[0].assessment, 'weak_or_unsupported');
+  assert.match(polarity.citations[0].match_warning, /肯定\/否定/);
+  const wrongNumber = await checkCitations({
+    answer: '活性破片以每分钟3500发的射速发射。[1]', query: '测试', requestedMode: 'lexical', results: [result],
+  });
+  assert.equal(wrongNumber.citations[0].evidence_match.numeric_consistent, false);
+  assert.deepEqual(wrongNumber.citations[0].evidence_match.missing_numbers, ['3500']);
+  assert.equal(wrongNumber.citations[0].assessment, 'weak_or_unsupported');
+  assert.match(wrongNumber.citations[0].match_warning, /3500/);
+  const rightNumber = await checkCitations({
+    answer: '活性破片的射速可调节至每分钟1200发。[1]', query: '活性破片的射速可调节至每分钟1200发', requestedMode: 'lexical', results: [result],
+  });
+  assert.equal(rightNumber.citations[0].evidence_match.numeric_consistent, true);
+  assert.equal(rightNumber.citations[0].evidence_match.quote.includes('1200'), true);
+  assert.equal(rightNumber.citations[0].assessment, 'strong_overlap');
+  const fallback = await checkCitations({
+    answer: '结论一[1]。', query: '结论一', requestedMode: 'lexical',
+    results: [{ path: '测试/旧证据.md', snippet: '结论一' }],
+  });
+  assert.equal(fallback.citations[0].evidence_match.source, 'snippet');
+  assert.equal(fallback.citations[0].evidence_match.quote, '结论一');
+});
+
+await check('trust guards: recompute explicit percentages and flag cross-source numeric disagreement', async () => {
+  const wrong = checkArithmeticClaims('原文称孔径由 30.73 mm 增至 36.89 mm，增大 28.0%。');
+  assert.equal(wrong.checked, 1);
+  assert.equal(wrong.mismatches, 1);
+  assert.equal(wrong.checks[0].computed_percent, 20.0456);
+  assert.equal(wrong.checks[0].status, 'mismatch');
+  assert.equal(checkArithmeticClaims('从 200 mm 增至 220 mm，增大 10.0%。').mismatches, 0);
+  assert.equal(checkArithmeticClaims('由 100 mm 降至 80 mm，降低 20%。').mismatches, 0);
+  assert.equal(checkArithmeticClaims('温度从 25°C 升至 30°C，提高 20%。').mismatches, 0);
+  assert.equal(checkArithmeticClaims('数值从 100 增至 120，却称降低 16.7%。').checks[0].direction_conflict, true);
+  assert.equal(checkArithmeticClaims('该材料导热系数提高 20%，但未给出前后数值。').checked, 0);
+
+  const sentence = '10 mm 厚 UHMWPE 板的弹道极限约为 330 m/s。';
+  const alternative = '相同 10 mm 厚 UHMWPE 板的弹道极限约为 820 m/s。';
+  const first = { path: '测试/计算.md', title: '计算', line: 5, snippet: sentence, evidence: { schema: 'workspace-evidence-v1', path: '测试/计算.md', chunk_index: 0, start_line: 5, end_line: 5, text: sentence } };
+  const second = { path: '测试/实验.md', title: '实验', line: 9, snippet: alternative, evidence: { schema: 'workspace-evidence-v1', path: '测试/实验.md', chunk_index: 0, start_line: 9, end_line: 9, text: alternative } };
+  const conflictResult = await checkCitations({
+    answer: '10 mm 厚 UHMWPE 板的弹道极限约为 330 m/s。[1]', query: '10 mm UHMWPE 板弹道极限',
+    results: [first, second], requestedMode: 'lexical',
+  });
+  assert.equal(conflictResult.citations[0].numeric_source_conflicts.length, 1);
+  assert.equal(conflictResult.citations[0].numeric_source_conflicts[0].other_source, 2);
+  assert.match(conflictResult.citations[0].numeric_source_conflicts[0].other_value, /820/);
+  assert.equal(conflictResult.citations[0].assessment, 'partial_overlap');
+  assert.equal(conflictResult.trust_checks.status, 'manual_review_required');
+  assert.equal(conflictResult.trust_checks.arithmetic.mismatches, 0);
+  assert.equal(numericEvidenceConflicts('无数字的陈述', 1, [first, second]).length, 0);
+  assert.equal(numericEvidenceConflicts('板弹道极限约为 330 m/s', 1, [{ ...first, snippet: '板弹道极限约为 330 m/s。', evidence: undefined }, { ...second, snippet: '板弹道极限约为 330 m/s，误差范围内一致。', evidence: undefined }]).length, 0);
+
+  const arithmeticResult = await checkCitations({
+    answer: '原文称孔径由 30.73 mm 增至 36.89 mm，增大 28.0%。[1]', query: '孔径 30.73 36.89',
+    results: [{ path: '测试/原文.md', title: '原文', line: 7, snippet: '原文称孔径由 30.73 mm 增至 36.89 mm，增大 28.0%。' }], requestedMode: 'lexical',
+  });
+  assert.equal(arithmeticResult.trust_checks.arithmetic.mismatches, 1);
+  assert.match(arithmeticResult.citations[0].arithmetic_warning, /20\.0456|20\.05/);
+  assert.equal(arithmeticResult.trust_checks.status, 'manual_review_required');
 });
 
 await check('index diagnostics: validates vectors and detects stale and duplicate chunks without mutation', async () => {
