@@ -1,3 +1,14 @@
+## [2.0.2] - 2026-12-24 — 本地发布候选补丁（尚未公开推送、打标签或发布）
+
+### Fixed
+
+- 修复嵌入/重排模型 worker 在 Windows 上启动失败：`nemotron_embed_service.py` 报 `FileNotFoundError: No usable temporary directory found ...` 并退出 code=1，界面显示「加载失败」。新增 `src/worker-env.js` 的 `pythonWorkerEnv(stateDir, extra, base)`，把模型 worker 和 `runWorker` 的 `TEMP`/`TMP`/`TMPDIR` 统一指向工作区内可写的 `DSHKnowledge/.workspace-library/tmp/python-workers`，不再依赖继承的系统临时目录。嵌入、重排常驻 worker 与一次性 CLI worker 全部生效。
+- 新增 worker 环境回归：验证覆盖继承的不可用 TEMP/TMP/TMPDIR、保留其它环境变量、私有目录自动创建，以及 model-runtime/ingest-service 均使用该 helper。
+
+### Verification
+
+- `test/run.mjs` **32 passed / 0 failed**；热重载后 UIA 实测嵌入模型「运行中 · 已加载常驻 · torch-cuda-bf16 · 2,437 篇 / 78,871 块」，重排模型「运行中 · 已加载常驻 · 候选前 50 条 · 最长 4,096 tokens」；真实 semantic 检索返回结果（2,110 ms）。
+
 ## [2.0.1] - 2026-12-24 — 本地发布候选补丁（尚未公开推送、打标签或发布）
 
 ### Fixed

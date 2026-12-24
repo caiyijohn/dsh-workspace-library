@@ -24,6 +24,7 @@ const { KnowledgeBrowser, registerKnowledgeBrowser, runtimeFromStatus, failedRun
 const { DocumentManager } = await import(pathToFileURL(path.join(pluginDir, 'src', 'document-manager.js')).href);
 const { EmbeddingIndex, selectBalancedShortlist } = await import(pathToFileURL(path.join(pluginDir, 'src', 'embedding-index.js')).href);
 const { IngestService } = await import(pathToFileURL(path.join(pluginDir, 'src', 'ingest-service.js')).href);
+const { pythonWorkerEnv } = await import(pathToFileURL(path.join(pluginDir, 'src', 'worker-env.js')).href);
 const { expandQuery } = await import(pathToFileURL(path.join(pluginDir, 'src', 'query-expansion.js')).href);
 const { buildBrowserCache } = await import(pathToFileURL(path.join(pluginDir, 'scripts', 'build-knowledge-browser-cache.mjs')).href);
 const { extractCitedClaims, checkCitations, diagnoseKnowledgeIndex, matchEvidenceSpans, checkArithmeticClaims, numericEvidenceConflicts } = await import(pathToFileURL(path.join(pluginDir, 'src', 'knowledge-quality.js')).href);
@@ -417,6 +418,25 @@ await check('plugin entry: injects provider, tools and policy against a temp wor
   const kb = await ctx.tools.list.find((tool) => tool.name === 'workspace_knowledge').execute({ action: 'create', title: 'Live KB', content: 'Live knowledge body.' }, {});
   assert.equal(kb.path, '通用/Live KB.md');
   assert.equal(fs.readFileSync(path.join(knowledgeRoot, '通用', 'Live KB.md'), 'utf8').includes('Live knowledge body.'), true);
+});
+
+await check('worker environment: Python/model workers get a writable private temp directory instead of relying on ambient TEMP', () => {
+  const state = tempDir('worker-env');
+  const inherited = { TEMP: 'Z:\\unusable-temp', TMP: 'Z:\\unusable-temp', TMPDIR: 'Z:\\unusable-temp', KEEP_ME: 'yes' };
+  const env = pythonWorkerEnv(state, { PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' }, inherited);
+  const expected = path.join(state, 'tmp', 'python-workers');
+  assert.equal(env.TEMP, expected);
+  assert.equal(env.TMP, expected);
+  assert.equal(env.TMPDIR, expected);
+  assert.equal(env.KEEP_ME, 'yes');
+  assert.equal(env.PYTHONUTF8, '1');
+  assert.equal(fs.existsSync(expected), true);
+  assert.equal(fs.statSync(expected).isDirectory(), true);
+  assert.throws(() => pythonWorkerEnv(''), /stateDir/);
+  const runtimeCode = fs.readFileSync(path.join(pluginDir, 'src', 'model-runtime.js'), 'utf8');
+  const ingestCode = fs.readFileSync(path.join(pluginDir, 'src', 'ingest-service.js'), 'utf8');
+  assert.equal(runtimeCode.includes("env: pythonWorkerEnv(this.ingest.stateDir, { PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' })"), true);
+  assert.equal(ingestCode.includes("env: pythonWorkerEnv(this.stateDir, { PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' })"), true);
 });
 
 await check('knowledge browser: runtime status distinguishes ready, degraded and failed services', () => {

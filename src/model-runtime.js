@@ -14,6 +14,8 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 
+import { pythonWorkerEnv } from './worker-env.js';
+
 const DEFAULT_IDLE_MS = 5 * 60 * 1000;
 const WORKER_READY_TIMEOUT_MS = 3 * 60 * 1000;
 const MINERU_READY_TIMEOUT_MS = 3 * 60 * 1000;
@@ -243,7 +245,9 @@ export class ModelRuntime {
       let child;
       try {
         child = spawn(python, ['-X', 'utf8', script, ...args], {
-          windowsHide: true, env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }, stdio: ['pipe', 'pipe', 'pipe'],
+          windowsHide: true,
+          env: pythonWorkerEnv(this.ingest.stateDir, { PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }),
+          stdio: ['pipe', 'pipe', 'pipe'],
         });
       } catch (error) { worker.state = 'error'; worker.error = errorText(error); reject(error); return; }
       worker.child = child; worker.pid = child.pid;

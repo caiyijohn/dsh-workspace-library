@@ -8,6 +8,7 @@ import path from 'node:path';
 import { sanitizeCollectionName, sanitizeDocFilename } from './knowledge-library.js';
 import { EmbeddingIndex, QUERY_INSTRUCTION } from './embedding-index.js';
 import { ModelRuntime } from './model-runtime.js';
+import { pythonWorkerEnv } from './worker-env.js';
 
 export const INGEST_VERSION = 'extract-v2';
 export const SUPPORTED_EXTENSIONS = ['.pdf', '.docx', '.pptx', '.xlsx', '.xlsm', '.html', '.htm', '.xhtml', '.csv', '.tsv', '.txt', '.text', '.log', '.md'];
@@ -225,7 +226,7 @@ export class IngestService {
       let timedOut = false;
       const child = spawn(python, ['-X', 'utf8', script, ...args], {
         windowsHide: true,
-        env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
+        env: pythonWorkerEnv(this.stateDir, { PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }),
       });
       const timer = setTimeout(() => { timedOut = true; try { child.kill(); } catch { /* already gone */ } }, timeoutMs);
       child.stdout.on('data', (chunk) => { if (stdout.length < 2000000) stdout += chunk.toString('utf8'); });
