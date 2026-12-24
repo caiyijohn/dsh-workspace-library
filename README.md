@@ -2,7 +2,7 @@
 
 一个面向 **DeepSeek Harness（DSH）** 的本地优先插件：把全局技能、Markdown 知识库、文献导入和本地检索放在可配置的工作区中，并提供原生知识库浏览器。
 
-> 当前候选版本：**1.19.0-rc.2**（发布候选，非正式版；Windows / DSH `0.3.0-rc.4` 基线已验证，候选在 `0.3.0-rc.5` 的工具加载与可访问性级界面交互已验证，像素截图与完整鼠标走查仍待补）。源码与下载见 [GitHub 仓库](https://github.com/caiyijohn/dsh-workspace-library) 和 [Releases](https://github.com/caiyijohn/dsh-workspace-library/releases)。
+> 当前版本：**2.0.0 本地发布候选**（非正式版；尚未推送、打标签或公开发布。旧的 `1.19.0-rc.*` 为本轮开发候选，其中 `1.19.0-rc.5` 是升级前备份基线）。源码与历史下载见 [GitHub 仓库](https://github.com/caiyijohn/dsh-workspace-library) 和 [Releases](https://github.com/caiyijohn/dsh-workspace-library/releases)。
 > 可选模型、Python 环境和用户知识库**不包含**在发布包中。本版本通过 GitHub 公开分享，尚未发布到 npm registry 或 DSH 插件市场索引。
 
 ## 它能做什么
@@ -11,6 +11,8 @@
 - **工作区知识库**：`workspace_knowledge` 管理 `<root>/DSHKnowledge/knowledge/<collection>/*.md`，支持跨会话检索、阅读和保存新知识。
 - **本地文献导入**：`workspace_ingest` 在本机把 PDF、Word、PowerPoint、Excel、HTML、CSV/TSV、TXT、Markdown 转为 Markdown；源文件只读，支持增量、冲突保护、去重和问题清单。
 - **原生知识库浏览器**：侧栏「知识库」提供集合、分类、格式与全文筛选、卡片/列表视图、摘要、详情和打开原始文件。「新增知识」支持选文件或整个文件夹；详情「管理」可移动或确认删除知识库副本。
+- **检索词高亮与匹配徽标（v2.0.0 本地候选）**：关键词搜索以及已提交的语义/混合结果会在标题、摘要中高亮真实字面查询词；保留 `LS-DYNA`、`C++`、`Al/PTFE`、`3.5` 等符号/数字，中文按词与短语、不逐字、不点亮停用词。纯语义召回不伪造高亮。结果标为「词面命中」或「语义召回」，说明字面命中只是文字定位、语义召回只是候选，不是证据充分或事实成立的证明。页首显示取自包的插件版本号 `v2.0.0`，展开证据时可看到“检索筛查只定位原文、不是语义蕴含或事实证明”的常驻提示。
+- **2.0.0 迁移无需重建数据**：没有索引、Markdown、缓存、配置或证据 schema 变化；新增 overview `version` 为只读附加字段，旧端可忽略，新前端在旧端缺字段时不猜测版本号。细节见 [迁移与行为说明](docs/MIGRATION-2.0.md)。
 - **从徽标直接筛选**：点击卡片或列表中的分类标签、集合徽标，查看全部同标签或同集合文档；不误触发详情或原文打开。
 - **多种检索入口**：浏览器支持本地关键词、真实语义与混合检索；聊天工具默认共用中英双语的混合检索栈，并根据索引状态如实提示结果或降级。
 - **可点击本地引用**：`workspace_knowledge search` 与 `workspace_ingest search` 的每个命中直接附带 `点击定位原文` 的 DSH 本地 Markdown 链接（带 `#L行号`），在回答中复制它即可点击并在 DSH 右侧预览原文；裸 `[n]` 不会自动变成链接。
@@ -26,7 +28,7 @@
 | 项目 | 要求 |
 | --- | --- |
 | 操作系统 | Windows 10/11（`os: ["win32"]`）；原生文件选择、OCR 和本地运行时依赖 Windows |
-| DSH | `engines.dsh: ^0.3.0-rc.4`；本版本在 `0.3.0-rc.4` 验证 |
+| DSH | `engines.dsh: ^0.3.0-rc.4`；2.0.0 本地候选在 `0.3.0-rc.5` 重载验收，历史候选在 `0.3.0-rc.4` 验证 |
 | Node.js | 核心 JS 不依赖 npm 运行时包；开发验证使用 Node 24 |
 | 可选 Python | 仅完整文档抽取、嵌入、重排、OCR 需要；模型和依赖需单独准备 |
 
@@ -34,14 +36,14 @@
 
 ## 安装与首次配置
 
-从 [GitHub Releases](https://github.com/caiyijohn/dsh-workspace-library/releases) 下载 `dsh-workspace-library-1.18.0.tgz`，或在已安装 DSH 且可访问 GitHub 的终端中使用插件命令（将 `web` 换成你自己的 profile）：
+2.0.0 尚在本地候选验收，未发布下载链接；生成候选包后可从本地安装 `dsh-workspace-library-2.0.0.tgz`。已公开发布的历史版本见 [GitHub Releases](https://github.com/caiyijohn/dsh-workspace-library/releases)。在已安装 DSH 的终端中可用插件命令安装本地候选（将 `web` 换成你自己的 profile）：
 
 ```powershell
 # 方式一：直接安装 GitHub 源码（跟随默认分支）
 dsh plugin --profile web add github:caiyijohn/dsh-workspace-library
 
 # 方式二：安装下载好的 Release 包，路径按实际位置替换
-dsh plugin --profile web add D:\Downloads\dsh-workspace-library-1.18.0.tgz
+dsh plugin --profile web add D:\Downloads\dsh-workspace-library-2.0.0.tgz
 ```
 
 插件市场索引不是 DSH 内置功能，因此目前不能在官方发现页直接搜索安装；`npm` 上也可能尚无同名包。
@@ -199,3 +201,5 @@ npm run test:ingest
 - 发布检查表：[docs/PUBLISHING.md](docs/PUBLISHING.md)
 
 **v1.19.0-rc.2 弃答/无引用质量守卫（2026-12-24，Asia/Shanghai）：** `cite_check` 在 `citations_found=0` 时不再简单等同于“未触发规则”：显式证据不足、无法确认或请求补充限定的弃答句记录 `abstention_detected=true` 且不误报；看似确定的完全无引用断言会 `manual_review_required`，警告“cite_check 未审查任何陈述”。这只是措辞启发式，不证明答案正确、弃答必要或事实蕴含。独立 54 用例复跑 47 通过、7 边界、0 疑似缺陷；`test/run.mjs` **31 passed / 0 failed**。未推送、未打标签、未正式发布。
+
+**v2.0.0 本地发布候选验收记录（2026-12-24，Asia/Shanghai）：** client.js 新增真实查询词字面高亮（React 文本节点与 <mark>，不使用 dangerouslySetInnerHTML）、远程结果的「词面命中 / 语义召回」徽标及说明、证据区常驻筛查提示，并在 eyebrow 显示来自安装包 overview 的版本号 v2.0.0。src/knowledge-browser.js 的 overview 只读新增 version；没有改动文档、缓存、证据 schema、索引或检索排序。node --check client.js 及 node test/run.mjs **31 passed / 0 failed**。活动插件禁用→启用重载后 UIA 实测页面版本徽章为 v2.0.0，关键词「活性破片」筛选出30篇并以列表显示，详情可打开并用 UIA Invoke.Invoke 关闭。CUA 截屏返回 WINDOW_CHANGED，GDI 截屏未取得 DSH 候选页面；像素级高亮外观、鼠标走查与发布包仍未验收，因此当前状态是本地候选而非正式版。发布包 `dsh-workspace-library-2.0.0.tgz` 已构建并做隔离解包验证（203,887 bytes；SHA-256 `8E37DD554B607FCC19D18BB927EACF39FA436BF776E777FD7296E4B66124294E`；解包核心31项、可选8项全部通过）。是否公开发布由用户决定。

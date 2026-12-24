@@ -21,6 +21,10 @@ import { DocumentManager } from './document-manager.js';
 export const API_PREFIX = '/api/workspace-library';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PREVIEW_CHARS = 20000;
+let PLUGIN_VERSION = '';
+try {
+  PLUGIN_VERSION = String(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version || '');
+} catch {}
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -243,7 +247,7 @@ export class KnowledgeBrowser {
     } catch (error) {
       runtime = failedRuntimeStatus(error);
     }
-    return { ...cache, runtime, preferences: await this.getPreferences() };
+    return { ...cache, version: PLUGIN_VERSION, runtime, preferences: await this.getPreferences() };
   }
 
   /**

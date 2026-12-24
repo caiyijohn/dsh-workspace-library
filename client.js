@@ -78,6 +78,13 @@ window.__ModuleLoader__.load({
 .wl-searchfail{border-color:rgba(224,75,90,.33);background:rgba(224,75,90,.055)}.wl-searchfail strong{color:#d14559}.wl-searchfail p{flex:1;overflow-wrap:anywhere}.wl-searchfail .wl-btn{flex:none}
 .wl-searchhint{background:color-mix(in srgb,var(--wl-accent) 4%,var(--wl-card))}.wl-searchhint>svg{flex:none;color:var(--wl-accent)}
 .wl-search-empty{padding:48px 20px}.wl-search-empty p{margin-bottom:0}.wl-search-empty .wl-btn{margin-top:15px}
+.wl-version{display:inline-flex;align-items:center;flex:none;border:1px solid color-mix(in srgb,var(--wl-accent) 30%,var(--wl-line));border-radius:999px;padding:2px 7px;background:color-mix(in srgb,var(--wl-card) 72%,transparent);color:var(--wl-accent);font-size:10px;line-height:1.3;font-weight:700;letter-spacing:.03em;text-transform:none;font-variant-numeric:tabular-nums;white-space:nowrap}
+.wl-term-hit{background:color-mix(in srgb,var(--wl-accent) 25%,transparent);color:inherit;padding:1px 2px;margin:0 -1px;border-radius:4px;box-shadow:inset 0 -1.5px 0 color-mix(in srgb,var(--wl-accent) 62%,transparent);font-weight:inherit}
+.wl-matchkind{display:inline-flex;align-items:center;flex:none;border:1px solid transparent;border-radius:999px;padding:2px 7px;font-size:10px;line-height:1.35;font-weight:650;white-space:nowrap;cursor:help}
+.wl-matchkind-lexical{color:var(--wl-accent);border-color:color-mix(in srgb,var(--wl-accent) 25%,var(--wl-line));background:color-mix(in srgb,var(--wl-accent) 8%,transparent)}
+.wl-matchkind-semantic{color:var(--wl-sub);border-color:var(--wl-line);border-style:dashed;background:transparent}
+.wl-card-badges{display:flex;align-items:center;gap:7px;min-width:0;overflow:hidden}
+.wl-evidence-caveat{margin:8px 0 0;padding:7px 9px;border-left:2px solid color-mix(in srgb,var(--wl-accent) 45%,var(--wl-line));border-radius:0 6px 6px 0;background:color-mix(in srgb,var(--wl-accent) 4%,transparent);font-size:11px;line-height:1.6;color:var(--wl-sub)}
 @media(max-width:1080px){.wl-searchrow{flex-wrap:wrap}.wl-searchbox{flex-basis:100%}}
 @media(max-width:470px){.wl-searchmodes{width:100%}.wl-searchmode{flex:1}.wl-searchbtn{flex:1}.wl-searchwarning{flex-direction:column;gap:2px}}
 @media(prefers-reduced-motion:reduce){.wl-searchmode{transition:none}}
@@ -173,6 +180,135 @@ window.__ModuleLoader__.load({
       return [...new Set(doc.tags || [])]
         .filter((tag) => tag && tag !== doc.domain && !isFileTypeTag(tag))
         .slice(0, limit);
+    }
+    const HIGHLIGHT_STOP_WORDS = new Set([
+      'a', 'an', 'the', 'of', 'to', 'in', 'on', 'for', 'and', 'or', 'is', 'are', 'was', 'were', 'be', 'by', 'with',
+      'as', 'at', 'from', 'that', 'this', 'it', 'its', 'what', 'which', 'how', 'why', 'when', 'where', 'who', 'does',
+      'do', 'did', 'about', 'into', 'than', 'then', '一些', '一种', '主要', '什么', '为什么', '为何', '如何', '怎样',
+      '怎么', '哪些', '哪个', '哪种', '哪里', '是否', '能否', '可否', '请问', '请', '介绍', '一下', '关于', '有关',
+      '以及', '或者', '并且', '但是', '因为', '所以', '如果', '那么', '我们', '你', '我', '它', '它们', '他们',
+      '可以', '需要', '应该', '有何', '有什么', '是多少', '多少', '哪些方面', '具体', '分别', '一些', '这种', '这些',
+      '那些', '其中', '相关', '对应', '对于', '通过', '进行', '对比', '比较', '分析', '说明', '解释', '谈谈', '论述',
+      '讨论', '列举', '总结', '归纳',
+    ]);
+    const HIGHLIGHT_STOP_CHARS = new Set([...'的 地 得 了 和 与 及 或 在 是 为 对 把 被 将 从 由 到 向 于 以 而 且 并 也 都 就 很 更 最 有 无 中 上 下 内 外 里 之 其 这 那 哪 何 吗 呢 啊 呀 吧 么 请']);
+    const escapeHighlightRegExp = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const isHighlightStopToken = (token) => {
+      const low = String(token || '').toLowerCase();
+      if (!low || HIGHLIGHT_STOP_WORDS.has(low)) return true;
+      return [...low].every((ch) => HIGHLIGHT_STOP_CHARS.has(ch));
+    };
+
+    /**
+     * Original query words for presentation only. English keeps case-insensitive
+     * literal tokens (including hyphens and symbols such as C++); Chinese uses
+     * Intl word segmentation, joins consecutive meaningful words into a phrase,
+     * and also keeps individual multi-character word tokens. Stop words/questions
+     * are boundaries so we don't turn a sentence into individually lit characters.
+     */
+    function queryHighlightTerms(query) {
+      const normalized = String(query ?? '').normalize('NFKC').trim();
+      if (!normalized) return [];
+      const found = new Set();
+      const add = (term) => {
+        const value = String(term || '').toLowerCase().trim();
+        if (!value || found.size >= 96) return;
+        found.add(value);
+      };
+      for (const raw of normalized.match(/[A-Za-z0-9][A-Za-z0-9+#./_-]*/g) || []) {
+        const term = raw.toLowerCase().replace(/[._/-]+$/g, '');
+        if (term && !HIGHLIGHT_STOP_WORDS.has(term)) add(term);
+      }
+      const wordLike = (segment) => /[\u3400-\u9fff\uf900-\ufaff]/u.test(segment);
+      if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+        const segmenter = new Intl.Segmenter('zh', { granularity: 'word' });
+        let phrase = '';
+        let phraseEnd = -1;
+        const flush = () => { if (phrase) add(phrase); phrase = ''; phraseEnd = -1; };
+        for (const part of segmenter.segment(normalized)) {
+          const raw = part.segment;
+          if (!part.isWordLike) { flush(); continue; }
+          const low = raw.toLowerCase();
+          if (isHighlightStopToken(low)) { flush(); continue; }
+          // ASCII terms were already collected above with their punctuation
+          // (C++, LS-DYNA, 3.5, MPa). Do not also add the Intl fragments C/LS/DYNA.
+          if (!wordLike(raw)) { flush(); continue; }
+          if (phrase && part.index !== phraseEnd) flush();
+          phrase += low;
+          phraseEnd = part.index + raw.length;
+          if ([...low].length >= 2) add(low);
+        }
+        flush();
+      } else {
+        for (const run of normalized.match(/[\u3400-\u9fff\uf900-\ufaff]+/g) || []) {
+          let phrase = '';
+          for (const ch of run) {
+            if (HIGHLIGHT_STOP_CHARS.has(ch)) { if (phrase) add(phrase); phrase = ''; }
+            else phrase += ch;
+          }
+          if (phrase) add(phrase);
+        }
+      }
+      return [...found];
+    }
+
+    /** Paint literal occurrences only. Never highlights an inferred synonym. */
+    function highlightSegments(text, terms) {
+      const source = String(text ?? '');
+      if (!source) return [];
+      const unique = [...new Set((terms || []).map((term) => String(term || '').toLowerCase()).filter(Boolean))]
+        .sort((a, b) => b.length - a.length);
+      if (!unique.length) return [{ text: source, match: false }];
+      const pattern = unique.map((term) => {
+        const head = /^[a-z0-9]/i.test(term) ? '(?<![a-z0-9])' : '';
+        const tail = /[a-z0-9]$/i.test(term) ? '(?![a-z0-9])' : '';
+        return `${head}${escapeHighlightRegExp(term)}${tail}`;
+      }).join('|');
+      let regex;
+      try { regex = new RegExp(pattern, 'gi'); } catch { return [{ text: source, match: false }]; }
+      const spans = [];
+      let match;
+      while ((match = regex.exec(source)) !== null) {
+        if (!match[0]) { regex.lastIndex += 1; continue; }
+        const start = match.index;
+        const end = start + match[0].length;
+        const previous = spans[spans.length - 1];
+        if (previous && start <= previous.end) previous.end = Math.max(previous.end, end);
+        else spans.push({ start, end });
+      }
+      if (!spans.length) return [{ text: source, match: false }];
+      const parts = [];
+      let cursor = 0;
+      for (const span of spans) {
+        if (span.start > cursor) parts.push({ text: source.slice(cursor, span.start), match: false });
+        parts.push({ text: source.slice(span.start, span.end), match: true });
+        cursor = span.end;
+      }
+      if (cursor < source.length) parts.push({ text: source.slice(cursor), match: false });
+      return parts;
+    }
+
+    function renderHighlightedText(text, terms) {
+      const source = String(text ?? '');
+      const parts = highlightSegments(source, terms);
+      if (!parts.some((part) => part.match)) return source;
+      return h(React.Fragment, null, ...parts.map((part, index) => part.match
+        ? h('mark', { key: `hit-${index}`, className: 'wl-term-hit' }, part.text)
+        : part.text));
+    }
+
+    const MATCH_KIND_HINT = {
+      lexical: '词面命中：标题或摘要中有与当前查询字面相同的词；高亮仅用于定位，不等于语义蕴含或事实证明。',
+      semantic: '语义召回：标题与摘要中未发现当前查询的字面词；这是向量或混合排序返回的语义候选，并非逐字命中证据。',
+    };
+    function matchKindForDoc(doc, terms) {
+      const visible = `${doc.title || ''}\n${doc.abstract || ''}`;
+      return highlightSegments(visible, terms).some((part) => part.match) ? 'lexical' : 'semantic';
+    }
+    function MatchKindBadge({ kind }) {
+      if (kind !== 'lexical' && kind !== 'semantic') return null;
+      return h('span', { className: `wl-matchkind wl-matchkind-${kind}`, 'data-match-kind': kind, title: MATCH_KIND_HINT[kind] },
+        kind === 'lexical' ? '词面命中' : '语义召回');
     }
     const RUNTIME_TONE = {
       ready: 'green', unavailable: 'red', disabled: 'orange', error: 'red', loading: 'yellow',
@@ -666,6 +802,7 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'wl-evidence', onClick: stop, onKeyDown: stop, style: { marginTop: 8, borderTop: '1px solid color-mix(in srgb, var(--wl-line) 70%, transparent)', paddingTop: 6 } },
         h('details', null,
           h('summary', { style: { cursor: 'pointer', color: 'var(--wl-accent)', fontSize: 12 } }, `核验证据 · 第 ${evidence.start_line}–${evidence.end_line} 行 · 完整片段 ${evidence.text.length} 字${supplements.length ? ` · 同文档补充 ${supplements.length} 片` : ''}${adjacent.length ? ` · 相邻上下文 ${adjacent.length} 片` : ''}${matchHint}`),
+          h('div', { className: 'wl-evidence-caveat', role: 'note' }, '检索词项与相似度只用于筛查和定位原文，不是语义蕴含或事实成立的证明；请结合原文判断。'),
           primaryMatched ? h('div', { className: 'wl-evidence-match-note', style: { ...label, color: 'var(--wl-accent)', fontWeight: 500 } }, `匹配原文 · 第 ${matched.start_line}–${matched.end_line} 行 · ${matched.matched_terms.slice(0, 8).join('、')}`) : null,
           h('pre', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'inherit', fontSize: 12, lineHeight: 1.65, margin: '8px 0 4px', padding: '10px 12px', borderRadius: 8, background: 'var(--wl-bg)', maxHeight: 320, overflow: 'auto' } }, paintEvidence(evidence.text, primaryMatched)),
           adjacent.map((item, index) => h('div', { key: `${item.chunk_index}-${index}` },
@@ -680,7 +817,7 @@ window.__ModuleLoader__.load({
           h('div', { style: { fontSize: 11, color: 'var(--wl-muted)', overflowWrap: 'anywhere' } }, `文档 ${String(evidence.source_sha256 || '').slice(0, 12)}… · 片段 ${String(evidence.chunk_sha256 || '').slice(0, 12)}… · ${evidence.truncated ? '片段有截断' : '完整未截断'}`)));
     }
 
-    function ListRow({ doc, openingId, onOpen, onOpenSource, onTag, onCollection }) {
+    function ListRow({ doc, openingId, onOpen, onOpenSource, onTag, onCollection, terms = [] }) {
       const tags = keywordTags(doc, 5);
       const domainText = doc.domain ? shortDomain(doc.domain) : doc.collection;
       const abstract = doc.abstract || '该文档暂无摘要节录，点击可查看正文预览。';
@@ -701,9 +838,10 @@ window.__ModuleLoader__.load({
             title: `点击查看集合「${doc.collection}」的全部文档`, 'aria-label': `搜索相同集合的文档：${doc.collection}`,
             onClick: (event) => { event.stopPropagation(); onCollection(doc.collection); },
           }, doc.collection),
-          tags.length ? h('div', { className: 'wl-row-tags', role: 'list', 'aria-label': '文档标签' }, tags.map((tag) => h('span', { key: tag, className: 'wl-tag', role: 'listitem' }, tag))) : null),
-        h('h3', { className: 'wl-row-title' }, doc.title),
-        h('p', { className: 'wl-row-abstract', title: abstract }, abstract),
+          tags.length ? h('div', { className: 'wl-row-tags', role: 'list', 'aria-label': '文档标签' }, tags.map((tag) => h('span', { key: tag, className: 'wl-tag', role: 'listitem' }, tag))) : null,
+          h(MatchKindBadge, { kind: doc._match_kind })),
+        h('h3', { className: 'wl-row-title' }, renderHighlightedText(doc.title, terms)),
+        h('p', { className: 'wl-row-abstract', title: abstract }, renderHighlightedText(abstract, terms)),
         h(EvidenceDetails, { evidence: doc.evidence, context: doc.evidence_context, match: doc.evidence_match, supporting: doc.supporting_evidence })),
       h('div', { className: 'wl-row-side' },
         h('span', { className: 'wl-row-meta' },
@@ -994,12 +1132,14 @@ window.__ModuleLoader__.load({
         }
         return rows;
       }, [docs, collection, domain, format, query, sort]);
+      const keywordHighlightTerms = useMemo(() => queryHighlightTerms(query), [query]);
+      const remoteHighlightTerms = useMemo(() => searchResult ? queryHighlightTerms(searchResult.query || query) : [], [searchResult, query]);
       const remoteRows = useMemo(() => {
         if (searchMode === 'keyword' || !searchResult) return [];
-        const rows = (searchResult.results || []).map((hit) => ({
-          ...hit,
-          abstract: String(hit.snippet || '').trim() || hit.abstract || '',
-        }));
+        const rows = (searchResult.results || []).map((hit) => {
+          const row = { ...hit, abstract: String(hit.snippet || '').trim() || hit.abstract || '' };
+          return { ...row, _match_kind: matchKindForDoc(row, remoteHighlightTerms) };
+        });
         if (sort === 'relevance') return rows;
         const compareText = (a, b) => String(a || '').localeCompare(String(b || ''), 'zh-CN');
         const compareDate = (a, b, newest) => {
@@ -1012,9 +1152,10 @@ window.__ModuleLoader__.load({
         return [...rows].sort((a, b) => sort === 'title' ? compareText(a.title, b.title)
           : sort === 'title_desc' ? compareText(b.title, a.title)
             : sort === 'newest' ? compareDate(a, b, true) : compareDate(a, b, false));
-      }, [searchMode, searchResult, sort]);
+      }, [searchMode, searchResult, sort, remoteHighlightTerms]);
       const isRemoteMode = searchMode !== 'keyword';
       const shown = isRemoteMode ? remoteRows : filtered.slice(0, limit);
+      const highlightTerms = isRemoteMode ? remoteHighlightTerms : keywordHighlightTerms;
       const hasFilter = collection !== 'all' || domain !== 'all' || format !== 'all' || query.trim() !== '';
       const clearFilters = () => {
         cancelRemoteSearch(); setSearchMode('keyword'); setSearchResult(null); setSearchError('');
@@ -1070,7 +1211,8 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'wl-root' }, h('div', { className: 'wl-shell' },
         h('header', { className: 'wl-hero' },
           h('div', { className: 'wl-hero-grid' }),
-          h('div', { className: 'wl-eyebrow' }, h('span', { className: 'wl-spark' }), 'Workspace Library · 本地知识中枢'),
+          h('div', { className: 'wl-eyebrow' }, h('span', { className: 'wl-spark' }), 'Workspace Library · 本地知识中枢',
+            data.version ? h('span', { className: 'wl-version', title: '当前使用的工作区知识库插件版本' }, `v${data.version}`) : null),
           h('div', { className: 'wl-title-row' },
             h('div', null, h('h1', null, '知识库浏览器'),
               h('p', { className: 'wl-hero-sub' }, '在一个安静的地方，检索、浏览并打开你沉淀下来的文献、手册与研究资料。')),
@@ -1163,29 +1305,31 @@ window.__ModuleLoader__.load({
                     ? '输入自然语言问题后按回车或点击搜索。语义检索会在当前集合、标签与格式范围内按语义相似度返回最相关的文档。'
                     : '输入关键词或自然语言问题后按回车或点击搜索。混合检索融合全文关键词、语义相似度与重排结果。')))
         ) : shown.length ? (view === 'list' ? h('div', { className: 'wl-list', 'aria-label': '知识文档列表' }, shown.map((doc) => h(ListRow, {
-          key: doc.id, doc, openingId, onOpen: setSelectedId, onOpenSource: openFromCard, onTag: browseByTag, onCollection: browseByCollection,
+          key: doc.id, doc, openingId, terms: highlightTerms, onOpen: setSelectedId, onOpenSource: openFromCard, onTag: browseByTag, onCollection: browseByCollection,
         }))) : h('div', { className: 'wl-grid' }, shown.map((doc) => h('article', {
           key: doc.id, className: 'wl-card', tabIndex: 0, role: 'button', 'aria-label': `查看文档详情：${doc.title}`,
           onClick: () => setSelectedId(doc.id),
           onKeyDown: (event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setSelectedId(doc.id); } },
         },
         h('div', { className: 'wl-card-top' },
-          h('button', {
-            type: 'button', className: 'wl-badge wl-badge-btn',
-            title: `点击查看标签「${shortDomain(doc.domain || doc.collection)}」的全部文档`, 'aria-label': `搜索相同标签的文档：${shortDomain(doc.domain || doc.collection)}`,
-            onClick: (event) => { event.stopPropagation(); browseByTag(doc); },
-          }, doc.domain ? shortDomain(doc.domain) : doc.collection),
-          h('button', {
-            type: 'button', className: 'wl-badge neutral wl-badge-btn',
-            title: `点击查看集合「${doc.collection}」的全部文档`, 'aria-label': `搜索相同集合的文档：${doc.collection}`,
-            onClick: (event) => { event.stopPropagation(); browseByCollection(doc.collection); },
-          }, doc.collection)),
-        h('h3', null, doc.title),
+          h('div', { className: 'wl-card-badges' },
+            h('button', {
+              type: 'button', className: 'wl-badge wl-badge-btn',
+              title: `点击查看标签「${shortDomain(doc.domain || doc.collection)}」的全部文档`, 'aria-label': `搜索相同标签的文档：${shortDomain(doc.domain || doc.collection)}`,
+              onClick: (event) => { event.stopPropagation(); browseByTag(doc); },
+            }, doc.domain ? shortDomain(doc.domain) : doc.collection),
+            h('button', {
+              type: 'button', className: 'wl-badge neutral wl-badge-btn',
+              title: `点击查看集合「${doc.collection}」的全部文档`, 'aria-label': `搜索相同集合的文档：${doc.collection}`,
+              onClick: (event) => { event.stopPropagation(); browseByCollection(doc.collection); },
+            }, doc.collection)),
+          h(MatchKindBadge, { kind: doc._match_kind })),
+        h('h3', null, renderHighlightedText(doc.title, highlightTerms)),
         (() => {
           const tags = keywordTags(doc, 5);
           return tags.length ? h('div', { className: 'wl-tags', role: 'list', 'aria-label': '文档标签' }, tags.map((tag) => h('span', { key: tag, className: 'wl-tag', role: 'listitem' }, tag))) : null;
         })(),
-        h('p', { className: 'wl-abstract' }, doc.abstract || '该文档暂无摘要节录，点击可查看正文预览。'),
+        h('p', { className: 'wl-abstract' }, renderHighlightedText(doc.abstract || '该文档暂无摘要节录，点击可查看正文预览。', highlightTerms)),
         h(EvidenceDetails, { evidence: doc.evidence, context: doc.evidence_context, match: doc.evidence_match, supporting: doc.supporting_evidence }),
         h('div', { className: 'wl-card-foot' },
           h('span', { className: 'wl-card-meta' }, doc.format || 'Markdown', doc.pages ? h(React.Fragment, null, h('span', { className: 'wl-sep' }, '·'), `${doc.pages} 页`) : null, h('span', { className: 'wl-sep' }, '·'), formatTime(doc.updatedAt), doc.ocr && !String(doc.format || '').includes('OCR') ? h(React.Fragment, null, h('span', { className: 'wl-sep' }, '·'), 'OCR') : null),
@@ -1211,7 +1355,7 @@ window.__ModuleLoader__.load({
     return {
       name: 'dsh-workspace-library',
       inject: ['slots'],
-      __test: { runtimePills, applyRuntimeHeartbeat },
+      __test: { runtimePills, applyRuntimeHeartbeat, queryHighlightTerms, highlightSegments, renderHighlightedText, matchKindForDoc },
       apply(ctx) {
         ensureStyle();
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({

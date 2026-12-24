@@ -498,6 +498,7 @@ await check('knowledge browser: cached overview, excerpts, traversal guard and s
   assert.equal(overview.runtime.reranker.state, 'ready');
   assert.equal(overview.runtime.ocr.state, 'ready');
   assert.deepEqual(overview.preferences, { view: 'card' });
+  assert.equal(overview.version, JSON.parse(fs.readFileSync(path.join(pluginDir, 'package.json'), 'utf8')).version);
   assert.equal(refreshed, 0);
   assert.equal(fs.existsSync(path.join(state, 'knowledge-browser-cache.json')), true);
   const detail = await browser.document(rel);
@@ -1221,14 +1222,14 @@ await check('browser client: ModuleLoader factory registers sidebar entry and ma
   }
   assert.equal(listCode.includes('onOpenSource(doc)'), true);
   assert.equal(listCode.includes('onDoubleClick'), false);
-  assert.equal(listCode.includes("h('h3', { className: 'wl-row-title' }, doc.title)"), true);
+  assert.equal(listCode.includes("h('h3', { className: 'wl-row-title' }, renderHighlightedText(doc.title, terms))"), true);
   assert.equal(listCode.includes('event.stopPropagation(); onOpen(doc.id)'), false);
   assert.equal(listCode.includes("type: 'button', className: 'wl-arrow'"), true);
   assert.equal(listCode.includes("'aria-label': `打开原始文件：${doc.title}`"), true);
   assert.equal(listCode.includes('disabled: openingId === doc.id'), true);
   assert.equal(listCode.includes('event.stopPropagation(); onOpenSource(doc);'), true);
   assert.equal(listCode.includes("doc.hasSource ? h('button'"), true);
-  assert.equal(code.includes("h('h3', null, doc.title)"), true);
+  assert.equal(code.includes("h('h3', null, renderHighlightedText(doc.title, highlightTerms))"), true);
   assert.equal(code.includes('event.stopPropagation(); openFromCard(doc);'), true);
   assert.equal(code.includes('onDoubleClick'), false);
   assert.equal(code.includes('const backdropReadyAt = useRef(Date.now() + 500);'), true);
@@ -1338,6 +1339,8 @@ await check('browser client: ModuleLoader factory registers sidebar entry and ma
   assert.equal(code.includes('相邻上下文 ${adjacent.length} 片'), true);
   assert.equal((code.match(/h\(EvidenceDetails, \{ evidence: doc\.evidence, context: doc\.evidence_context, match: doc\.evidence_match, supporting: doc\.supporting_evidence \}\)/g) || []).length, 2);
   assert.equal(code.includes("className: 'wl-evidence-hit'"), true);
+  assert.equal(code.includes("className: 'wl-evidence-caveat'"), true);
+  assert.equal(code.includes('不是语义蕴含或事实成立的证明'), true);
   assert.equal(code.includes("matched && matched.source === 'context' && item.chunk_index === matched.chunk_index"), true);
   assert.equal(code.includes("matched && matched.source === 'supporting' && item.chunk_index === matched.chunk_index"), true);
   assert.equal(code.includes("'data-supporting-rank': item.supporting_rank"), true);
@@ -1407,6 +1410,46 @@ await check('browser client: ModuleLoader factory registers sidebar entry and ma
   assert.equal(merged.reranker.state, 'loading');
   assert.equal(merged.ocr.state, 'loading');
   assert.equal(merged.error, null);
+  const highlight = client.__test;
+  assert.deepEqual(highlight.queryHighlightTerms('   '), []);
+  const zhTerms = highlight.queryHighlightTerms('活性破片高速冲击混凝土的毁伤机理是什么？');
+  assert.equal(zhTerms.includes('活性'), true);
+  assert.equal(zhTerms.includes('破片'), true);
+  assert.equal(zhTerms.includes('混凝土'), true);
+  assert.equal(zhTerms.includes('毁伤机理'), true);
+  assert.equal(zhTerms.includes('的'), false);
+  assert.equal(zhTerms.includes('什么'), false);
+  assert.equal(zhTerms.includes('毁'), false);
+  const enTerms = highlight.queryHighlightTerms('Aluminum alloy 的 Hugoniot 参数');
+  assert.equal(enTerms.includes('aluminum'), true);
+  assert.equal(enTerms.includes('hugoniot'), true);
+  assert.equal(enTerms.includes('参数'), true);
+  const enParts = highlight.highlightSegments('Aluminum alloy 的 Hugoniot 参数', enTerms);
+  assert.equal(enParts.filter((part) => part.match).map((part) => part.text).join('|'), 'Aluminum|alloy|Hugoniot|参数');
+  assert.equal(highlight.highlightSegments('燃烧波自持传播', enTerms).some((part) => part.match), false);
+  const specialTerms = highlight.queryHighlightTerms('C++ / LS-DYNA 的 3.5% (MPa)');
+  const specialText = '用 C++ 分析 LS-DYNA 中的 3.5% (MPa) 结果';
+  const specialMarks = highlight.highlightSegments(specialText, specialTerms).filter((part) => part.match).map((part) => part.text);
+  assert.deepEqual(specialMarks, ['C++', 'LS-DYNA', '3.5', 'MPa']);
+  assert.equal(highlight.highlightSegments('C++17 与 XLS-DYNA', specialTerms).filter((part) => part.match).map((part) => part.text).join('|'), 'C++');
+  const overlapping = highlight.queryHighlightTerms('活性 活性破片');
+  const overlapParts = highlight.highlightSegments('活性破片机制', overlapping);
+  assert.deepEqual(overlapParts.filter((part) => part.match).map((part) => part.text), ['活性破片']);
+  const painted = highlight.renderHighlightedText('Aluminum alloy 的 Hugoniot 参数', enTerms);
+  assert.equal(painted.type, 'Fragment');
+  const marks = painted.children.filter((child) => child && child.type === 'mark');
+  assert.equal(marks.length, 4);
+  assert.equal(marks.every((mark) => mark.props.className === 'wl-term-hit' && mark.props.dangerouslySetInnerHTML === undefined), true);
+  assert.equal(highlight.renderHighlightedText('语义相近但无共同词', enTerms), '语义相近但无共同词');
+  assert.equal(highlight.matchKindForDoc({ title: 'Aluminum alloy 的性能', abstract: '含 Hugoniot 参数' }, enTerms), 'lexical');
+  assert.equal(highlight.matchKindForDoc({ title: '另一种材料的高压行为', abstract: '与查询没有字面共同词' }, enTerms), 'semantic');
+  assert.equal(code.includes('dangerouslySetInnerHTML'), false);
+  assert.equal(code.includes('function MatchKindBadge({ kind })'), true);
+  assert.equal(code.includes('h(MatchKindBadge, { kind: doc._match_kind })'), true);
+  assert.equal(code.includes("h('div', { className: 'wl-card-badges' }"), true);
+  assert.equal(code.includes('function renderHighlightedText(text, terms)'), true);
+  assert.equal(code.includes('className: \'wl-version\''), true);
+  assert.equal(code.includes("data.version ? h('span', { className: 'wl-version'"), true);
   const registrations = [];
   let opened = null;
   client.apply({
@@ -1452,19 +1495,19 @@ await check('knowledge browser: imported docs keep originals from their own sour
   const rel = '文献/05_活性材料与含能结构/外部导入样例.md';
   const state = path.join(root, 'DSHKnowledge', '.workspace-library');
   const target = path.join(root, 'DSHKnowledge', 'knowledge', ...rel.split('/'));
-  const sourceRoot = path.join(root, '其他来源', '外部文献');
-  const sourceFile = path.join(sourceRoot, '外部导入样例_匿名.pdf');
+  const sourceRoot = path.join(root, '其他来源', '附录');
+  const sourceFile = path.join(sourceRoot, '外部导入样例.pdf');
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.mkdirSync(sourceRoot, { recursive: true });
   fs.mkdirSync(path.join(state, 'embedding-nemotron'), { recursive: true });
-  fs.writeFileSync(target, '# 外部导入样例\n\nAbstract: An imported paper stored outside D:\\文献.\n', 'utf8');
+  fs.writeFileSync(target, '# 外部导入样例\n\nAbstract: An imported paper stored outside D:\\Docs.\n', 'utf8');
   fs.writeFileSync(sourceFile, '%PDF-test-only', 'utf8');
   fs.writeFileSync(path.join(root, 'DSHKnowledge', '文献分类清单.json'), JSON.stringify({
-    source_root: 'D:\\文献',
+    source_root: 'D:\\Docs',
     categories: [{ name: '05_活性材料与含能结构', total: 1, legacy: 0, new: 1 }],
     items: [{
       rel, pages: 8, chars: 9000, kind: 'imported', source_kind: 'pdf',
-      source_root: sourceRoot, source_rel: '外部导入样例_匿名.pdf', batch: 'external-refs-2026-12-22',
+      source_root: sourceRoot, source_rel: '外部导入样例.pdf', batch: 'test-import-batch',
     }],
   }), 'utf8');
   fs.writeFileSync(path.join(state, 'import-manifest.json'), JSON.stringify({ sources: {} }), 'utf8');
