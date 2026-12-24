@@ -93,6 +93,9 @@ function lineAtOffset(text, offset) {
 
 function numericValues(text) {
   const cleaned = String(text ?? '').normalize('NFKC')
+    // NFKC turns m²/g into m2/g. The exponent belongs to the unit, not to
+    // the numerical claim (otherwise "120 m2/g" is checked for a stray 2).
+    .replace(/\b(km|mm|cm|dm|m|kg|g|s|min|h|L|Pa|kPa|MPa|GPa|J|kJ|W|kW|N|A|mol|K|Hz)\s*[23]\b/gu, '$1')
     .replace(/^\s*(?:[-*+]\s+|\d{1,2}[.)、]\s*|[（(]\d+[）)]\s*)/u, '');
   return [...new Set((cleaned.match(/\d+(?:\.\d+)?/g) ?? []).map((value) => value.replace(/^0+(?=\d)/, '')))];
 }
@@ -108,10 +111,34 @@ const DECREASE_WORDS = /(?:降低|减少|下降|减小|缩小|缩短|降至|降�
 export function checkArithmeticClaims(text) {
   const input = String(text ?? '').normalize('NFKC').replace(/\s+/g, ' ');
   const checks = [];
-  const pattern = /(\d+(?:\.\d+)?)\s*([A-Za-zμ°℃%/]+)?\s*(?:→|->|=>|增至|增加到|增大到|提高到|上升到|升至|降低至|降至|降到|降低到|减少到|下降到|变为)\s*(\d+(?:\.\d+)?)\s*([A-Za-zμ°℃%/]+)?[^。；;\n]{0,24}?(增大|增加|增长|提高|升高|上升|提升|降低|减少|下降|减小|缩小|缩短)(?:了|约|幅度为|幅度)?\s*(?:约|为)?\s*(\d+(?:\.\d+)?)\s*%/gu;
+  const pattern = /(-?\d+(?:\.\d+)?)\s*([A-Za-zμ°℃%/]+)?\s*(?:→|->|=>|增至|增加到|增大到|提高到|上升到|升至|降低至|降至|降到|降低到|减少到|下降到|变为)\s*(-?\d+(?:\.\d+)?)\s*([A-Za-zμ°℃%/]+)?[^。；;\n]{0,24}?(增大|增加|增长|提高|升高|上升|提升|降低|减少|下降|减小|缩小|缩短)(?:了|约|幅度为|幅度)?\s*(?:约|为)?\s*(\d+(?:\.\d+)?)\s*%/gu;
   for (const match of input.matchAll(pattern)) {
     const from = Number(match[1]); const to = Number(match[3]); const reported = Number(match[6]);
-    if (!(from > 0) || !Number.isFinite(to) || !Number.isFinite(reported)) continue;
+    if (!Number.isFinite(from) || !Number.isFinite(to) || !Number.isFinite(reported)) continue;
+    const fromUnit = (match[2] ?? '').trim();
+    const toUnit = (match[4] ?? '').trim();
+    const canonicalUnit = (unit) => unit.replace('℃', '°C').toLowerCase();
+    if (from === 0) continue;
+    if (fromUnit && toUnit && canonicalUnit(fromUnit) !== canonicalUnit(toUnit)) {
+      checks.push({
+        kind: 'percent_change', text: match[0], from, to, unit: toUnit, from_unit: fromUnit,
+        reported_percent: reported, computed_percent: null, difference_points: null,
+        stated_direction: INCREASE_WORDS.test(match[5]) ? 'increase' : DECREASE_WORDS.test(match[5]) ? 'decrease' : 'other',
+        actual_direction: to > from ? 'increase' : to < from ? 'decrease' : 'unchanged',
+        tolerance_points: null, status: 'mismatch', reason: 'unit_mismatch',
+      });
+      continue;
+    }
+    if (!(from > 0)) {
+      checks.push({
+        kind: 'percent_change', text: match[0], from, to, unit: toUnit, from_unit: fromUnit || toUnit,
+        reported_percent: reported, computed_percent: null, difference_points: null,
+        stated_direction: INCREASE_WORDS.test(match[5]) ? 'increase' : DECREASE_WORDS.test(match[5]) ? 'decrease' : 'other',
+        actual_direction: to > from ? 'increase' : to < from ? 'decrease' : 'unchanged',
+        tolerance_points: null, status: 'mismatch', reason: 'non_positive_base',
+      });
+      continue;
+    }
     const actualDirection = to > from ? 'increase' : to < from ? 'decrease' : 'unchanged';
     const statedIncrease = INCREASE_WORDS.test(match[5]);
     const statedDecrease = DECREASE_WORDS.test(match[5]);
@@ -122,7 +149,7 @@ export function checkArithmeticClaims(text) {
     const difference = Math.abs(reported - computed);
     const directionConflict = actualDirection !== statedDirection;
     checks.push({
-      kind: 'percent_change', text: match[0], from, to, unit: (match[4] ?? '').trim(), reported_percent: reported,
+      kind: 'percent_change', text: match[0], from, to, unit: toUnit, ...(fromUnit ? { from_unit: fromUnit } : {}), reported_percent: reported,
       computed_percent: round(computed), difference_points: round(difference), stated_direction: statedDirection,
       actual_direction: actualDirection, tolerance_points: round(roundingTolerance),
       status: difference <= roundingTolerance ? (directionConflict ? 'mismatch' : 'consistent') : 'mismatch',
@@ -140,16 +167,16 @@ const QUANTITY_UNITS = '(?:m\\/s|km\\/s|mm|cm|m|μm|µm|°C|℃|GPa|MPa|kPa|HRC|
 function quantities(text) {
   const s = String(text ?? '').normalize('NFKC');
   const found = [];
-  const range = new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(?:[-–—~～至])\\s*(\\d+(?:\\.\\d+)?)\\s*(${QUANTITY_UNITS})(?![A-Za-z])`, 'gi');
+  const range = new RegExp(`(-?\\d+(?:\\.\\d+)?)\\s*(${QUANTITY_UNITS})?\\s*(?:[-–—~～至])\\s*(-?\\d+(?:\\.\\d+)?)\\s*(${QUANTITY_UNITS})(?![A-Za-z])`, 'gi');
   const occupied = [];
   for (const m of s.matchAll(range)) {
-    found.push({ min: Math.min(Number(m[1]), Number(m[2])), max: Math.max(Number(m[1]), Number(m[2])), unit: m[3].replace('℃', '°C'), raw: m[0] });
+    found.push({ min: Math.min(Number(m[1]), Number(m[3])), max: Math.max(Number(m[1]), Number(m[3])), unit: m[4].trim().replace('°C', '℃'), raw: m[0].replace(/°C/g, '℃') });
     occupied.push([m.index, m.index + m[0].length]);
   }
-  const single = new RegExp(`(?<![A-Za-z0-9.])(\\d+(?:\\.\\d+)?)\\s*(${QUANTITY_UNITS})(?![A-Za-z])`, 'gi');
+  const single = new RegExp(`(?<![A-Za-z0-9.])(-?\\d+(?:\\.\\d+)?)\\s*(${QUANTITY_UNITS})(?![A-Za-z])`, 'gi');
   for (const m of s.matchAll(single)) {
     if (occupied.some(([a, b]) => m.index < b && m.index + m[0].length > a)) continue;
-    found.push({ min: Number(m[1]), max: Number(m[1]), unit: m[2].replace('℃', '°C'), raw: m[0] });
+    found.push({ min: Number(m[1]), max: Number(m[1]), unit: m[2].trim().replace('°C', '℃'), raw: m[0].replace(/°C/g, '℃') });
   }
   return found;
 }
@@ -170,11 +197,14 @@ export function numericEvidenceConflicts(claim, source, results) {
   for (let index = 0; index < results.length; index++) {
     if (index === source - 1) continue;
     const other = results[index];
-    const match = other.evidence_match ?? matchEvidenceSpans(claim, other);
+    // Always recompute for the current claim. Cached evidence_match values
+    // may belong to an older question or evidence snapshot.
+    const match = matchEvidenceSpans(claim, other);
     if (match.status !== 'matched' || match.coverage < 0.35 || match.matched_terms.length < 2) continue;
     const values = quantities(match.quote || other.snippet);
     for (const quantity of own) {
-      const alternatives = values.filter((candidate) => candidate.unit.toLowerCase() === quantity.unit.toLowerCase() && !valueWithin(quantity, candidate));
+      const unitKey = (unit) => unit.replace('℃', '°C').toLowerCase();
+      const alternatives = values.filter((candidate) => unitKey(candidate.unit) === unitKey(quantity.unit) && !valueWithin(quantity, candidate));
       if (alternatives.length === 0) continue;
       conflicts.push({
         unit: quantity.unit, cited_value: quantity.raw, source, other_source: index + 1,

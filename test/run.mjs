@@ -1671,6 +1671,47 @@ await check('trust guards: recompute explicit percentages and flag cross-source 
   assert.equal(arithmeticResult.trust_checks.arithmetic.mismatches, 1);
   assert.match(arithmeticResult.citations[0].arithmetic_warning, /20\.0456|20\.05/);
   assert.equal(arithmeticResult.trust_checks.status, 'manual_review_required');
+
+  // Regressions found by the independent v1.19.0-rc.1 guard audit.
+  const unitMismatch = checkArithmeticClaims('试样长度由 100 cm 增至 120 mm，增长了 20%。');
+  assert.equal(unitMismatch.mismatches, 1);
+  assert.equal(unitMismatch.checks[0].reason, 'unit_mismatch');
+  assert.equal(unitMismatch.checks[0].status, 'mismatch');
+  const negativeBase = checkArithmeticClaims('温度由 -10℃ 升至 20℃，升高了 100%。');
+  assert.equal(negativeBase.checks[0].from, -10);
+  assert.equal(negativeBase.checks[0].reason, 'non_positive_base');
+  assert.equal(negativeBase.checks[0].status, 'mismatch');
+  assert.equal(checkArithmeticClaims('产量由 0 增至 20，增长了 20%。').checked, 0);
+
+  const rangeClaim = '该批次合格率为 20%–30%。[1]';
+  const rangeResult = await checkCitations({
+    answer: rangeClaim, query: '该批次合格率', requestedMode: 'lexical',
+    results: [
+      { path: '测试/区间甲.md', line: 1, snippet: '该批次合格率为 20%–30%。' },
+      { path: '测试/区间乙.md', line: 2, snippet: '另一报告给出该批次合格率为 25%。' },
+    ],
+  });
+  assert.equal(rangeResult.trust_checks.numeric_source_conflicts.length, 0);
+  assert.equal(rangeResult.citations[0].assessment, 'strong_overlap');
+
+  const tempSources = [
+    { path: '测试/负温.md', line: 1, snippet: '试验温度控制在 -40℃。' },
+    { path: '测试/正温.md', line: 2, snippet: '另一实验室将试验温度控制在 40℃。' },
+  ];
+  const tempResult = await checkCitations({ answer: '试验温度控制在 -40℃。[1]', query: '试验温度', results: tempSources, requestedMode: 'lexical' });
+  assert.equal(tempResult.trust_checks.numeric_source_conflicts[0].other_value, '40℃');
+  assert.equal(tempResult.trust_checks.status, 'manual_review_required');
+
+  const stale = [
+    { path: '测试/甲.md', line: 1, snippet: '6061 铝合金的屈服强度为 275 MPa。6061 铝合金的抗拉强度为 310 MPa。' },
+    { path: '测试/乙.md', line: 2, snippet: '6061 铝合金的抗拉强度为 340 MPa。', evidence_match: { status: 'matched', coverage: 1, matched_terms: ['抗拉', '强度', '310'], quote: '屈服强度 310 MPa' } },
+  ];
+  const staleResult = await checkCitations({ answer: '6061 铝合金的抗拉强度为 310 MPa。[1]', query: '6061 铝合金抗拉强度', results: stale, requestedMode: 'lexical' });
+  assert.equal(staleResult.trust_checks.numeric_source_conflicts[0].other_value, '340 MPa');
+
+  const area = await checkCitations({ answer: '该催化剂的比表面积为 120 m2/g。[1]', query: '该催化剂比表面积', results: [{ path: '测试/面积.md', line: 3, snippet: '该催化剂的比表面积为 120 平方米/克。' }], requestedMode: 'lexical' });
+  assert.equal(area.citations[0].evidence_match.numeric_consistent, true);
+  assert.deepEqual(area.citations[0].evidence_match.claimed_numbers, ['120']);
 });
 
 await check('index diagnostics: validates vectors and detects stale and duplicate chunks without mutation', async () => {
