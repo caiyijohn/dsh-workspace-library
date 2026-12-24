@@ -40,7 +40,7 @@ window.__ModuleLoader__.load({
 .wl-modal-body{padding:21px 29px 25px;overflow-y:auto;overscroll-behavior:contain}.wl-callout{border:1px solid color-mix(in srgb,var(--wl-accent) 18%,var(--wl-line));border-radius:15px;padding:14px 16px;background:color-mix(in srgb,var(--wl-accent) 4%,var(--wl-card))}.wl-callout-title{font-size:11px;font-weight:700;color:var(--wl-accent);letter-spacing:.05em;margin-bottom:5px}.wl-callout p{margin:0;font-size:13.5px;line-height:1.82;color:var(--wl-text);white-space:pre-wrap;overflow-wrap:anywhere}.wl-callout.tone2{border-color:var(--wl-line);background:var(--wl-card2)}.wl-callout.tone2 .wl-callout-title{color:var(--wl-sub)}
 .wl-detail-section{margin-top:20px}.wl-section-title{font-size:11.5px;letter-spacing:.08em;color:var(--wl-sub);font-weight:700;margin:0 0 9px}.wl-meta-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.wl-meta-item{border:1px solid var(--wl-line);border-radius:11px;padding:9px 11px;min-width:0}.wl-meta-label{display:block;font-size:10px;color:var(--wl-sub);margin-bottom:2px}.wl-meta-value{display:block;font-size:12px;font-weight:600;overflow-wrap:anywhere}.wl-path{border:1px solid var(--wl-line);border-radius:11px;padding:10px 12px;background:var(--wl-card2);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11.5px;line-height:1.6;overflow-wrap:anywhere;color:var(--wl-sub)}
 .wl-excerpt{border:1px solid var(--wl-line);border-radius:14px;background:var(--wl-card2);padding:16px 18px;margin:0;max-height:400px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.85 ui-sans-serif,system-ui,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--wl-text)}.wl-excerpt-note{font-size:11px;color:var(--wl-sub);margin:8px 0 0}.wl-modal-foot{display:flex;align-items:center;justify-content:space-between;gap:13px;flex-wrap:wrap;padding:16px 29px;border-top:1px solid var(--wl-line);background:var(--wl-card2)}.wl-foot-hint{font-size:11px;color:var(--wl-sub);line-height:1.55}.wl-foot-actions{display:flex;gap:8px}.wl-msg{border-radius:10px;padding:8px 11px;font-size:12px;line-height:1.55;margin-bottom:12px;overflow-wrap:anywhere}.wl-msg.ok{background:rgba(22,163,106,.09);color:#137a53;border:1px solid rgba(22,163,106,.22)}.wl-msg.err{background:rgba(224,75,90,.08);color:#b33546;border:1px solid rgba(224,75,90,.22)}
-.wl-footer{margin-top:29px;text-align:center;color:var(--wl-sub);font-size:11px;letter-spacing:.015em;opacity:.78}.wl-toast{position:fixed;left:50%;bottom:25px;transform:translateX(-50%);z-index:40000;padding:9px 18px;border-radius:999px;background:#172033;color:#fff;font-size:12px;box-shadow:0 8px 30px rgba(0,0,0,.25)}
+.wl-footer{margin-top:29px;text-align:center;color:var(--wl-sub);font-size:11px;letter-spacing:.015em;opacity:.78}.wl-toast{pointer-events:none;position:fixed;left:50%;bottom:25px;transform:translateX(-50%);z-index:40000;padding:9px 18px;border-radius:999px;background:#172033;color:#fff;font-size:12px;box-shadow:0 8px 30px rgba(0,0,0,.25)}
 @media(max-width:880px){.wl-shell{padding:20px 18px 55px}.wl-hero{padding:26px 22px 23px;border-radius:22px}.wl-title-row{align-items:flex-start;flex-direction:column;gap:15px}.wl-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.wl-stat{padding:15px}.wl-searchrow{flex-wrap:wrap}.wl-searchbox{flex-basis:100%}.wl-select{flex:1;max-width:none;min-width:105px}.wl-modal-head,.wl-modal-body{padding-left:20px;padding-right:20px}.wl-modal-foot{padding-left:20px;padding-right:20px}.wl-meta-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.wl-overlay{padding:14px}.wl-modal{max-height:calc(100vh - 28px);border-radius:19px}.wl-card{min-height:205px}}
  @media(max-width:470px){.wl-stats{gap:8px}.wl-stat-value{font-size:24px}.wl-result-summary{font-size:11.5px}}
  @media(prefers-reduced-motion:reduce){.wl-root *{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
@@ -90,6 +90,40 @@ window.__ModuleLoader__.load({
 @media(prefers-reduced-motion:reduce){.wl-searchmode{transition:none}}
 `;
 
+    const TASK_CSS = `
+.wl-taskdock{position:fixed;right:24px;bottom:22px;z-index:28000;display:flex;flex-direction:column;align-items:flex-end;gap:9px;width:min(408px,calc(100vw - 28px));max-height:calc(100vh - 24px);pointer-events:none;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.wl-taskdock.collapsed{width:auto;max-width:min(408px,calc(100vw - 28px))}
+.wl-taskpill{flex:none;pointer-events:auto;max-width:100%;display:inline-flex;align-items:center;gap:9px;min-height:42px;border:1px solid var(--wl-line);border-radius:999px;padding:8px 13px;background:var(--wl-card);color:var(--wl-text);font-size:12.5px;font-weight:650;line-height:1.4;box-shadow:0 12px 34px rgba(12,22,48,.2);text-align:left;transition:transform .15s,border-color .15s,box-shadow .15s}
+.wl-taskpill:hover{border-color:color-mix(in srgb,var(--wl-accent) 40%,var(--wl-line));transform:translateY(-1px);box-shadow:0 16px 38px rgba(12,22,48,.24)}
+    .wl-taskpill.attention{border-color:rgba(218,158,53,.6)}
+.wl-taskpill:active{transform:none}.wl-taskpill:focus-visible,.wl-task-x:focus-visible{outline:2px solid var(--wl-accent);outline-offset:2px}
+.wl-task-pill-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wl-task-pill-chevron{flex:none;opacity:.55;transition:transform .18s ease}.wl-taskdock.expanded .wl-task-pill-chevron{transform:rotate(180deg)}
+.wl-taskpill .wl-spin{flex:none;color:var(--wl-accent)}
+.wl-task-status-icon{width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex:none;background:color-mix(in srgb,var(--wl-accent) 10%,transparent);color:var(--wl-accent)}
+.wl-task-status-icon.done{background:rgba(47,191,133,.12);color:#1c9b6c}.wl-task-status-icon.warning{background:rgba(218,158,53,.15);color:#c1861f}.wl-task-status-icon.error{background:rgba(224,75,90,.12);color:#cf4254}
+.wl-taskpanel{pointer-events:auto;width:100%;max-height:calc(100vh - 84px);border:1px solid color-mix(in srgb,var(--wl-accent) 18%,var(--wl-line));border-radius:19px;background:var(--wl-card);box-shadow:0 22px 60px rgba(9,20,48,.28);overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;animation:wlTaskIn .2s ease;color:var(--wl-text)}
+@keyframes wlTaskIn{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+.wl-task-head{display:flex;align-items:flex-start;gap:11px;padding:15px 15px 10px}.wl-task-head .wl-task-status-icon{width:31px;height:31px;margin-top:1px}
+.wl-task-heading{flex:1;min-width:0}.wl-task-title{display:block;font-size:13.5px;font-weight:720;line-height:1.5;letter-spacing:-.005em;color:var(--wl-text)}
+.wl-task-sub{margin-top:2px;font-size:11.5px;line-height:1.65;color:var(--wl-sub);overflow-wrap:anywhere}
+.wl-task-x{appearance:none;flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:0;border-radius:8px;background:transparent;color:var(--wl-sub);margin:-2px -3px 0 0}
+.wl-task-x:hover{background:var(--wl-card2);color:var(--wl-text)}.wl-task-x:disabled{opacity:.45;cursor:not-allowed}
+.wl-taskbar{height:5px;border-radius:999px;background:color-mix(in srgb,var(--wl-line) 65%,transparent);margin:0 15px 12px;overflow:hidden}
+.wl-taskbar>i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#4f46e5,#0f9f94);transition:width .35s ease}
+.wl-taskbar.done>i{background:#2fbf85}.wl-taskbar.warning>i{background:linear-gradient(90deg,#e5a13a,#e28b33)}.wl-taskbar.error>i{background:#e05866}
+.wl-taskbody{padding:0 15px 14px}.wl-taskbody .wl-import-totals{margin-top:8px}
+.wl-task-current{font-size:12px;line-height:1.65;color:var(--wl-sub);margin-bottom:8px;overflow-wrap:anywhere}.wl-task-current strong{color:var(--wl-text);font-weight:650}
+.wl-task-msg{margin-top:9px;padding:8px 10px;border:1px solid var(--wl-line);border-radius:9px;background:var(--wl-card2);color:var(--wl-sub);font-size:11.5px;line-height:1.65;overflow-wrap:anywhere}
+.wl-task-msg.err{border-color:rgba(224,75,90,.3);background:rgba(224,75,90,.06);color:#c34253}.wl-task-msg.warn{border-color:rgba(218,158,53,.35);background:rgba(218,158,53,.08);color:#a66a16}
+.wl-task-msg strong{display:block;margin-bottom:3px;font-weight:680}
+.wl-task-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:7px;margin-top:12px}.wl-task-actions .wl-btn{padding:7px 12px;font-size:12px;border-radius:10px}.wl-task-actions .wl-spin{width:12px;height:12px}
+.wl-task-hint{flex:1;min-width:150px;font-size:10.5px;color:var(--wl-sub);opacity:.82;line-height:1.55}
+@media(max-width:560px){.wl-taskdock{right:12px;bottom:12px;width:calc(100vw - 24px)}.wl-taskdock.collapsed{width:auto;max-width:calc(100vw - 24px)}}
+@media(prefers-reduced-motion:reduce){.wl-taskpanel{animation:none}.wl-taskbar>i{transition:none}.wl-task-pill-chevron{transition:none}}
+.wl-mode-btn:disabled{opacity:.55;cursor:wait}
+`;
+
     function ensureStyle() {
       let el = document.getElementById('wl-browser-style');
       if (!el) {
@@ -97,7 +131,7 @@ window.__ModuleLoader__.load({
         el.id = 'wl-browser-style';
         document.head.appendChild(el);
       }
-      const allCss = CSS + LIST_CSS + SEARCH_CSS;
+      const allCss = CSS + LIST_CSS + SEARCH_CSS + TASK_CSS;
       if (el.textContent !== allCss) el.textContent = allCss;
     }
 
@@ -127,22 +161,75 @@ window.__ModuleLoader__.load({
     function TrashIcon(props) { return h(Icon, props, h('path', { d: 'M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5' })); }
 
     async function request(path, options = {}) {
+      const { timeoutMs = 0, ...fetchOptions } = options;
+      let timedOut = false;
+      let timeoutId = null;
+      let controller = null;
+      if (timeoutMs > 0) {
+        controller = new AbortController();
+        timeoutId = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+        fetchOptions.signal = controller.signal;
+      }
       let response;
-      try { response = await fetch(API + path, { credentials: 'same-origin', ...options }); }
+      try { response = await fetch(API + path, { credentials: 'same-origin', ...fetchOptions }); }
       catch (error) {
+        if (timedOut) throw new Error('请求超时，请确认 DSH 服务仍在运行后重试');
         if (error && error.name === 'AbortError') throw error;
         throw new Error('无法连接到 DSH 服务，请确认桌面端仍在运行');
       }
+      finally { if (timeoutId) clearTimeout(timeoutId); }
       const contentType = response.headers.get('content-type') || '';
       let data = null;
       try { data = contentType.includes('json') ? await response.json() : await response.text(); }
       catch { data = null; }
-      if (!response.ok) throw new Error(data && typeof data === 'object' && data.error ? data.error : `请求失败（HTTP ${response.status}）`);
+      if (!response.ok) {
+        const error = new Error(data && typeof data === 'object' && data.error ? data.error : `请求失败（HTTP ${response.status}）`);
+        error.status = response.status;
+        throw error;
+      }
       if (typeof data === 'string') throw new Error('服务返回了非预期内容，请重新打开知识库面板');
       return data;
     }
 
     const formatNumber = (value) => Number.isFinite(Number(value)) ? Number(value).toLocaleString('zh-CN') : '—';
+    const IMPORT_ACTIVE_KEY = 'dsh-workspace-library.import.active';
+    const IMPORT_DISMISSED_KEY = 'dsh-workspace-library.import.dismissed';
+    function readImportMarker(key) {
+      try { return typeof window !== 'undefined' && window.localStorage ? window.localStorage.getItem(key) || '' : ''; } catch { return ''; }
+    }
+    function writeImportMarker(key, value) {
+      try {
+        if (typeof window === 'undefined' || !window.localStorage) return;
+        if (value) window.localStorage.setItem(key, value); else window.localStorage.removeItem(key);
+      } catch { /* storage is only a recovery aid */ }
+    }
+    function importSummaryParts(job) {
+      if (!job || !job.totals || job.state === 'interrupted') return [];
+      const totals = job.totals;
+      const parts = [`新增 ${formatNumber(totals.imported)} 篇`];
+      if (Number(totals.updated)) parts.push(`更新 ${formatNumber(totals.updated)} 篇`);
+      if (Number(totals.duplicates)) parts.push(`重复跳过 ${formatNumber(totals.duplicates)} 篇`);
+      if (Number(totals.unchanged)) parts.push(`未变化 ${formatNumber(totals.unchanged)} 篇`);
+      if (Number(totals.conflicts)) parts.push(`冲突 ${formatNumber(totals.conflicts)} 篇`);
+      if (Number(totals.failed)) parts.push(`失败 ${formatNumber(totals.failed)} 项`);
+      return parts;
+    }
+    function importOutcome(job) {
+      if (!job || job.state === 'running') return 'running';
+      if (job.state === 'interrupted' || job.state === 'error') return 'error';
+      const totals = job.totals || {};
+      if (Number(totals.failed || 0) > 0 || Number(totals.conflicts || 0) > 0 || job.embeddingError || job.ocrError || job.error) return 'warning';
+      return 'done';
+    }
+    function importProgress(job) {
+      if (!job) return 0;
+      if (job.state === 'done') return 100;
+      if (job.state === 'error' || job.state === 'interrupted') return 0;
+      if (job.phase === 'indexing') return 92;
+      const total = Number(job.current?.total || job.totalPaths || 0);
+      if (job.current && total > 0) return Math.max(4, Math.min(88, Math.round(((Number(job.current.index || 1) - 1) / total) * 88)));
+      return 6;
+    }
     function compactNumber(value) {
       const n = Number(value);
       if (!Number.isFinite(n) || n < 0) return '—';
@@ -615,7 +702,7 @@ window.__ModuleLoader__.load({
             opening ? '正在打开…' : '打开原始文件')))));
     }
 
-    function ImportDialog({ collections = [], onClose, onImported }) {
+    function ImportDialog({ collections = [], onClose, onStart }) {
       const names = collections.map((item) => item.name).filter(Boolean);
       const initialChoice = names.includes('文献') ? '文献' : names[0] || '__new__';
       const [mode, setMode] = useState('files');
@@ -624,11 +711,9 @@ window.__ModuleLoader__.load({
       const [paths, setPaths] = useState([]);
       const [picking, setPicking] = useState(false);
       const [starting, setStarting] = useState(false);
-      const [job, setJob] = useState(null);
       const [error, setError] = useState('');
       const dialogRef = useRef(null);
-      const running = job?.state === 'running';
-      const busy = picking || starting || running;
+      const busy = picking || starting;
       const collectionName = chosen === '__new__' ? newCollection.trim() : chosen;
       const collectionValid = !!collectionName && collectionName !== 'all' && collectionName.length <= 40
         && !/[\\/:*?"<>|]/.test(collectionName) && !collectionName.includes('..');
@@ -636,43 +721,11 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         const oldOverflow = document.body.style.overflow;
         document.body.style.overflow = 'hidden';
-        const onKey = (event) => { if (event.key === 'Escape' && !running) onClose(); };
+        const onKey = (event) => { if (event.key === 'Escape' && !busy) onClose(); };
         window.addEventListener('keydown', onKey);
         const timer = setTimeout(() => { try { dialogRef.current?.focus({ preventScroll: true }); } catch { /* optional */ } }, 0);
         return () => { clearTimeout(timer); document.body.style.overflow = oldOverflow; window.removeEventListener('keydown', onKey); };
-      }, [onClose, running]);
-
-      useEffect(() => {
-        if (!job || job.state !== 'running') return undefined;
-        let live = true;
-        let timer = null;
-        const tick = async () => {
-          try {
-            const next = await request(`/import-status?id=${encodeURIComponent(job.id)}`);
-            if (!live) return;
-            if (next.state === 'running') {
-              setJob(next);
-              timer = setTimeout(tick, 700);
-              return;
-            }
-            let overview = null;
-            try { overview = await request('/refresh', { method: 'POST' }); }
-            catch (err) {
-              if (!live) return;
-              setJob({ ...next, state: 'error', error: `任务已结束，但自动刷新页面失败：${err.message || err}` });
-              return;
-            }
-            if (!live) return;
-            setJob(next);
-            if (typeof onImported === 'function') onImported(overview, next);
-            if (next.state === 'done' && next.totals.failed === 0 && (next.totals.imported + next.totals.updated) > 0) onClose();
-          } catch (err) {
-            if (live) setJob((previous) => ({ ...previous, state: 'error', error: `无法读取导入进度：${err.message || err}` }));
-          }
-        };
-        timer = setTimeout(tick, 500);
-        return () => { live = false; if (timer) clearTimeout(timer); };
-      }, [job?.id, job?.state]);
+      }, [onClose, busy]);
 
       const choosePaths = async () => {
         if (busy) return;
@@ -690,23 +743,10 @@ window.__ModuleLoader__.load({
         if (!collectionValid) { setError('请输入有效的集合名称（不能包含 \\ / : * ? " < > |，最多 40 字）。'); return; }
         setStarting(true); setError('');
         try {
-          const started = await request('/import', {
-            method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ paths, collection: collectionName }),
-          });
-          setJob(started);
+          await onStart({ paths, collection: collectionName });
         } catch (err) { setError(err.message || String(err)); }
         finally { setStarting(false); }
       };
-
-      const totalsView = (totals) => h('div', { className: 'wl-import-totals' },
-        h('span', null, '新增 ', h('strong', null, formatNumber(totals.imported)), ' 篇'),
-        h('span', null, '更新 ', h('strong', null, formatNumber(totals.updated)), ' 篇'),
-        h('span', null, '重复跳过 ', h('strong', null, formatNumber(totals.duplicates)), ' 篇'),
-        h('span', null, '未变化 ', h('strong', null, formatNumber(totals.unchanged)), ' 篇'),
-        totals.conflicts ? h('span', null, '冲突 ', h('strong', null, formatNumber(totals.conflicts)), ' 篇') : null,
-        totals.failed ? h('span', null, '失败 ', h('strong', null, formatNumber(totals.failed)), ' 项') : null);
-      const problemItems = job ? (job.items || []).filter((item) => item.action === 'failed' || item.action === 'conflict').slice(-8) : [];
 
       return h('div', {
         className: 'wl-overlay', role: 'presentation',
@@ -718,15 +758,15 @@ window.__ModuleLoader__.load({
       h('header', { className: 'wl-modal-head' },
         h('div', { className: 'wl-modal-badges' }, h('span', { className: 'wl-badge' }, '新增知识')),
         h('h2', null, '本地文件加入知识库'),
-        h('button', { type: 'button', className: 'wl-close', 'aria-label': '关闭新增知识', title: busy ? '正在处理，请稍候' : '关闭 (Esc)', disabled: busy, onClick: onClose }, h(CloseIcon, { size: 16 }))),
+        h('button', { type: 'button', className: 'wl-close', 'aria-label': '关闭新增知识', title: busy ? '正在准备，请稍候' : '关闭 (Esc)', disabled: busy, onClick: onClose }, h(CloseIcon, { size: 16 }))),
       h('div', { className: 'wl-modal-body' },
         h('p', { className: 'wl-import-intro' }, '选择本地文件或整个文件夹'),
-        !job ? h('div', null,
+        h('div', null,
           h('div', { className: 'wl-import-section' },
             h('span', { className: 'wl-import-label' }, '1. 选择文件来源'),
             h('div', { className: 'wl-mode-row', role: 'group', 'aria-label': '文件来源类型' },
-              h('button', { type: 'button', 'aria-pressed': mode === 'files', className: `wl-mode-btn${mode === 'files' ? ' active' : ''}`, onClick: () => { setMode('files'); setPaths([]); } }, '选择文件', h('small', null, '可一次选择多篇文件')),
-              h('button', { type: 'button', 'aria-pressed': mode === 'folder', className: `wl-mode-btn${mode === 'folder' ? ' active' : ''}`, onClick: () => { setMode('folder'); setPaths([]); } }, '选择文件夹', h('small', null, '递归处理文件夹内的全部文件'))),
+              h('button', { type: 'button', 'aria-pressed': mode === 'files', disabled: busy, className: `wl-mode-btn${mode === 'files' ? ' active' : ''}`, onClick: () => { setMode('files'); setPaths([]); } }, '选择文件', h('small', null, '可一次选择多篇文件')),
+              h('button', { type: 'button', 'aria-pressed': mode === 'folder', disabled: busy, className: `wl-mode-btn${mode === 'folder' ? ' active' : ''}`, onClick: () => { setMode('folder'); setPaths([]); } }, '选择文件夹', h('small', null, '递归处理文件夹内的全部文件'))),
             h('div', { className: 'wl-import-pickrow' },
               h('button', { type: 'button', className: 'wl-btn primary', disabled: busy, onClick: choosePaths },
                 picking ? h('span', { className: 'wl-spin' }) : h(FolderIcon, { size: 15 }),
@@ -743,27 +783,12 @@ window.__ModuleLoader__.load({
                 maxLength: 40, disabled: busy, onChange: (event) => setNewCollection(event.target.value),
               }) : null)),
           h('div', { className: 'wl-import-section' },
-            h('p', { className: 'wl-manage-note', style: { marginBottom: 0 } }, '默认会自动跳过与原知识库内容完全相同的文件；同名的不同文件不会被静默覆盖。处理完成后页面会自动刷新。')),
+            h('p', { className: 'wl-manage-note', style: { marginBottom: 0 } }, '默认会自动跳过与原知识库内容完全相同的文件；同名的不同文件不会被静默覆盖。提交后弹窗会自动关闭，任务在后台继续，你可以继续使用 DSH。完成时页面会自动刷新当前列表。')),
           error ? h('div', { className: 'wl-msg err', role: 'alert', style: { marginTop: 15 } }, error) : null,
           h('div', { className: 'wl-import-actions' },
             h('button', { type: 'button', className: 'wl-btn ghost', disabled: busy, onClick: onClose }, '取消'),
             h('button', { type: 'button', className: 'wl-btn primary', disabled: busy || paths.length === 0 || !collectionValid, onClick: start },
-              starting ? h('span', { className: 'wl-spin' }) : h(PlusIcon, { size: 15 }), starting ? '正在开始…' : '开始处理')))
-          : h('div', null,
-            h('div', { className: 'wl-import-progress', role: 'status', 'aria-live': 'polite' },
-              running ? h('span', { className: 'wl-spin' }) : job.state === 'done' ? h(CheckIcon, { size: 16, style: { verticalAlign: '-3px', marginRight: 7 } }) : h(CloseIcon, { size: 16, style: { verticalAlign: '-3px', marginRight: 7 } }),
-              h('strong', null, job.message || (running ? '正在处理…' : '处理结束')),
-              job.current ? h('div', { className: 'wl-import-totals' }, `正在处理 ${job.current.index}/${job.current.total}：${job.current.name}`) : null,
-              job.totals ? totalsView(job.totals) : null),
-            job.embeddingError ? h('div', { className: 'wl-msg err' }, `文件已写入，但语义索引更新失败：${job.embeddingError}`) : null,
-            job.ocrError ? h('div', { className: 'wl-msg err', style: { marginTop: 12 } }, `OCR 服务预加载失败（普通文字型文件仍可处理）：${job.ocrError}`) : null,
-            job.error ? h('div', { className: 'wl-msg err', role: 'alert' }, job.error) : null,
-            problemItems.length ? h('div', { className: 'wl-msg err' },
-              h('strong', { style: { display: 'block', marginBottom: 4 } }, '需要关注的条目'),
-              problemItems.map((item, index) => h('div', { key: index }, `${item.source || ''}${item.reason ? `：${item.reason}` : ''}`))) : null,
-            job.totals?.duplicates ? h('p', { className: 'wl-manage-note', style: { marginTop: 12 } }, '内容完全相同的文件已跳过，不会在知识库中生成重复文档。') : null,
-            h('div', { className: 'wl-import-actions' },
-              h('button', { type: 'button', className: 'wl-btn primary', disabled: running, onClick: onClose }, running ? '正在处理…' : '完成'))))));
+              starting ? h('span', { className: 'wl-spin' }) : h(PlusIcon, { size: 15 }), starting ? '正在开始…' : '开始后台处理'))))));
     }
 
     function EvidenceDetails({ evidence, context, match, supporting }) {
@@ -856,6 +881,92 @@ window.__ModuleLoader__.load({
         }, h(ExternalIcon, { size: 14 })) : null));
     }
 
+    function ImportTaskDock({ job, open, notice = '', refresh = 'idle', refreshError = '', remoteSearch = false, onToggle, onCollapse, onDismiss, onView, onRetry }) {
+      if (!job) return null;
+      const running = job.state === 'running';
+      const outcome = importOutcome(job);
+      const refreshFailed = !running && refresh === 'error';
+      const visualOutcome = refreshFailed ? 'warning' : outcome;
+      const parts = importSummaryParts(job);
+      const progress = importProgress(job);
+      const totals = job.totals;
+      const current = job.current;
+      const problemItems = (job.items || []).filter((item) => item.action === 'failed' || item.action === 'conflict').slice(-8);
+      const title = running
+        ? (job.phase === 'indexing' ? '后台处理中 · 正在更新语义索引' : '后台处理中')
+        : outcome === 'done' ? '后台任务完成'
+          : outcome === 'warning' ? '后台任务完成，请留意提示'
+            : job.state === 'interrupted' ? '后台任务状态已丢失' : '后台任务未完成';
+      const sub = running
+        ? (job.phase === 'indexing' ? '文献已写入知识库，正在建立本地语义索引。' : job.phase === 'preparing' ? (job.message || '正在准备本地处理环境…') : '可继续浏览、搜索或切换页面；收起卡片不会取消任务。')
+        : (job.message || '处理结束');
+      const pillLabel = running
+        ? (notice ? '后台处理中 · 进度暂不可用，重试中' : current ? `后台处理中 · ${current.index}/${current.total}` : job.phase === 'indexing' ? '后台处理中 · 正在更新语义索引' : '后台处理中 · 正在准备')
+        : refresh === 'refreshing' ? '后台完成 · 正在更新当前列表'
+          : refreshFailed ? '后台完成 · 当前列表刷新失败'
+        : outcome === 'done' ? `后台完成 · ${parts.slice(0, 2).join(' · ') || '目录已更新'}`
+          : outcome === 'warning' ? `后台完成，请留意提示${parts.length ? ` · ${parts[0]}` : ''}`
+            : title;
+      const statusIcon = running ? h('span', { className: 'wl-spin' })
+        : h('span', { className: `wl-task-status-icon ${visualOutcome}` }, h(visualOutcome === 'done' ? CheckIcon : visualOutcome === 'warning' ? InfoIcon : CloseIcon, { size: 15 }));
+      const canView = !running && outcome !== 'error' && refresh === 'done' && Number(totals?.imported || 0) + Number(totals?.updated || 0) > 0 && Boolean(job.collection);
+      const hint = running ? ''
+        : refresh === 'done' && outcome === 'done' ? (remoteSearch
+          ? '目录已刷新；当前语义/混合检索结果未重新运行，可重新检索查看新增，搜索与筛选保持不变。'
+          : '当前列表已自动更新，你的搜索与筛选保持不变。')
+          : refresh === 'error' ? '' : outcome === 'warning' ? '部分条目需要处理；已写入的文件仍可查看。' : '';
+      return h('div', { className: `wl-taskdock${open ? ' expanded' : ' collapsed'}`, role: 'region', 'aria-label': '后台导入任务' },
+        h('button', {
+          type: 'button', className: `wl-taskpill${refreshFailed ? ' attention' : ''}`, 'aria-expanded': open ? 'true' : 'false', 'aria-controls': open ? 'wl-taskpanel' : undefined,
+          onClick: onToggle, title: open ? '收起任务卡片' : '展开任务卡片',
+        },
+        running ? h('span', { className: 'wl-spin' }) : statusIcon,
+        h('span', { className: 'wl-task-pill-label' }, pillLabel),
+        h(ChevronDownIcon, { size: 15, className: 'wl-task-pill-chevron' })),
+        open ? h('section', { id: 'wl-taskpanel', className: 'wl-taskpanel', role: 'status', 'aria-live': 'polite' },
+          h('div', { className: 'wl-task-head' },
+            running ? h('span', { className: 'wl-task-status-icon' }, h('span', { className: 'wl-spin' })) : statusIcon,
+            h('div', { className: 'wl-task-heading' },
+              h('strong', { className: 'wl-task-title' }, title),
+              h('div', { className: 'wl-task-sub' }, sub)),
+            h('button', {
+              type: 'button', className: 'wl-task-x', 'aria-label': running ? '收起后台任务' : '关闭后台任务提示',
+              title: running ? '收起任务卡片' : refresh === 'refreshing' ? '关闭提示（列表仍在后台更新）' : '关闭任务提示',
+              onClick: running ? onCollapse : onDismiss,
+            }, h(CloseIcon, { size: 15 }))),
+          h('div', {
+            className: `wl-taskbar ${running ? '' : outcome}`.trim(), role: 'progressbar', 'aria-label': '后台任务进度',
+            'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': progress,
+          }, h('i', { style: { width: `${progress}%` } })),
+          h('div', { className: 'wl-taskbody' },
+            running && current ? h('div', { className: 'wl-task-current' }, h('strong', null, `${current.index}/${current.total}`), ` ${current.name}`) : null,
+            totals ? h('div', { className: 'wl-import-totals' },
+              h('span', null, '新增 ', h('strong', null, formatNumber(totals.imported)), ' 篇'),
+              h('span', null, '更新 ', h('strong', null, formatNumber(totals.updated)), ' 篇'),
+              h('span', null, '重复跳过 ', h('strong', null, formatNumber(totals.duplicates)), ' 篇'),
+              h('span', null, '未变化 ', h('strong', null, formatNumber(totals.unchanged)), ' 篇'),
+              Number(totals.conflicts) ? h('span', null, '冲突 ', h('strong', null, formatNumber(totals.conflicts)), ' 篇') : null,
+              Number(totals.failed) ? h('span', null, '失败 ', h('strong', null, formatNumber(totals.failed)), ' 项') : null) : null,
+            job.embeddingError ? h('div', { className: 'wl-task-msg err' }, h('strong', null, '语义索引未更新'), `文件已写入，但语义索引更新失败：${job.embeddingError}。关键词检索仍可使用；可稍后补建索引。`) : null,
+            job.ocrError ? h('div', { className: 'wl-task-msg warn' }, h('strong', null, 'OCR 服务预加载失败'), `普通文字型文件仍可处理。${job.ocrError}`) : null,
+            job.error ? h('div', { className: 'wl-task-msg err', role: 'alert' }, h('strong', null, '任务提示'), job.error) : null,
+            notice ? h('div', { className: 'wl-task-msg warn', role: 'status' }, notice) : null,
+            refresh === 'error' ? h('div', { className: 'wl-task-msg err', role: 'alert' }, h('strong', null, '当前列表自动刷新失败'), `${refreshError || '未知错误'}。文件已保存在本地知识库中；请点“重试刷新”更新列表，或关闭提示后重新打开知识库。`) : null,
+            problemItems.length ? h('div', { className: 'wl-task-msg err' },
+              h('strong', null, '需要关注的条目'),
+              problemItems.map((item, index) => h('div', { key: index }, `${item.source || ''}${item.reason ? `：${item.reason}` : ''}`))) : null,
+            totals?.duplicates ? h('div', { className: 'wl-task-msg' }, '内容完全相同的文件已跳过，不会在知识库中生成重复文档。') : null,
+            h('div', { className: 'wl-task-actions' },
+              hint ? h('span', { className: 'wl-task-hint' }, hint) : (!running && refresh === 'error') ? h('span', { className: 'wl-task-hint' }, '这次不会自动重试刷新。') : null,
+              running ? h('button', { type: 'button', className: 'wl-btn ghost', onClick: onCollapse }, '收起')
+                : h(React.Fragment, null,
+                  canView ? h('button', { type: 'button', className: 'wl-btn primary', onClick: () => onView(job) }, '查看新增') : null,
+                  refresh === 'refreshing' ? h('button', { type: 'button', className: 'wl-btn primary', disabled: true }, h('span', { className: 'wl-spin' }), '正在更新知识库…') : null,
+                  refresh === 'error' ? h('button', { type: 'button', className: 'wl-btn primary', onClick: onRetry }, '重试刷新') : null,
+                  h('button', { type: 'button', className: 'wl-btn ghost', title: refresh === 'refreshing' ? '关闭提示（列表仍在后台更新）' : '关闭任务提示', onClick: onDismiss }, '关闭'))))) : null
+      );
+    }
+
     function KnowledgeBrowser() {
       const [data, setData] = useState(null);
       const [error, setError] = useState('');
@@ -872,6 +983,11 @@ window.__ModuleLoader__.load({
       const [openingId, setOpeningId] = useState(null);
       const [toast, setToast] = useState('');
       const [importOpen, setImportOpen] = useState(false);
+      const [importJob, setImportJob] = useState(null);
+      const [taskOpen, setTaskOpen] = useState(false);
+      const [importNotice, setImportNotice] = useState('');
+      const [importRefresh, setImportRefresh] = useState('idle');
+      const [importRefreshError, setImportRefreshError] = useState('');
       const [detailsOpen, setDetailsOpen] = useState(false);
       const [searchMode, setSearchMode] = useState('keyword');
       const [searchResult, setSearchResult] = useState(null);
@@ -883,6 +999,10 @@ window.__ModuleLoader__.load({
       const searchSerial = useRef(0);
       const searchAbort = useRef(null);
       const searchBusy = useRef(false);
+      const importJobRef = useRef(null);
+      const importEpoch = useRef(0);
+      const importRefreshJob = useRef('');
+      const mountedRef = useRef(false);
 
       const showToast = useCallback((text) => {
         setToast(text); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 4200);
@@ -892,6 +1012,204 @@ window.__ModuleLoader__.load({
         if (searchAbort.current) { searchAbort.current.abort(); searchAbort.current = null; }
         searchBusy.current = false;
         setSearching(false);
+      };
+      const adoptImportJob = useCallback((next) => {
+        importJobRef.current = next;
+        setImportJob(next);
+      }, []);
+      const clearImportTask = useCallback((job) => {
+        if (job) writeImportMarker(IMPORT_DISMISSED_KEY, job.id);
+        writeImportMarker(IMPORT_ACTIVE_KEY, '');
+        importJobRef.current = null;
+        setImportJob(null);
+        setTaskOpen(false); setImportNotice(''); setImportRefresh('idle'); setImportRefreshError('');
+      }, []);
+
+      // Reattach after this page remounts or the window reloads. The backend
+      // keeps the current job in memory, so a short retry also catches a job
+      // whose POST was still in flight while the user switched pages.
+      useEffect(() => {
+        mountedRef.current = true;
+        let live = true;
+        let timer = null;
+        let attempt = 0;
+        const epoch = ++importEpoch.current;
+        const delays = [0, 400, 900, 1800, 3000, 5000];
+        const recover = async () => {
+          try {
+            const result = await request('/import-current');
+            if (!live || epoch !== importEpoch.current) return;
+            const job = result?.job;
+            if (job) {
+              if (job.state === 'running') {
+                writeImportMarker(IMPORT_ACTIVE_KEY, job.id);
+                adoptImportJob(job); setTaskOpen(false); setImportNotice('');
+              } else if (readImportMarker(IMPORT_DISMISSED_KEY) !== job.id && readImportMarker(IMPORT_DISMISSED_KEY) !== `interrupted:${job.id}`) {
+                writeImportMarker(IMPORT_ACTIVE_KEY, '');
+                adoptImportJob(job); setTaskOpen(true); setImportNotice('');
+              } else {
+                // A dismissed terminal job can still be the current job while a
+                // just-submitted POST is in flight. Keep probing briefly so the
+                // new task is not missed after a quick page switch.
+                attempt += 1;
+                if (attempt < delays.length) timer = setTimeout(recover, delays[attempt] - delays[attempt - 1]);
+              }
+              return;
+            }
+            const activeId = readImportMarker(IMPORT_ACTIVE_KEY);
+            if (activeId) {
+              const pendingAt = activeId.startsWith('pending:') ? Number(activeId.slice('pending:'.length)) : NaN;
+              if (Number.isFinite(pendingAt) && Date.now() - pendingAt < 15000) {
+                attempt += 1;
+                if (attempt < delays.length) { timer = setTimeout(recover, delays[attempt] - delays[attempt - 1]); return; }
+              }
+              writeImportMarker(IMPORT_ACTIVE_KEY, '');
+              adoptImportJob({
+                id: `interrupted:${activeId}`, state: 'interrupted', collection: '', totals: null,
+                message: '后台任务状态已丢失，无法确认这次处理的结果。',
+                error: 'DSH 服务可能已重启，或任务在页面离开期间结束。请关闭提示后重新打开知识库，检查已写入的文件；这次导入不会自动重试。',
+              });
+              setTaskOpen(true); setImportNotice('');
+              return;
+            }
+            attempt += 1;
+            if (attempt < delays.length) timer = setTimeout(recover, delays[attempt] - delays[attempt - 1]);
+          } catch (err) {
+            if (!live || epoch !== importEpoch.current) return;
+            attempt += 1;
+            if (attempt < delays.length) timer = setTimeout(recover, delays[attempt] - delays[attempt - 1]);
+            else showToast(`无法恢复后台任务状态：${err?.message || err}`);
+          }
+        };
+        timer = setTimeout(recover, 0);
+        return () => { mountedRef.current = false; live = false; if (timer) clearTimeout(timer); importEpoch.current += 1; };
+      }, [adoptImportJob, showToast]);
+
+      // Poll only holds import state. It never locks the page or resets the
+      // reader's search/filter state; that happens only when the user opts in.
+      useEffect(() => {
+        const job = importJob;
+        if (!job || job.state !== 'running' || !job.id || String(job.id).startsWith('interrupted:')) return undefined;
+        let live = true;
+        let timer = null;
+        const tick = async () => {
+          try {
+            const next = await request(`/import-status?id=${encodeURIComponent(job.id)}`);
+            if (!live) return;
+            setImportNotice('');
+            adoptImportJob(next);
+            if (next.state === 'running') {
+              writeImportMarker(IMPORT_ACTIVE_KEY, next.id);
+              timer = setTimeout(tick, 700);
+            } else {
+              writeImportMarker(IMPORT_ACTIVE_KEY, '');
+            }
+          } catch (err) {
+            if (!live) return;
+            if (err?.status === 404) {
+              setImportNotice('');
+              setTaskOpen(true);
+              adoptImportJob({
+                id: `interrupted:${job.id}`, state: 'interrupted', collection: job.collection || '', totals: null,
+                message: '后台任务状态已丢失，无法确认这次处理的结果。',
+                error: 'DSH 服务可能已重启，或任务在页面离开期间结束。请关闭提示后重新打开知识库，检查已写入的文件；这次导入不会自动重试。',
+              });
+              return;
+            }
+            setImportNotice(`暂时无法读取任务进度：${err?.message || err}。正在重试…`);
+            timer = setTimeout(tick, 1500);
+          }
+        };
+        timer = setTimeout(tick, 500);
+        return () => { live = false; if (timer) clearTimeout(timer); };
+      }, [importJob?.id, importJob?.state, adoptImportJob]);
+
+      const refreshAfterImport = useCallback(async (job) => {
+        if (!job || job.state === 'running' || !job.id) return;
+        if (importRefreshJob.current === job.id) return;
+        importRefreshJob.current = job.id;
+        setImportRefresh('refreshing'); setImportRefreshError('');
+        try {
+          const overview = await request('/refresh', { method: 'POST' });
+          if (importRefreshJob.current !== job.id) return;
+          // The request may outlive this mount. A fully successful import is
+          // safe to mark as seen; warning/error reports stay unacknowledged so
+          // the next mount can still show the problem and retry.
+          if (importOutcome(job) === 'done' && !String(job.id).startsWith('interrupted:')) writeImportMarker(IMPORT_DISMISSED_KEY, job.id);
+          if (!mountedRef.current) return;
+          setData(overview);
+          setImportRefresh('done');
+        } catch (err) {
+          if (importRefreshJob.current !== job.id) return;
+          importRefreshJob.current = '';
+          if (!mountedRef.current) return;
+          setImportRefresh('error'); setImportRefreshError(err?.message || String(err));
+        }
+      }, []);
+
+      // A terminal job refreshes the catalogue once, without cancelling an
+      // in-flight semantic search or moving any of the reader's controls.
+      useEffect(() => {
+        if (!importJob || importJob.state === 'running') return;
+        refreshAfterImport(importJob);
+      }, [importJob?.id, importJob?.state, refreshAfterImport]);
+
+      const beginImport = useCallback(async ({ paths, collection }) => {
+        if (importJobRef.current?.state === 'running') {
+          setTaskOpen(true);
+          throw new Error('已有后台任务正在处理，请先等待完成。');
+        }
+        importEpoch.current += 1;
+        const pendingId = `pending:${Date.now()}`;
+        writeImportMarker(IMPORT_ACTIVE_KEY, pendingId);
+        let started;
+        try {
+          started = await request('/import', {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paths, collection }), timeoutMs: 20000,
+          });
+        } catch (err) {
+          if (err?.status === 409) {
+            try {
+              const result = await request('/import-current');
+              if (result?.job?.id) {
+                const attached = result.job;
+                writeImportMarker(IMPORT_DISMISSED_KEY, '');
+                writeImportMarker(IMPORT_ACTIVE_KEY, attached.state === 'running' ? attached.id : '');
+                importRefreshJob.current = '';
+                adoptImportJob(attached); setTaskOpen(true); setImportNotice('');
+                setImportRefresh('idle'); setImportRefreshError(''); setImportOpen(false);
+                return;
+              }
+            } catch { /* surface the original conflict below */ }
+          }
+          if (readImportMarker(IMPORT_ACTIVE_KEY) === pendingId) writeImportMarker(IMPORT_ACTIVE_KEY, '');
+          throw err;
+        }
+        importRefreshJob.current = '';
+        writeImportMarker(IMPORT_ACTIVE_KEY, started.id);
+        writeImportMarker(IMPORT_DISMISSED_KEY, '');
+        adoptImportJob(started);
+        setTaskOpen(true); setImportNotice('');
+        setImportRefresh('idle'); setImportRefreshError('');
+        setImportOpen(false);
+      }, [adoptImportJob]);
+
+      const closeImportTask = () => {
+        if (!importJob) { setTaskOpen(false); return; }
+        if (importJob.state === 'running') { setTaskOpen(false); return; }
+        clearImportTask(importJob);
+      };
+      const retryImportRefresh = () => {
+        if (!importJob || importJob.state === 'running' || importRefresh === 'refreshing') return;
+        importRefreshJob.current = '';
+        refreshAfterImport(importJob);
+      };
+      const viewImported = (job) => {
+        cancelRemoteSearch(); setSearchMode('keyword'); setSearchResult(null); setSearchError('');
+        setCollection(job.collection || 'all'); setDomain('all'); setFormat('all');
+        setQuery(''); setSort('newest'); setLimit(PAGE_SIZE);
+        clearImportTask(job);
+        showToast(job.collection ? `已切换到集合「${job.collection}」并按最近更新排序，方便查看新增内容。` : '已按最近更新排序，方便查看新增内容。');
       };
       useEffect(() => () => {
         clearTimeout(toastTimer.current);
@@ -1036,20 +1354,6 @@ window.__ModuleLoader__.load({
         finally { setOpeningId(null); }
       }, [openingId, showToast]);
 
-      const handleImported = (overview, job) => {
-        setData(overview);
-        cancelRemoteSearch(); setSearchMode('keyword'); setSearchResult(null); setSearchError('');
-        setCollection(job.collection || 'all'); setDomain('all'); setFormat('all');
-        setQuery(''); setSort('relevance'); setLimit(PAGE_SIZE);
-        const totals = job.totals || {};
-        const parts = [`新增 ${formatNumber(totals.imported || 0)} 篇`];
-        if (totals.updated) parts.push(`更新 ${formatNumber(totals.updated)} 篇`);
-        if (totals.duplicates) parts.push(`重复跳过 ${formatNumber(totals.duplicates)} 篇`);
-        if (totals.unchanged) parts.push(`未变化 ${formatNumber(totals.unchanged)} 篇`);
-        if (totals.failed) parts.push(`失败 ${formatNumber(totals.failed)} 项`);
-        showToast(`知识处理完成 · ${parts.join(' · ')}${job.embeddingError ? ' · 语义索引待更新' : ''}`);
-      };
-
       const handleManaged = (result, action) => {
         if (result?.overview) setData(result.overview);
         cancelRemoteSearch(); setSearchMode('keyword'); setSearchResult(null); setSearchError('');
@@ -1187,15 +1491,23 @@ window.__ModuleLoader__.load({
         ? Math.round((Number(totals.withSource || 0) / Number(totals.documents)) * 100)
         : 0;
 
-      if (error) return h('div', { className: 'wl-root' }, h('div', { className: 'wl-shell' },
+      // The dock lives outside any modal so a recoverable import stays visible
+      // even while the catalogue itself is loading or failed to refresh.
+      const renderImportDock = () => h(ImportTaskDock, {
+        job: importJob, open: taskOpen, notice: importNotice, refresh: importRefresh, refreshError: importRefreshError,
+        remoteSearch: searchMode !== 'keyword' && Boolean(searchResult),
+        onToggle: () => setTaskOpen((value) => !value), onCollapse: () => setTaskOpen(false), onDismiss: closeImportTask,
+        onView: viewImported, onRetry: retryImportRefresh,
+      });
+      if (error) return h(React.Fragment, null, h('div', { className: 'wl-root' }, h('div', { className: 'wl-shell' },
         h('div', { className: 'wl-runtime wl-runtime-top', role: 'status', 'aria-live': 'polite', 'aria-label': '本地 AI 运行状态' },
           h(RuntimeStatus, { error })),
         h('div', { className: 'wl-errorbox' }, h('h2', null, '知识库暂时无法加载'), h('p', null, error),
-          h('button', { type: 'button', className: 'wl-btn primary', onClick: load }, '重试'))));
-      if (!data) return h('div', { className: 'wl-root' }, h('div', { className: 'wl-shell' },
+          h('button', { type: 'button', className: 'wl-btn primary', onClick: load }, '重试')))), renderImportDock());
+      if (!data) return h(React.Fragment, null, h('div', { className: 'wl-root' }, h('div', { className: 'wl-shell' },
         h('div', { className: 'wl-runtime wl-runtime-top', role: 'status', 'aria-live': 'polite', 'aria-label': '本地 AI 运行状态' },
           h(RuntimeStatus, { loading: true })),
-        h('div', { className: 'wl-status-page' }, h('span', { className: 'wl-spin', style: { width: 20, height: 20 } }), '正在打开工作区知识库…')));
+        h('div', { className: 'wl-status-page' }, h('span', { className: 'wl-spin', style: { width: 20, height: 20 } }), '正在打开工作区知识库…'))), renderImportDock());
 
       const statCards = [
         { label: '知识文档', value: formatNumber(totals.documents), note: `${totals.collections || 0} 个集合 · ${formatBytes(totals.bytes)}` },
@@ -1217,7 +1529,11 @@ window.__ModuleLoader__.load({
             h('div', null, h('h1', null, '知识库浏览器'),
               h('p', { className: 'wl-hero-sub' }, '在一个安静的地方，检索、浏览并打开你沉淀下来的文献、手册与研究资料。')),
             h('div', { className: 'wl-hero-actions' },
-              h('button', { type: 'button', className: 'wl-btn primary wl-refresh', onClick: () => setImportOpen(true), title: '从本地文件或文件夹新增知识' },
+              h('button', {
+                type: 'button', className: 'wl-btn primary wl-refresh',
+                onClick: () => { if (importJob?.state === 'running') setTaskOpen(true); else setImportOpen(true); },
+                title: importJob?.state === 'running' ? '后台导入正在进行，点击展开任务卡片' : '从本地文件或文件夹新增知识',
+              },
                 h(PlusIcon, { size: 15 }), '新增知识'),
               h('button', {
                 type: 'button', className: 'wl-btn ghost wl-detailstoggle', 'aria-label': '知识详情',
@@ -1347,7 +1663,8 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', className: 'wl-btn wl-loadmore', onClick: () => setLimit((value) => value + PAGE_SIZE) }, `再显示 ${Math.min(PAGE_SIZE, filtered.length - shown.length)} 篇`, h('span', { className: 'wl-count' }, `${shown.length} / ${filtered.length}`))) : null,
         h('footer', { className: 'wl-footer' }, `工作区 Markdown 知识库 · 本地优先 · ${formatNumber(totals.documents)} 篇文档 · ${formatNumber(index.indexedChunks)} 个向量片段`),
         selectedId ? h(DocumentModal, { id: selectedId, collections: collectionTabs, onClose: () => setSelectedId(null), onManaged: handleManaged }) : null,
-        importOpen ? h(ImportDialog, { collections: collectionTabs, onClose: () => setImportOpen(false), onImported: handleImported }) : null,
+        importOpen ? h(ImportDialog, { collections: collectionTabs, onClose: () => setImportOpen(false), onStart: beginImport }) : null,
+        renderImportDock(),
         toast ? h('div', { className: 'wl-toast', role: 'status' }, toast) : null));
     }
 
@@ -1355,7 +1672,7 @@ window.__ModuleLoader__.load({
     return {
       name: 'dsh-workspace-library',
       inject: ['slots'],
-      __test: { runtimePills, applyRuntimeHeartbeat, queryHighlightTerms, highlightSegments, renderHighlightedText, matchKindForDoc },
+      __test: { runtimePills, applyRuntimeHeartbeat, queryHighlightTerms, highlightSegments, renderHighlightedText, matchKindForDoc, importSummaryParts, importOutcome, importProgress, ImportTaskDock },
       apply(ctx) {
         ensureStyle();
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({

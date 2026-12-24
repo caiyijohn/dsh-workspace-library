@@ -19,6 +19,8 @@
 
 `private: false` 和 `publishConfig.access: "public"` 只表示包允许公开分发，不等于已经出现在 npm 或插件市场中。npm 上目前不能保证有同名包；插件市场也不会自动出现本仓库。
 
+> 当前本地候选为 **2.2.0（后台自动导入 + 并入未单独发布的 2.1.1 修复）**，尚未推送、打标签或发布。本表的公开发布身份仍指已公开的 **2.1.0 / v2.1.0**；本地 `dist/dsh-workspace-library-2.2.0.tgz` 只用于候选验收，不是公开下载，也不代表已获发布批准。
+
 ## 从 GitHub 安装
 
 在带 DSH CLI 的终端中，将 `web` 换成自己的 profile：
@@ -35,14 +37,15 @@ dsh plugin --profile web add <path-to-dsh-workspace-library-2.1.0.tgz>
 
 ## 发布前检查
 
-1. 在发布副本目录运行核心测试与可选摄取测试（需要本地 Python 抽取环境）：
+1. 在发布副本目录运行核心测试、UI 行为测试与可选摄取测试（需要本地 Python 抽取环境）：
 
    ```powershell
    node test/run.mjs
+   node test/run-ui.mjs
    node test/run-ingest.mjs
    ```
 
-2. 运行 `node _evidence/verify-release.mjs`；它检查 JS 语法、JSON、Markdown 相对链接和发布源码中的私有标记。`_evidence/` 只做本机证据，不进 Git，也不进 tarball。
+2. 运行 `node _evidence/verify-release.mjs`；它检查 JS 语法、JSON、Markdown 相对链接和发布源码中的私有标记。`_evidence/` 只做本机证据，不进 Git，也不进 tarball。自动化之外，发布前还须做与改动相称的真实 DSH 界面验收；若原生文件选择器无法自动操作，应如实记为未验收，不能以 UI 状态机测试冒充实机。
 3. 构建缓存回退不得硬编码个人目录：优先使用每篇文献自己的 `source_root`，其次使用 manifest 的 `sourcePath`。测试夹具使用临时目录和中性文件名。
 4. 检查依赖与许可：`package.json` 的 `files` 白名单、`.gitignore`、`THIRD_PARTY_NOTICES.md`。不要把 `DSHKnowledge/`、`DSHSkills/`、`.pydeps*`、`.venv-nemotron/`、`models/`、`mineru-ocr/`、`dist/`、`_evidence/`、日志或 `.tgz` 提交到源码仓库。
 5. 仅当确有 npm 发布计划且维护者已登录并确认 registry 名称归属时，另行执行 `npm pack --dry-run` / `npm publish --access public`。不要把 npm 当作 GitHub 发布的前置条件。
@@ -68,6 +71,6 @@ node _evidence/build-evidence.mjs
 
 ## 版本与回滚
 
-- Semantic Versioning：新功能 minor，纯修复 patch，破坏性改动 major。已经公开的版本不应悄悄替换成不同内容；上一个公开版本为 `1.18.0`，本次为 `2.1.0`。
+- Semantic Versioning：新功能 minor，纯修复 patch，破坏性改动 major。已经公开的版本不应悄悄替换成不同内容；上一个公开版本为 `1.18.0`，最新公开版本为 `2.1.0`。本地后续候选把未单独发布的 2.1.1 修复并入带新功能的 2.2.0；是否、何时将其公开，仍须用户明确批准，不能因本地已打包或测试通过而自行推送。
 - 本发布副本来自隔离目录。直接修改或解压本目录**不会**自动替换正在运行的 DSH 插件；只有安装或链接到指定 profile 才会影响该 profile。
 - 回滚时恢复上一份 profile 插件或重新安装先前版本即可；独立 `root` 下的知识库不随插件升级自动删除。公开发布是持久的，若误推私有内容应立即移除仓库/Release 并按 GitHub 与凭据轮换流程处理，不能只依赖本地备份。

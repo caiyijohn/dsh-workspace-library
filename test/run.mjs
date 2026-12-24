@@ -560,10 +560,13 @@ await check('knowledge browser: cached overview, excerpts, traversal guard and s
     '/api/workspace-library/runtime:required', '/api/workspace-library/leave:required',
     '/api/workspace-library/document:required', '/api/workspace-library/open:required',
     '/api/workspace-library/pick:required', '/api/workspace-library/import:required',
-    '/api/workspace-library/import-status:required', '/api/workspace-library/move:required',
+    '/api/workspace-library/import-status:required', '/api/workspace-library/import-current:required',
+    '/api/workspace-library/move:required',
     '/api/workspace-library/delete:required', '/api/workspace-library/preference:required',
     '/api/workspace-library/search:required',
   ]);
+  const routeFor = (name) => routes.find((route) => route.path === `/api/workspace-library/${name}`);
+  assert.equal(Boolean(routeFor('import-current')), true);
   const listed = await routes[0].resource(new Request('http://local/api/workspace-library/overview'));
   assert.equal(listed.status, 200);
   assert.equal(listed.headers.get('cache-control'), 'no-store');
@@ -599,15 +602,24 @@ await check('knowledge browser: cached overview, excerpts, traversal guard and s
   const leave = await callHandler(routes[3], 'POST');
   assert.equal(leave.status, 200);
   assert.equal((await callHandler(routes[3], 'GET')).status, 405);
-  const savedView = await callHandler(routes[11], 'POST', JSON.stringify({ view: 'list' }));
+  // A remounted or refreshed client can recover the in-memory task state
+  // without resuming any import: idle, busy, and terminal all share one
+  // read-only snapshot (the shape is also covered in the lifecycle test).
+  const currentEmpty = await routeFor('import-current').resource(new Request('http://local/api/workspace-library/import-current'));
+  assert.equal(currentEmpty.status, 200);
+  assert.deepEqual(await currentEmpty.json(), { job: null });
+  const currentWrongMethod = await routeFor('import-current').resource(new Request('http://local/api/workspace-library/import-current', { method: 'POST' }));
+  assert.equal(currentWrongMethod.status, 405);
+  assert.equal(currentWrongMethod.headers.get('allow'), 'GET');
+  const savedView = await callHandler(routeFor('preference'), 'POST', JSON.stringify({ view: 'list' }));
   assert.equal(savedView.status, 200);
   assert.deepEqual(JSON.parse(savedView.text), { ok: true, preferences: { view: 'list' } });
   assert.equal(fs.existsSync(path.join(state, 'browser-preferences.json')), true);
   assert.equal((await browser.overview()).preferences.view, 'list');
-  const badView = await callHandler(routes[11], 'POST', JSON.stringify({ view: 'grid' }));
+  const badView = await callHandler(routeFor('preference'), 'POST', JSON.stringify({ view: 'grid' }));
   assert.equal(badView.status, 400);
-  assert.equal((await callHandler(routes[11], 'GET')).status, 405);
-  assert.equal((await callHandler(routes[11], 'POST', 'nope')).status, 400);
+  assert.equal((await callHandler(routeFor('preference'), 'GET')).status, 405);
+  assert.equal((await callHandler(routeFor('preference'), 'POST', 'nope')).status, 400);
   const semanticCalls = [];
   browser.ingest.embedding = { async search(options) {
     semanticCalls.push(options);
@@ -629,12 +641,12 @@ await check('knowledge browser: cached overview, excerpts, traversal guard and s
   assert.equal(semanticCalls[0].limit, 2);
   assert.equal(semanticCalls[0].collection, '文献');
   assert.deepEqual([...semanticCalls[0].allowed_paths], [rel]);
-  const routeRanked = await callHandler(routes[12], 'POST', JSON.stringify({ query: '示例向量问题', mode: 'hybrid', limit: 1 }));
+  const routeRanked = await callHandler(routeFor('search'), 'POST', JSON.stringify({ query: '示例向量问题', mode: 'hybrid', limit: 1 }));
   assert.equal(routeRanked.status, 200);
   assert.equal(JSON.parse(routeRanked.text).returned, 1);
-  assert.equal((await callHandler(routes[12], 'GET')).status, 405);
-  assert.equal((await callHandler(routes[12], 'POST', JSON.stringify({ query: '示例', mode: 'rag' }))).status, 400);
-  assert.equal((await callHandler(routes[12], 'POST', JSON.stringify({ query: '示例', limit: 21 }))).status, 400);
+  assert.equal((await callHandler(routeFor('search'), 'GET')).status, 405);
+  assert.equal((await callHandler(routeFor('search'), 'POST', JSON.stringify({ query: '示例', mode: 'rag' }))).status, 400);
+  assert.equal((await callHandler(routeFor('search'), 'POST', JSON.stringify({ query: '示例', limit: 21 }))).status, 400);
   const noScope = await browser.search({ query: '示例', mode: 'hybrid', collection: '不存在的集合' });
   assert.equal(noScope.returned, 0);
   assert.match(noScope.warning, /当前筛选范围内没有/);
@@ -1335,6 +1347,101 @@ await check('knowledge browser: local import job reports progress and indexes on
   await assert.rejects(async () => browser.importStatus('not-a-job'), (error) => error.status === 404);
 });
 
+await check('knowledge browser: import-current survives remount, rejects overlap, and cleanup failure cannot discard a finished import', async () => {
+  const root = tempDir('import-reattach');
+  fs.mkdirSync(path.join(root, 'DSHKnowledge', 'knowledge'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'DSHKnowledge', '.workspace-library'), { recursive: true });
+  const file = path.join(root, 'reattach.pdf');
+  fs.writeFileSync(file, 'dummy fixture');
+  let markEntered;
+  const entered = new Promise((resolve) => { markEntered = resolve; });
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  let convertCalls = 0;
+  let embedCalls = 0;
+  let finishCalls = 0;
+  const ingest = {
+    async convert({ source, collection }) {
+      convertCalls++;
+      markEntered();
+      await gate;
+      return {
+        action: 'converted', source, collection, scanned: 1, processed: 1, imported: 1, updated: 0,
+        unchanged: 0, duplicates: 0, conflicts: 0, failed: 0,
+        results: [{ source, action: 'imported', path: '新集合/reattach.md', title: 'Reattach' }],
+      };
+    },
+    embedding: { async embed() { embedCalls++; return { documents_embedded: 1, chunks_embedded: 2 }; } },
+    modelRuntime: {
+      async beginImport() {},
+      async endExtraction() {},
+      async finishImport() { finishCalls++; throw new Error('cleanup unavailable'); },
+    },
+  };
+  const browser = new KnowledgeBrowser({
+    workspaceRoot: root, knowledge: { refresh: async () => {}, docs: new Map() }, ingest,
+  });
+  assert.equal(browser.currentImport(), null);
+  // Two POSTs issued in the same turn must not both pass the running check
+  // while the first is still awaiting its async path validation.
+  const firstPending = browser.startImport({ paths: [file], collection: '新集合' });
+  const overlapping = assert.rejects(() => browser.startImport({ paths: [file], collection: '新集合' }), (error) => error.status === 409);
+  const started = await firstPending;
+  await overlapping;
+  await entered;
+  assert.equal(started.state, 'running');
+  assert.equal(browser.currentImport().id, started.id);
+  assert.equal(browser.currentImport().state, 'running');
+  await assert.rejects(() => browser.startImport({ paths: [file], collection: '新集合' }), (error) => error.status === 409);
+  // A poller receives an isolated snapshot: mutating its progress cannot corrupt the job.
+  const snapshot = browser.currentImport();
+  snapshot.totals.imported = 999;
+  assert.equal(browser.currentImport().totals.imported, 0);
+  release();
+  for (let i = 0; i < 400 && browser.currentImport().state === 'running'; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  // Let the finally block settle. A throwing finishImport must be contained,
+  // not become an unhandled rejection that can take down the host process.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const done = browser.currentImport();
+  assert.equal(done.id, started.id);
+  assert.equal(done.state, 'done');
+  assert.equal(done.totals.imported, 1);
+  assert.equal(done.message, '新增知识处理完成');
+  assert.equal(done.error, '本地模型收尾清理未完成：cleanup unavailable');
+  assert.equal(convertCalls, 1);
+  assert.equal(embedCalls, 1);
+  assert.equal(finishCalls, 1);
+});
+
+await check('knowledge browser: forced refresh waits for an older rebuild and includes files written after it began', async () => {
+  const root = tempDir('cache-refresh-race');
+  const state = path.join(root, 'DSHKnowledge', '.workspace-library');
+  fs.mkdirSync(path.join(root, 'DSHKnowledge', 'knowledge', '测试'), { recursive: true });
+  fs.mkdirSync(path.join(state, 'embedding-nemotron'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'DSHKnowledge', '文献分类清单.json'), JSON.stringify({ categories: [], items: [] }), 'utf8');
+  fs.writeFileSync(path.join(state, 'import-manifest.json'), JSON.stringify({ sources: {} }), 'utf8');
+  fs.writeFileSync(path.join(state, 'embedding-nemotron', 'manifest.json'), JSON.stringify({ model: { id: 'TestEmbed', dim: 2048, maxLength: 2048 }, provider: 'test', docs: {} }), 'utf8');
+  const browser = new KnowledgeBrowser({ workspaceRoot: root, knowledge: { refresh: async () => {} }, ingest: {} });
+  let releaseOlder;
+  let rejectOlder = false;
+  browser.rebuilding = new Promise((resolve, reject) => { releaseOlder = () => rejectOlder ? reject(new Error('older rebuild failed')) : resolve(); });
+  let settled = false;
+  const forced = browser.ensureCache(true);
+  forced.then(() => { settled = true; }, () => { settled = true; });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false, 'a forced refresh must not overlap an older rebuild');
+  // The file lands while the older rebuild is still in flight. Waiting for it
+  // and then starting a new build is what makes the returned cache include it.
+  fs.writeFileSync(path.join(root, 'DSHKnowledge', 'knowledge', '测试', '后写文档.md'), '# 后写文档\n\n在旧重建进行时写入的正文。\n', 'utf8');
+  rejectOlder = true;
+  releaseOlder();
+  const cache = await forced;
+  assert.equal(settled, true);
+  assert.equal(Object.values(cache.docs).some((doc) => doc.title === '后写文档'), true);
+  assert.equal(browser.rebuilding, null);
+  assert.equal(browser.cached, cache);
+});
+
 await check('knowledge browser: import scopes MinerU to extraction and still finishes when OCR cannot start', async () => {
   const makeFixture = async (beginError = null) => {
     const root = tempDir('import-lifecycle');
@@ -1437,7 +1544,7 @@ await check('browser client: ModuleLoader factory registers sidebar entry and ma
   assert.equal(code.includes('.wl-badge-btn.neutral:hover'), false);
   assert.equal(code.includes('.wl-card .wl-badge{font-size:14px;line-height:1.2;font-weight:650}'), true);
   assert.equal(code.includes('.wl-card h3{font-size:16px'), true);
-  assert.equal(code.includes("onClick: () => setImportOpen(true)"), true);
+  assert.equal(code.includes("onClick: () => { if (importJob?.state === 'running') setTaskOpen(true); else setImportOpen(true); }"), true);
   assert.equal(code.includes("'新增知识'"), true);
   assert.equal(code.includes('function runtimePills('), true);
   assert.equal(code.includes('function RuntimeStatus('), true);
@@ -1460,7 +1567,7 @@ await check('browser client: ModuleLoader factory registers sidebar entry and ma
   assert.equal(code.includes('.wl-runtime-pop{--wl-line:rgba(124,137,163,.23);--wl-card:var(--dsw-alias-bg-layer-1,#ffffff);--wl-text:var(--dsw-alias-label-primary,#172033);--wl-sub:var(--dsw-alias-label-secondary,#687386);position:fixed;z-index:50000;'), true);
   assert.equal(code.includes('@keyframes wlBlink{'), true);
   assert.equal(code.includes(".wl-dot.loading{"), false);
-  assert.equal(code.includes("'开始处理'"), true);
+  assert.equal(code.includes("'开始后台处理'"), true);
   assert.equal(code.includes("'本地文件加入知识库'"), true);
   assert.equal(code.includes("'选择本地文件或整个文件夹'"), true);
   assert.equal(code.includes("'1. 选择文件来源'"), true);
@@ -1476,7 +1583,8 @@ await check('browser client: ModuleLoader factory registers sidebar entry and ma
   assert.equal(code.includes("'确认删除'"), true);
   assert.equal(code.includes('function ImportDialog('), true);
   assert.equal(code.includes("className: 'wl-modal wl-import'"), true);
-  assert.equal(code.includes('onImported(overview, next)'), true);
+  assert.equal(code.includes('onImported(overview, next)'), false);
+  assert.equal(code.includes('onStart({ paths, collection: collectionName })'), true);
   assert.equal(code.includes('const handleManaged = (result, action) =>'), true);
   assert.equal(code.includes('刷新目录'), false);
   assert.equal(code.includes('点击右侧按钮将在系统默认应用中打开原始文件'), false);
@@ -1516,7 +1624,7 @@ await check('browser client: ModuleLoader factory registers sidebar entry and ma
   assert.equal(code.includes("searchResult && searchResult.warning ? h('div', { className: 'wl-searchwarning', role: 'status' }"), true);
   assert.equal(code.includes("h('div', { className: 'wl-searchwait', role: 'status', 'aria-live': 'polite' }"), true);
   assert.equal(code.includes("className: 'wl-searchwait wl-searchfail', role: 'alert'"), true);
-  assert.equal(code.includes('const allCss = CSS + LIST_CSS + SEARCH_CSS;'), true);
+  assert.equal(code.includes('const allCss = CSS + LIST_CSS + SEARCH_CSS + TASK_CSS;'), true);
   assert.equal(code.includes('function EvidenceDetails({ evidence, context, match, supporting })'), true);
   assert.equal(code.includes('相邻上下文 ${adjacent.length} 片'), true);
   assert.equal((code.match(/h\(EvidenceDetails, \{ evidence: doc\.evidence, context: doc\.evidence_context, match: doc\.evidence_match, supporting: doc\.supporting_evidence \}\)/g) || []).length, 2);
@@ -1592,6 +1700,31 @@ await check('browser client: ModuleLoader factory registers sidebar entry and ma
   assert.equal(merged.reranker.state, 'loading');
   assert.equal(merged.ocr.state, 'loading');
   assert.equal(merged.error, null);
+  // Background import summaries distinguish a clean result from partial work.
+  const importTotals = { imported: 3, updated: 1, duplicates: 2, unchanged: 4, conflicts: 1, failed: 2 };
+  assert.deepEqual(client.__test.importSummaryParts({ state: 'done', totals: importTotals }),
+    ['新增 3 篇', '更新 1 篇', '重复跳过 2 篇', '未变化 4 篇', '冲突 1 篇', '失败 2 项']);
+  assert.deepEqual(client.__test.importSummaryParts({ state: 'interrupted' }), []);
+  assert.deepEqual(client.__test.importSummaryParts({ state: 'done', totals: { imported: 0 } }), ['新增 0 篇']);
+  const cleanJob = { state: 'done', totals: { imported: 1, updated: 0, duplicates: 0, unchanged: 0, conflicts: 0, failed: 0 } };
+  assert.equal(client.__test.importOutcome({ state: 'running', totals: {} }), 'running');
+  assert.equal(client.__test.importOutcome(cleanJob), 'done');
+  assert.equal(client.__test.importOutcome({ state: 'done', totals: { ...cleanJob.totals, conflicts: 1 } }), 'warning');
+  assert.equal(client.__test.importOutcome({ state: 'done', totals: { ...cleanJob.totals, failed: 1 } }), 'warning');
+  assert.equal(client.__test.importOutcome({ ...cleanJob, error: 'cleanup failed' }), 'warning');
+  assert.equal(client.__test.importOutcome({ ...cleanJob, embeddingError: 'index down' }), 'warning');
+  assert.equal(client.__test.importOutcome({ ...cleanJob, ocrError: 'OCR unavailable' }), 'warning');
+  assert.equal(client.__test.importOutcome({ state: 'error', totals: {} }), 'error');
+  assert.equal(client.__test.importOutcome({ state: 'interrupted', totals: {} }), 'error');
+  assert.equal(client.__test.importProgress(null), 0);
+  assert.equal(client.__test.importProgress(cleanJob), 100);
+  assert.equal(client.__test.importProgress({ state: 'error' }), 0);
+  assert.equal(client.__test.importProgress({ state: 'interrupted' }), 0);
+  assert.equal(client.__test.importProgress({ state: 'running', phase: 'indexing' }), 92);
+  assert.equal(client.__test.importProgress({ state: 'running', phase: 'extracting', current: { index: 1, total: 4 } }), 4);
+  assert.equal(client.__test.importProgress({ state: 'running', phase: 'extracting', current: { index: 2, total: 4 } }), 22);
+  assert.equal(client.__test.importProgress({ state: 'running', phase: 'extracting', current: { index: 4, total: 4 } }), 66);
+  assert.equal(client.__test.importProgress({ state: 'running', phase: 'extracting', totalPaths: 4 }), 6);
   const highlight = client.__test;
   assert.deepEqual(highlight.queryHighlightTerms('   '), []);
   const zhTerms = highlight.queryHighlightTerms('活性破片高速冲击混凝土的毁伤机理是什么？');
@@ -1653,6 +1786,233 @@ await check('browser client: ModuleLoader factory registers sidebar entry and ma
   assert.equal(registrations[1].spec.name, 'main');
   assert.equal(registrations[1].spec.key, 'workspace-library');
   assert.equal(typeof registrations[1].component, 'function');
+});
+
+await check('browser client: background import keeps polling outside the modal, reports progress accessibly, and never resets filters on refresh', () => {
+  const code = fs.readFileSync(path.join(pluginDir, 'client.js'), 'utf8');
+  const dialogStart = code.indexOf('function ImportDialog(');
+  const dialogEnd = code.indexOf('function EvidenceDetails(', dialogStart);
+  assert.equal(dialogStart > 0 && dialogEnd > dialogStart, true);
+  const dialog = code.slice(dialogStart, dialogEnd);
+  // The dialog only gathers input and submits. The parent owns the task and
+  // closes the dialog after the start request returns; no full-import await.
+  assert.equal(dialog.includes('await onStart({ paths, collection: collectionName })'), true);
+  assert.equal(dialog.includes("starting ? '正在开始…' : '开始后台处理'"), true);
+  assert.equal(dialog.includes('提交后弹窗会自动关闭，任务在后台继续'), true);
+  assert.equal(dialog.includes('disabled: busy || paths.length === 0 || !collectionValid'), true);
+  for (const forbidden of ['/import-status', '/import-current', "'/refresh'", 'setInterval', 'onImported', '正在解析']) {
+    assert.equal(dialog.includes(forbidden), false, `submission dialog must not own: ${forbidden}`);
+  }
+  const dockStart = code.indexOf('function ImportTaskDock(');
+  const dockEnd = code.indexOf('function KnowledgeBrowser(', dockStart);
+  assert.equal(dockStart > 0 && dockEnd > dockStart, true);
+  const dock = code.slice(dockStart, dockEnd);
+  for (const token of [
+    "role: 'region', 'aria-label': '后台导入任务'",
+    "'aria-expanded': open ? 'true' : 'false'",
+    "'aria-controls': open ? 'wl-taskpanel' : undefined",
+    "id: 'wl-taskpanel', className: 'wl-taskpanel', role: 'status', 'aria-live': 'polite'",
+    "'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': progress",
+    '可继续浏览、搜索或切换页面；收起卡片不会取消任务。',
+    '收起卡片不会取消任务',
+    '收起后台任务',
+    '关闭后台任务提示',
+    "onClick: running ? onCollapse : onDismiss",
+    '关闭提示（列表仍在后台更新）',
+    "refreshFailed ? '后台完成 · 当前列表刷新失败'",
+    "onClick: () => onView(job) }, '查看新增')",
+    "onClick: onRetry }, '重试刷新')",
+    '这次不会自动重试刷新。',
+  ]) assert.equal(dock.includes(token), true, `task dock is missing: ${token}`);
+  // importOutcome returns 'warning', so its visual state and progress bar
+  // must use the same class name (the older '.warn' rule matched nothing).
+  for (const token of ['.wl-task-status-icon.warning{', '.wl-taskbar.warning>i{']) {
+    assert.equal(code.includes(token), true, `task warning style is missing: ${token}`);
+  }
+  assert.equal(code.includes('.wl-task-status-icon.warn{'), false);
+  assert.equal(code.includes('.wl-taskbar.warn>i{'), false);
+  const parent = code.slice(dockEnd);
+  for (const token of [
+    "const result = await request('/import-current');",
+    "const next = await request(`/import-status?id=${encodeURIComponent(job.id)}`);",
+    "const overview = await request('/refresh', { method: 'POST' });",
+    'setData(overview);',
+    "if (err?.status === 404) {",
+    "setImportNotice(`暂时无法读取任务进度：${err?.message || err}。正在重试…`);",
+    "timer = setTimeout(tick, 1500);",
+    "if (err?.status === 409) {",
+    "adoptImportJob(attached); setTaskOpen(true); setImportNotice('');",
+    "timeoutMs: 20000",
+    "const pendingId = `pending:${Date.now()}`;",
+    "if (importOutcome(job) === 'done' && !String(job.id).startsWith('interrupted:')) writeImportMarker(IMPORT_DISMISSED_KEY, job.id);",
+    'renderImportDock()',
+    'adoptImportJob(started);',
+    'setImportOpen(false);',
+    "const clearImportTask = useCallback((job) => {",
+    'onClose: () => setImportOpen(false), onStart: beginImport',
+  ]) assert.equal(parent.includes(token), true, `import lifecycle is missing: ${token}`);
+  // Closing an old task notification must not close a newly opened import dialog.
+  const clearStart = parent.indexOf('const clearImportTask = useCallback((job) => {');
+  const clearEnd = parent.indexOf('}, []);', clearStart);
+  assert.equal(clearStart > 0 && clearEnd > clearStart, true);
+  assert.equal(parent.slice(clearStart, clearEnd).includes('setImportOpen'), false);
+  // Only the explicit "view imported" action changes the reader's query or
+  // filters; background polling and automatic refresh must not.
+  const refreshStart = parent.indexOf('const refreshAfterImport = useCallback(async (job) => {');
+  const refreshEnd = parent.indexOf('}, []);', refreshStart);
+  assert.equal(refreshStart > 0 && refreshEnd > refreshStart, true);
+  const refresh = parent.slice(refreshStart, refreshEnd);
+  for (const forbidden of ['setQuery(', 'setCollection(', 'setDomain(', 'setFormat(', 'setSearchMode(', 'setSearchResult(', 'cancelRemoteSearch(']) {
+    assert.equal(refresh.includes(forbidden), false, `automatic refresh must not change reader state: ${forbidden}`);
+  }
+  const viewStart = parent.indexOf('const viewImported = (job) => {');
+  const viewEnd = parent.indexOf('};', viewStart);
+  const view = parent.slice(viewStart, viewEnd);
+  for (const token of ['cancelRemoteSearch();', "setSearchMode('keyword');", "setQuery('');", "setSort('newest');", 'clearImportTask(job);']) {
+    assert.equal(view.includes(token), true, `explicit view-imported action is missing: ${token}`);
+  }
+  assert.equal(code.includes("className: 'wl-btn primary wl-refresh'"), true);
+});
+
+await check('browser task dock: renders non-blocking running, completed, warning, refresh-error and interrupted states', () => {
+  const code = fs.readFileSync(path.join(pluginDir, 'client.js'), 'utf8');
+  const loaded = [];
+  const doc = { getElementById() { return null; }, createElement() { return { textContent: '' }; }, head: { appendChild() {} } };
+  new Function('window', 'document', 'console', code)({ __ModuleLoader__: { load(definition) { loaded.push(definition); } } }, doc, console);
+  const fakeReact = {
+    createElement(type, props, ...children) { return { type, props: props || {}, children }; },
+    Fragment: 'Fragment', useState: (v) => [v, () => {}], useEffect() {}, useMemo: (f) => f(),
+    useRef: (v) => ({ current: v }), useCallback: (f) => f,
+  };
+  const client = loaded[0].factory((name) => { if (name === 'react') return fakeReact; throw new Error(name); });
+  const Dock = client.__test.ImportTaskDock;
+  const treeText = (node) => typeof node === 'string' ? node : Array.isArray(node) ? node.map(treeText).join('') : node && typeof node === 'object' ? treeText(node.children || []) : '';
+  const nodes = (node, out = []) => {
+    if (!node || typeof node !== 'object') return out;
+    if (Array.isArray(node)) { for (const child of node) nodes(child, out); return out; }
+    out.push(node);
+    if (node.children) nodes(node.children, out);
+    return out;
+  };
+  const byClass = (tree, className) => {
+    const wanted = className.split(/\s+/);
+    return nodes(tree).find((node) => {
+      const actual = String(node.props?.className || '').split(/\s+/);
+      return wanted.every((token) => actual.includes(token));
+    });
+  };
+  const button = (tree, label) => nodes(tree).find((node) => node.type === 'button' && treeText(node.children).includes(label));
+  const aria = (node, name) => node.props[name];
+  const click = (node) => node.props.onClick?.({ stopPropagation() {} });
+  const base = { id: 'job-1', state: 'done', phase: 'done', collection: '新集合', message: '处理结束', items: [], totals: { imported: 2, updated: 1, duplicates: 0, unchanged: 1, conflicts: 0, failed: 0 } };
+  assert.equal(Dock({ job: null }), null);
+
+  // Running: only dismiss-to-tray / collapse controls, with a live progress bar.
+  const running = { ...base, state: 'running', phase: 'extracting', message: '', totals: { imported: 0, updated: 0, duplicates: 0, unchanged: 0, conflicts: 0, failed: 0 }, current: { index: 2, total: 4, name: 'paper.pdf' } };
+  for (const node of nodes(Dock({ job: running, open: true })).filter((n) => n.props.disabled)) {
+    assert.fail(`running dock must not disable ${treeText(node.children)}`);
+  }
+  let tree = Dock({ job: running, open: true });
+  assert.equal(['wl-taskdock', 'expanded'].every((name) => String(byClass(tree, 'wl-taskdock').props.className).includes(name)), true);
+  assert.equal(String(byClass(tree, 'wl-taskpill').props['aria-expanded']), 'true');
+  assert.equal(treeText(byClass(tree, 'wl-task-pill-label').children), '后台处理中 · 2/4');
+  assert.equal(treeText(byClass(tree, 'wl-taskbody')), '2/4 paper.pdf新增 0 篇更新 0 篇重复跳过 0 篇未变化 0 篇收起');
+  assert.equal(/可继续浏览、搜索或切换页面；收起卡片不会取消任务。/.test(treeText(tree)), true);
+  assert.equal(byClass(tree, 'wl-taskbar').props['aria-valuenow'], 22);
+  assert.equal(byClass(tree, 'wl-spin') !== undefined, true);
+  assert.equal(button(tree, '收起') !== undefined, true);
+  assert.equal(button(tree, '关闭'), undefined);
+  let calls = [];
+  const callbacks = { onToggle: () => calls.push('toggle'), onCollapse: () => calls.push('collapse'), onDismiss: () => calls.push('dismiss'), onView: () => calls.push('view'), onRetry: () => calls.push('retry') };
+  tree = Dock({ job: running, open: true, ...callbacks });
+  click(button(tree, '收起'));
+  click(byClass(tree, 'wl-task-x'));
+  assert.deepEqual(calls, ['collapse', 'collapse']);
+  // A collapsed running task remains visible as a pill, without a modal overlay.
+  tree = Dock({ job: running, open: false, ...callbacks });
+  calls = [];
+  assert.equal(String(byClass(tree, 'wl-taskdock').props.className).includes('collapsed'), true);
+  assert.equal(String(byClass(tree, 'wl-taskpill').props['aria-expanded']), 'false');
+  assert.equal(byClass(tree, 'wl-taskpanel'), undefined);
+  assert.equal(byClass(tree, 'wl-overlay'), undefined);
+  click(byClass(tree, 'wl-taskpill'));
+  assert.deepEqual(calls, ['toggle']);
+
+  // Completed: the current list is already refreshed, with explicit actions.
+  tree = Dock({ job: base, open: true, refresh: 'done', ...callbacks });
+  calls = [];
+  assert.equal(treeText(byClass(tree, 'wl-task-pill-label').children), '后台完成 · 新增 2 篇 · 更新 1 篇');
+  assert.equal(treeText(byClass(tree, 'wl-task-title').children), '后台任务完成');
+  assert.equal(/当前列表已自动更新，你的搜索与筛选保持不变。/.test(treeText(tree)), true);
+  assert.equal(byClass(tree, 'wl-taskbar').props['aria-valuenow'], 100);
+  assert.equal(byClass(tree, 'wl-task-status-icon done') !== undefined, true);
+  assert.equal(byClass(tree, 'wl-taskbar done') !== undefined, true);
+  click(button(tree, '查看新增'));
+  click(button(tree, '关闭'));
+  assert.deepEqual(calls, ['view', 'dismiss']);
+
+  // While the current list is refreshing, the refresh action is disabled but
+  // the reader can dismiss the notice and keep using the app. The tray is not modal.
+  tree = Dock({ job: base, open: true, refresh: 'refreshing', ...callbacks });
+  calls = [];
+  assert.equal(button(tree, '关闭').props.disabled, undefined);
+  assert.equal(byClass(tree, 'wl-task-x').props.disabled, undefined);
+  assert.equal(treeText(byClass(tree, 'wl-task-pill-label').children), '后台完成 · 正在更新当前列表');
+  click(button(tree, '关闭'));
+  click(byClass(tree, 'wl-task-x'));
+  assert.deepEqual(calls, ['dismiss', 'dismiss']);
+  assert.equal(button(tree, '查看新增'), undefined);
+  assert.equal(button(tree, '正在更新知识库…').props.disabled, true);
+  assert.equal(byClass(tree, 'wl-overlay'), undefined);
+
+  // Partial failures, conflicts, an OCR preload warning, a stale index and a
+  // cleanup warning are reported explicitly without hiding successful writes.
+  const warning = {
+    ...base, totals: { imported: 1, updated: 0, duplicates: 1, unchanged: 0, conflicts: 1, failed: 1 },
+    embeddingError: 'index offline', ocrError: 'OCR warm-up failed', error: '本地模型收尾清理未完成',
+    items: [
+      { source: 'bad.docx', action: 'failed', reason: '无法读取' },
+      { source: 'same.md', action: 'conflict', reason: '内容冲突' },
+      ...Array.from({ length: 9 }, (_, i) => ({ source: `other-${i}.md`, action: 'skipped' })),
+    ],
+  };
+  tree = Dock({ job: warning, open: true, refresh: 'done', ...callbacks });
+  assert.equal(byClass(tree, 'wl-task-status-icon warning') !== undefined, true);
+  assert.equal(byClass(tree, 'wl-taskbar warning') !== undefined, true);
+  assert.equal(treeText(byClass(tree, 'wl-task-title').children), '后台任务完成，请留意提示');
+  assert.equal(treeText(byClass(tree, 'wl-task-pill-label').children), '后台完成，请留意提示 · 新增 1 篇');
+  assert.equal(/部分条目需要处理；已写入的文件仍可查看。/.test(treeText(tree)), true);
+  for (const expected of ['语义索引未更新', 'index offline', 'OCR 服务预加载失败', 'OCR warm-up failed', '任务提示', '本地模型收尾清理未完成', 'bad.docx：无法读取', 'same.md：内容冲突', '内容完全相同的文件已跳过']) {
+    assert.equal(treeText(tree).includes(expected), true, `warning dock is missing: ${expected}`);
+  }
+  assert.equal(treeText(tree).includes('other-0.md'), false);
+  assert.equal(button(tree, '查看新增') !== undefined, true);
+
+  // A failed refresh leaves written files alone, is visible on the collapsed
+  // pill too, and offers one explicit retry. It stays a warning, not a green done.
+  tree = Dock({ job: base, open: true, refresh: 'error', refreshError: '网关超时', ...callbacks });
+  calls = [];
+  assert.equal(byClass(tree, 'wl-task-status-icon warning') !== undefined, true);
+  assert.equal(treeText(byClass(tree, 'wl-task-pill-label').children), '后台完成 · 当前列表刷新失败');
+  assert.equal(treeText(tree).includes('当前列表自动刷新失败网关超时'), true);
+  assert.equal(/文件已保存在本地知识库中；请点“重试刷新”更新列表/.test(treeText(tree)), true);
+  assert.equal(treeText(tree).includes('这次不会自动重试刷新。'), true);
+  assert.equal(button(tree, '查看新增'), undefined);
+  assert.equal(button(tree, '关闭').props.disabled, undefined);
+  click(button(tree, '重试刷新'));
+  assert.deepEqual(calls, ['retry']);
+  tree = Dock({ job: { ...base, totals: { imported: 1, updated: 0, conflicts: 1 } }, open: true, refresh: 'done', ...callbacks });
+  assert.equal(treeText(byClass(tree, 'wl-task-pill-label').children), '后台完成，请留意提示 · 新增 1 篇');
+
+  // A lost task has no totals, progress or view action; it is not presented as done.
+  const interrupted = { id: 'interrupted:job-9', state: 'interrupted', phase: 'interrupted', collection: '', totals: null, message: '后台任务状态已丢失，无法确认这次处理的结果。', error: 'DSH 服务可能已重启，或任务在页面离开期间结束。请关闭提示后重新打开知识库，检查已写入的文件；这次导入不会自动重试。' };
+  tree = Dock({ job: interrupted, open: true, refresh: 'done', ...callbacks });
+  assert.equal(treeText(byClass(tree, 'wl-task-title').children), '后台任务状态已丢失');
+  assert.equal(byClass(tree, 'wl-task-status-icon error') !== undefined, true);
+  assert.equal(byClass(tree, 'wl-taskbar error') !== undefined, true);
+  assert.equal(byClass(tree, 'wl-taskbar').props['aria-valuenow'], 0);
+  assert.equal(treeText(tree).includes('这次导入不会自动重试'), true);
+  assert.equal(button(tree, '查看新增'), undefined);
 });
 
 await check('browser modal: runtime heartbeat props do not reload an open document or reset its preview scroll', () => {

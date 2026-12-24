@@ -213,7 +213,12 @@ export class KnowledgeBrowser {
 
   async ensureCache(force = false) {
     if (force) {
-      if (this.rebuilding) return this.rebuilding;
+      // A forced read is used after an import finishes. If an older rebuild is
+      // still in flight it may have started before the last file was written;
+      // let it settle, then rebuild once more so the response includes it.
+      if (this.rebuilding) {
+        try { await this.rebuilding; } catch { /* a fresh rebuild gets its own chance */ }
+      }
       this.rebuilding = (async () => {
         try {
           const cache = await buildBrowserCache(this.workspaceRoot);
@@ -429,7 +434,11 @@ export class KnowledgeBrowser {
 
   /** Start an asynchronous local-only import and return its polling descriptor. */
   async startImport(body = {}) {
-    if (this.importJob?.state === 'running') fail('已有一项新增知识任务正在运行，请等待完成', 409);
+    // Reserve the single task slot before the first await. Path validation
+    // yields to the event loop; two simultaneous POSTs must not both get in.
+    if (this.importStarting || this.importJob?.state === 'running') fail('已有一项新增知识任务正在运行，请等待完成', 409);
+    this.importStarting = true;
+    try {
     let collection;
     try { collection = sanitizeCollectionName(body.collection ?? '文献'); }
     catch (error) { fail(error.message || String(error), 400); }
@@ -459,6 +468,9 @@ export class KnowledgeBrowser {
     this.importJob = job;
     void this._runImport(job, details);
     return this._importSnapshot(job);
+    } finally {
+      this.importStarting = false;
+    }
   }
 
   async _runImport(job, details) {
@@ -521,7 +533,14 @@ export class KnowledgeBrowser {
       job.finishedAt = new Date().toISOString();
       job.message = '导入任务失败';
     } finally {
-      if (modelRuntime) await modelRuntime.finishImport();
+      if (modelRuntime) {
+        try { await modelRuntime.finishImport(); }
+        catch (error) {
+          // The job outcome is already recorded. A failed cleanup must not turn
+          // into an unhandled rejection or erase a completed import.
+          if (job.state === 'done' && !job.error) job.error = `本地模型收尾清理未完成：${String(error?.message || error)}`;
+        }
+      }
     }
   }
 
@@ -529,6 +548,12 @@ export class KnowledgeBrowser {
     if (typeof id !== 'string' || id.trim() === '') fail('缺少任务 id', 400);
     if (!this.importJob || this.importJob.id !== id) fail('找不到该导入任务，可能已过期', 404);
     return this._importSnapshot(this.importJob);
+  }
+
+  /** Read-only discovery used by the browser to reattach after remount/refresh.
+   * The host keeps only the latest job in memory; null means there is none. */
+  currentImport() {
+    return this.importJob ? this._importSnapshot(this.importJob) : null;
   }
 
   async moveDocument(id, target) {
@@ -648,6 +673,13 @@ export function registerKnowledgeBrowser(webServer, browser, logger) {
       resource: async (request) => {
         const bad = methodAllowed(request, ['GET']); if (bad) return bad;
         return json(browser.importStatus(new URL(request.url).searchParams.get('id') || ''));
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/import-current`, auth: 'required',
+      resource: async (request) => {
+        const bad = methodAllowed(request, ['GET']); if (bad) return bad;
+        return json({ job: browser.currentImport() });
       },
     },
     {
