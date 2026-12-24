@@ -2,7 +2,7 @@
 
 一个面向 **DeepSeek Harness（DSH）** 的本地优先插件：把全局技能、Markdown 知识库、文献导入和本地检索放在可配置的工作区中，并提供原生知识库浏览器。
 
-> 当前版本：**2.0.2 本地发布候选**（非正式版；尚未推送、打标签或公开发布。旧的 `1.19.0-rc.*` 为本轮开发候选，其中 `1.19.0-rc.5` 是升级前备份基线）。源码与历史下载见 [GitHub 仓库](https://github.com/caiyijohn/dsh-workspace-library) 和 [Releases](https://github.com/caiyijohn/dsh-workspace-library/releases)。
+> 当前版本：**2.1.0（正式发布，2026-12-24）**。自上一个公开版本 1.18.0 以来的“可信作答、检索词高亮、冷启动修复与模型启动修复”全部纳入正式版；本地 `1.19.0-rc.*`、`2.0.0`–`2.0.2` 候选均不单独公开发布。源码与下载见 [GitHub 仓库](https://github.com/caiyijohn/dsh-workspace-library) 和 [Releases](https://github.com/caiyijohn/dsh-workspace-library/releases)。
 > 可选模型、Python 环境和用户知识库**不包含**在发布包中。本版本通过 GitHub 公开分享，尚未发布到 npm registry 或 DSH 插件市场索引。
 
 ## 它能做什么
@@ -11,9 +11,9 @@
 - **工作区知识库**：`workspace_knowledge` 管理 `<root>/DSHKnowledge/knowledge/<collection>/*.md`，支持跨会话检索、阅读和保存新知识。
 - **本地文献导入**：`workspace_ingest` 在本机把 PDF、Word、PowerPoint、Excel、HTML、CSV/TSV、TXT、Markdown 转为 Markdown；源文件只读，支持增量、冲突保护、去重和问题清单。
 - **原生知识库浏览器**：侧栏「知识库」提供集合、分类、格式与全文筛选、卡片/列表视图、摘要、详情和打开原始文件。「新增知识」支持选文件或整个文件夹；详情「管理」可移动或确认删除知识库副本。
-- **检索词高亮与匹配徽标（v2.0.1 本地候选）**：关键词搜索以及已提交的语义/混合结果会在标题、摘要中高亮真实字面查询词；保留 `LS-DYNA`、`C++`、`Al/PTFE`、`3.5` 等符号/数字，中文按词与短语、不逐字、不点亮停用词。纯语义召回不伪造高亮。结果标为「词面命中」或「语义召回」，说明字面命中只是文字定位、语义召回只是候选，不是证据充分或事实成立的证明。页首显示取自包的插件版本号 `v2.0.1`，展开证据时可看到“检索筛查只定位原文、不是语义蕴含或事实证明”的常驻提示。
+- **检索词高亮与匹配徽标（v2.1.0）**：关键词搜索以及已提交的语义/混合结果会在标题、摘要中高亮真实字面查询词；保留 `LS-DYNA`、`C++`、`Al/PTFE`、`3.5` 等符号/数字，中文按词与短语、不逐字、不点亮停用词。纯语义召回不伪造高亮。结果标为「词面命中」或「语义召回」，说明字面命中只是文字定位、语义召回只是候选，不是证据充分或事实成立的证明。页首显示取自包的插件版本号 `v2.1.0`，展开证据时可看到“检索筛查只定位原文、不是语义蕴含或事实证明”的常驻提示。
 - **冷启动自动加载修复（v2.0.1 本地候选）**：浏览器路由不再在插件 `apply` 时用 `ctx.get('webServer')` 抢跑注册，而是通过 `ctx.inject(['webServer'], ...)` 等 WebServer 服务就绪后注册，并在服务被替换时重注册。修复了 DSH 客户端每次冷启动后知识库界面显示 404、必须手动禁用再启用插件才恢复的问题；工具和能力不依赖 HTTP 服务器的部分仍独立可用。
-- **2.0.1 迁移无需重建数据**：没有索引、Markdown、缓存、配置或证据 schema 变化；新增 overview `version` 为只读附加字段，旧端可忽略，新前端在旧端缺字段时不猜测版本号。细节见 [迁移与行为说明](docs/MIGRATION-2.0.md)。
+- **迁移无需重建数据**：没有索引、Markdown、缓存、配置或证据 schema 变化；新增 overview `version` 为只读附加字段，旧端可忽略，新前端在旧端缺字段时不猜测版本号。细节见 [迁移与行为说明](docs/MIGRATION-2.0.md)。
 - **从徽标直接筛选**：点击卡片或列表中的分类标签、集合徽标，查看全部同标签或同集合文档；不误触发详情或原文打开。
 - **多种检索入口**：浏览器支持本地关键词、真实语义与混合检索；聊天工具默认共用中英双语的混合检索栈，并根据索引状态如实提示结果或降级。
 - **可点击本地引用**：`workspace_knowledge search` 与 `workspace_ingest search` 的每个命中直接附带 `点击定位原文` 的 DSH 本地 Markdown 链接（带 `#L行号`），在回答中复制它即可点击并在 DSH 右侧预览原文；裸 `[n]` 不会自动变成链接。
@@ -29,7 +29,7 @@
 | 项目 | 要求 |
 | --- | --- |
 | 操作系统 | Windows 10/11（`os: ["win32"]`）；原生文件选择、OCR 和本地运行时依赖 Windows |
-| DSH | `engines.dsh: ^0.3.0-rc.4`；2.0.1 本地候选在 `0.3.0-rc.5` 重载验收，历史候选在 `0.3.0-rc.4` 验证 |
+| DSH | `engines.dsh: ^0.3.0-rc.4`；2.1.0 在 `0.3.0-rc.5` 重载验收，历史候选在 `0.3.0-rc.4` 验证 |
 | Node.js | 核心 JS 不依赖 npm 运行时包；开发验证使用 Node 24 |
 | 可选 Python | 仅完整文档抽取、嵌入、重排、OCR 需要；模型和依赖需单独准备 |
 
@@ -37,14 +37,14 @@
 
 ## 安装与首次配置
 
-2.0.1 尚在本地候选验收，未发布下载链接；生成候选包后可从本地安装 `dsh-workspace-library-2.0.1.tgz`。已公开发布的历史版本见 [GitHub Releases](https://github.com/caiyijohn/dsh-workspace-library/releases)。在已安装 DSH 的终端中可用插件命令安装本地候选（将 `web` 换成你自己的 profile）：
+从 [GitHub Releases](https://github.com/caiyijohn/dsh-workspace-library/releases/tag/v2.1.0) 下载 `dsh-workspace-library-2.1.0.tgz`，或在已安装 DSH 的终端中安装（将 `web` 换成你自己的 profile）：
 
 ```powershell
 # 方式一：直接安装 GitHub 源码（跟随默认分支）
 dsh plugin --profile web add github:caiyijohn/dsh-workspace-library
 
 # 方式二：安装下载好的 Release 包，路径按实际位置替换
-dsh plugin --profile web add D:\Downloads\dsh-workspace-library-2.0.1.tgz
+dsh plugin --profile web add D:\Downloads\dsh-workspace-library-2.1.0.tgz
 ```
 
 插件市场索引不是 DSH 内置功能，因此目前不能在官方发现页直接搜索安装；`npm` 上也可能尚无同名包。
@@ -89,7 +89,7 @@ dsh plugin --profile web add D:\Downloads\dsh-workspace-library-2.0.1.tgz
 ### `workspace_knowledge`
 
 - `status`、`collections`、`documents` 浏览知识库。
-- `search` **默认 hybrid**（与浏览器语义/混合检索共用引擎）：本地双语扩展、BM25 + Nemotron 向量 RRF 融合、Qwen3 复排，默认 `limit=20`、`rerank=true`、`rerank_candidates=20`，结果最多 30 篇。可选 `mode: "semantic"`、`rerank: false`、`rerank_candidates`（2–50）、`collection`；显式 **`mode: "lexical"`** 才是不加载模型的本地关键词检索，可用 `context_chars`（≤800）调整片段。
+- `search` **默认 hybrid**（与浏览器语义/混合检索共用引擎）：本地双语扩展、BM25 + Nemotron 向量 RRF 融合、Qwen3 复排，默认 `limit=20`、`rerank=true`、`rerank_candidates=50`，结果最多 30 篇。可选 `mode: "semantic"`、`rerank: false`、`rerank_candidates`（2–50）、`collection`；显式 **`mode: "lexical"`** 才是不加载模型的本地关键词检索，可用 `context_chars`（≤800）调整片段。
 - `read` 按相对 `path` 读取上下文；`create`、`update`、`append` 写入当前工作区；`delete` 需要 `confirm: true`，只删除知识库副本。
 - `cite_check` 对已写好的回答执行同一检索并解析 `[n]`、`[n,m]`、`[n-m]`（忽略代码块和行内代码），把每条陈述映射到检索证据并给出关键词覆盖、语义相似度、`strong_overlap` / `partial_overlap` / `weak_or_unsupported` 或 `citation_out_of_range`。这是可复核的启发式筛查，**不是事实核验或蕴含证明**，仍须打开原文核对。它也接受带数字标签的本地 Markdown 文件链接（指向工作区绝对路径并带 `#L12` 行号），因此可以直接核验按推荐格式写成的回答。
 - `diagnose` 只读检查当前索引：向量维度与类型、文件偏移、清单/SHA-256 陈旧或未索引文档、缺失向量、孤儿块及完全重复文本块，不重建、不修复、不删除索引或知识文档。
@@ -126,7 +126,7 @@ dsh plugin --profile web add D:\Downloads\dsh-workspace-library-2.0.1.tgz
 ### 语义与混合检索细节
 
 - **向量模型**：`Nemotron-3-Embed-1B-BF16`，2048 维，最长 2048 tokens，CUDA/BF16；查询与文档分别加 `query:` / `passage:` 前缀，用余弦相似度召回。
-- **混合召回**：BM25 与向量候选经 Reciprocal Rank Fusion 合并。**重排**：`Qwen3-Reranker-0.6B` 处理候选，返回排序、logit、概率与截断标记；默认候选 20（2–50），可关闭。
+- **混合召回**：BM25 与向量候选经 Reciprocal Rank Fusion 合并。**重排**：`Qwen3-Reranker-0.6B` 处理候选，返回排序、logit、概率与截断标记；默认候选 50（2–50），可关闭。
 - **中英双语扩展**：内置只读领域词表为中文问题补充英文术语式、为英文问题补充中文术语式；不调用在线翻译，不扩大用户选择的集合、领域或格式。
 - **语言均衡**：在复排前对可用候选按语言均衡取样，复排输出仍按相关性排序；不是硬性保证每条查询 50/50。属于无需训练的轻量初版，未收录的词汇保持原查询。
 - **按需常驻**：打开知识库或发起真实的语义/混合查询时按需加载嵌入与重排 worker；普通关键词浏览不调用模型。离开知识库后默认空闲 300000 ms 回收（`DSH_WORKSPACE_MODEL_IDLE_MS` 或配置 `modelIdleMs`，最小 10000 ms）。聊天工具直接调用时可独立按需预热。MinerU 只在导入抽取阶段启动，抽取结束后立即回收，不与整个嵌入/重排流程同时常驻。
@@ -206,3 +206,4 @@ npm run test:ingest
 **v2.0.1 本地发布候选验收记录（2026-12-24，Asia/Shanghai）：** client.js 新增真实查询词字面高亮（React 文本节点与 <mark>，不使用 dangerouslySetInnerHTML）、远程结果的「词面命中 / 语义召回」徽标及说明、证据区常驻筛查提示，并在 eyebrow 显示来自安装包 overview 的版本号 v2.0.1。src/knowledge-browser.js 的 overview 只读新增 version；没有改动文档、缓存、证据 schema、索引或检索排序。node --check client.js 及 node test/run.mjs **31 passed / 0 failed**。活动插件禁用→启用重载后 UIA 实测页面版本徽章为 v2.0.1，关键词「活性破片」筛选出30篇并以列表显示，详情可打开并用 UIA Invoke.Invoke 关闭。CUA 截屏返回 WINDOW_CHANGED，GDI 截屏未取得 DSH 候选页面；像素级高亮外观、鼠标走查与发布包仍未验收，因此当前状态是本地候选而非正式版。发布包 `dsh-workspace-library-2.0.1.tgz` 已构建并做隔离解包验证（203,887 bytes；SHA-256 `8E37DD554B607FCC19D18BB927EACF39FA436BF776E777FD7296E4B66124294E`；解包核心31项、可选8项全部通过）。是否公开发布由用户决定。
 **v2.0.1 冷启动自动加载修复（2026-12-24，Asia/Shanghai）：** DSH 重启后打开「知识库」显示「知识库暂时无法加载 / 请求失败（HTTP 404）」；插件状态已是 active、页面能渲染，但 `/api/workspace-library/*` 路由未注册。根因是 `index.js` 在 `apply` 时仅调用一次 `ctx.get('webServer')`，冷启动中插件早于可选的 WebServer 服务发布时拿到 `undefined` 后永久跳过；在插件管理里禁用/启用时 WebServer 已就绪，所以能恢复。现改为 `ctx.inject(['webServer'], scope => scope.effect(() => registerKnowledgeBrowser(scope.webServer, browser, scope.logger ?? ctx.logger)))`，服务就绪后注册、被替换时重注册；工具等非 HTTP 能力独立启动。新增延迟注入回归（模拟 apply 时 webServer 尚未到达、之后注入，验证 overview/runtime/search/document 等路由和 disposer）。活动源码与发布镜像 `node --check index.js` 通过、`test/run.mjs` 31/31；解包 tarball 核心31/31、`run-ingest.mjs` 8/8。本地热重载后重新打开知识库已恢复（2,437 篇、无404；热重载 UI 版本受已缓存模块影响仍显示 v2.0.0，真正冷启动后应显示 v2.0.1，待下一次完整重启确认）。新候选 tarball 已构建并解包验收（大小与 SHA-256 见发布仓库 _evidence/candidate-v2.0.1/validation.md）；2.0.0 tgz 已由本候选取代。未公开推送/打标签/发布。
 **v2.0.2 嵌入/重排模型启动修复（2026-12-24，Asia/Shanghai）：** 重启后知识库 UI 先报嵌入模型加载失败。现场 UIA 错误为 `嵌入模型进程已退出（code=1）：... FileNotFoundError: [Errno 2] No usable temporary directory found in [%TEMP%, ..., 不可写的 profile 工作目录]`；模型文件本身完整、`workspace_ingest status` 报告可用。复现发现从 DSH 启动的 Python 模型解释器写继承的 `%TEMP%` 得到 `PermissionError: [Errno 13] Permission denied`，`tempfile.gettempdir()` 只能回退到工作目录/不可写的 profile cwd，最终无可用临时目录。修复：新增 `src/worker-env.js` 的 `pythonWorkerEnv(stateDir, extra, base)`，自动创建并强制设置 `TEMP`/`TMP`/`TMPDIR` 到工作区状态目录下的 `DSHKnowledge/.workspace-library/tmp/python-workers`；`src/model-runtime.js` 的嵌入/重排常驻 worker 与 `src/ingest-service.js` 的 `runWorker` 一次性 worker 全部改用该 helper。真实热重载后 UIA 显示嵌入模型「运行中 · 已加载常驻 · torch-cuda-bf16 · 2,437 篇 / 78,871 块」、重排模型「运行中 · 已加载常驻 · 候选前 50 条 · 最长 4,096 tokens」，GPU 使用约 6.5 GiB；真实 `workspace_knowledge search` semantic 查询（limit 1, rerank false）成功返回 1 篇、参与语义计算 78,871 块、用时 2,110 ms。核心回归（活动/发布镜像/解包 tarball）各 **32 passed / 0 failed**；ingest 各 **8 passed / 0 failed / 0 skipped**。新候选 `dsh-workspace-library-2.0.2.tgz` 已构建（哈希见 `_evidence/candidate-v2.0.2/validation.md`），2.0.1 tgz 已由本候选取代；未公开推送/标签/发布。完整冷启动（含 v2.0.1 的自动路由修复）仍需下次重启确认。
+**v2.1.0 正式发布（2026-12-24，Asia/Shanghai）：** 用户检查确认本地候选后批准打包为 2.1.0 并发布到 GitHub。此正式版汇总自 1.18.0 公开基线以来的全部可用改进：搜索结果标题/摘要字面高亮与「词面命中 / 语义召回」说明、证据区启发式筛查边界提示与包版本徽章、`cite_check` 算术复算/跨来源数值冲突/数字与极性警告聚合/显式弃答与行内引用覆盖、冷启动通过 `ctx.inject(['webServer'], ...)` 延迟注册知识库路由、嵌入/重排 Python worker 使用工作区私有 `TEMP/TMP/TMPDIR`。发布前验证：活动与发布源码及解包 tarball 的核心回归均为 **32 passed / 0 failed**，可选 ingest 为 **8 passed / 0 failed / 0 skipped**；真实语义检索、MinerU 图像 PDF 强制 OCR 与插件自有 API 服务启动/回收均通过。发布物为 `dsh-workspace-library-2.1.0.tgz`（GitHub Release 附件，哈希见 Release 页面与本地 `_evidence/candidate-v2.1.0/validation.md`）。先前 `1.19.0-rc.*` 与 `2.0.0`–`2.0.2` 本地候选不单独公开发布，其内容全部纳入本版。

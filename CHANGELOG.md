@@ -1,4 +1,32 @@
-## [2.0.2] - 2026-12-24 — 本地发布候选补丁（尚未公开推送、打标签或发布）
+## [2.1.0] - 2026-12-24 — 正式发布（GitHub）
+
+自公开版本 1.18.0 以来的第一个正式版。`1.19.0-rc.*` 与 `2.0.0`–`2.0.2` 是本地开发候选，未单独公开发布；它们的内容全部纳入 2.1.0。
+
+### Added
+
+- 浏览器搜索结果标题/摘要字面查询高亮，远程结果标注「词面命中 / 语义召回」并说明二者都不等于事实证明；证据区增加常驻筛查边界提示；页首显示包版本徽章，`overview` 返回只读 `version`。
+- `cite_check.trust_checks`：复算明示百分比、提示同单位跨来源数值差异、识别显式弃答/无引用确定断言，并在数字缺失或极性方向警告时把总状态升级为 `manual_review_required`。
+- 2.1.0 迁移说明 `docs/MIGRATION-2.0.md` 与对应发布检查更新。
+- 同文档补充证据窗口（每查询最多 6 窗）与可校验的 `workspace-evidence-v1` 证据契约保持可用。
+
+### Changed
+
+- 混合检索复排候选默认 50，并结合 RRF 排名先验；README 的默认值说明同步更新。
+
+### Fixed
+
+- `extractCitedClaims` 覆盖「文献[1]表明，…」行内归属句，避免漏审后续数字和算术；合金系别（如「7 系铝合金」）不再被误报为缺失数字。
+- 修复冷启动后知识库 HTTP 404：`index.js` 改用 `ctx.inject(['webServer'], ...)` 等 WebServer 服务就绪后注册路由，并在服务替换时重注册；不再依赖插件 `apply` 瞬间的 `ctx.get('webServer')`。
+- 修复嵌入/重排模型启动失败：Python worker 不再依赖不可写的继承 `%TEMP%`，统一使用工作区内 `DSHKnowledge/.workspace-library/tmp/python-workers` 作为 `TEMP/TMP/TMPDIR`（新增 `src/worker-env.js`）。
+
+### Verification
+
+- 核心回归 `test/run.mjs` **32 passed / 0 failed**；可选 `test/run-ingest.mjs` **8 passed / 0 failed / 0 skipped**；解包后的 2.1.0 tarball 同样全部通过。
+- 实际运行：嵌入模型 `运行中 · 已加载常驻 · torch-cuda-bf16 · 2,437 篇 / 78,871 块`；重排模型 `运行中 · 已加载常驻 · 候选前 50 条 · 最长 4,096 tokens`；真实 semantic 检索成功返回结果。
+- MinerU 4.4.6：隔离图像 PDF 强制 OCR 约 10.5 秒、0 失败、118 字符识别正确；插件自有 API 服务约 6.6 秒 ready，结束后无残留进程。
+- 已知边界：自动化截图受 `WINDOW_CHANGED` 限制，界面状态以真实可访问性树验证为准；质量守卫仍是启发式筛查，不替代原文核对。
+
+## [2.0.2] - 2026-12-24 — 本地发布候选补丁（未单独公开，已纳入 2.1.0）
 
 ### Fixed
 
