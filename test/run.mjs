@@ -1538,6 +1538,13 @@ await check('citation quality: numeric citations are mapped to claims, ignore co
   assert.equal(attributionCheck.citations[0].arithmetic_check.checks.length, 1);
   assert.equal(attributionCheck.citations[0].arithmetic_check.checks[0].status, 'mismatch');
   assert.equal(attributionCheck.trust_checks.status, 'manual_review_required');
+  const alloySeries = await checkCitations({
+    answer: '该合金属于 7 系铝合金。[1]', query: '铝合金系别', requestedMode: 'lexical',
+    results: [{ path: 'a.md', title: '甲', line: 1, snippet: '该合金属于 7075 铝合金。' }],
+  });
+  assert.equal(alloySeries.citations[0].evidence_match.numeric_consistent, null);
+  assert.equal(alloySeries.citations[0].match_warning, undefined);
+  assert.equal(alloySeries.citations[0].assessment, 'strong_overlap');
   const results = [
     { path: '测试/证据一.md', title: '证据一', line: 3, snippet: '结论一 说明对象的主要性能与实验结果。' },
     { path: '测试/证据二.md', title: '证据二', line: 8, snippet: '无关的天气记录。' },

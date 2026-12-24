@@ -102,6 +102,11 @@ function numericValues(text) {
     // NFKC turns m²/g into m2/g. The exponent belongs to the unit, not to
     // the numerical claim (otherwise "120 m2/g" is checked for a stray 2).
     .replace(/\b(km|mm|cm|dm|m|kg|g|s|min|h|L|Pa|kPa|MPa|GPa|J|kJ|W|kW|N|A|mol|K|Hz)\s*[23]\b/gu, '$1')
+    // "7 系铝合金" is an alloy-series designation, not a measured quantity
+    // that evidence must repeat as the standalone token "7"; "7075 铝合金"
+    // already expresses that series. Do not turn this naming difference into
+    // a numeric-mismatch warning.
+    .replace(/\b\d{1,4}\s*系(?=\s*(?:铝|合金|硬铝|超硬铝|镁|铜|钛|钢))/gu, ' ')
     .replace(/^\s*(?:[-*+]\s+|\d{1,2}[.)、]\s*|[（(]\d+[）)]\s*)/u, '');
   return [...new Set((cleaned.match(/\d+(?:\.\d+)?/g) ?? []).map((value) => value.replace(/^0+(?=\d)/, '')))];
 }
