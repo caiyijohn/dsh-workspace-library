@@ -1,6 +1,6 @@
-## [2.3.1] - 2026-12-24 — 本地修复候选：Windows 文件选择器中文乱码与文件列表为空
+## [2.3.1] - 2026-12-24 — 正式发布：Windows 文件选择器中文乱码与文件列表为空修复
 
-在 v2.3.0 正式版基础上修复用户报告的一个导入入口问题：在「新增知识」点「选择文件…」时，原生对话框标题和筛选栏乱码，目标文件夹中的文件也看不到。本版是**本地修复候选，尚未推送、打标签或公开发布**；最新公开版本仍是 v2.3.0。不改知识库内容、覆盖层、缓存、向量索引或原始文件。
+在 v2.3.0 正式版基础上修复用户报告的一个导入入口问题：在「新增知识」点「选择文件…」时，原生对话框标题和筛选栏乱码，目标文件夹中的文件也看不到。用户 m33770 明确要求「打包成 2.3.1 并发布到 GitHub」后，本 PATCH 正式发布。不改知识库内容、覆盖层、缓存、向量索引或原始文件。
 
 ### Fixed
 
@@ -10,9 +10,9 @@
 ### Verification
 
 - 回归测试新增：读取脚本原始字节断言 UTF-8 BOM；PowerShell 5.1 解析 0 错误；标题/说明/筛选中文精确；筛选字符串真实 `split('|')` 为四段且覆盖全部支持扩展名；GBK stderr 正确解码且无替换字符。
-- Windows PowerShell 5.1 实测：WinForms 接受修复后的标题与筛选器；`D:\文献\安安文献` 中匹配支持类型的目标文件为 60 个。修复前复现了乱码标题、失效筛选与 WinForms 无效 Filter 报错。
-- 活动源码：核心 `test/run.mjs` **42 passed / 0 failed**、UI 真实 client 状态机 `test/run-ui.mjs` **8 passed / 0 failed**、分类 `test/run-classification.mjs` **3 passed / 0 failed**、真实 Python worker `test/run-ingest.mjs` **8 passed / 0 failed / 0 skipped**。release 镜像与解包 tarball 复测结果、大小、SHA-256 和本地提交见 `_evidence/candidate-v2.3.1/validation.md`。
-- **验证边界**：修复后的原生选择器由脚本解析、字节和枚举测试验证；未完成修复后真实窗口的逐步鼠标/截图目视验收，需要用户在界面点一次确认显示与选文件。未做干净安装/冷启动验收。不把本候选称为已公开发布。
+- Windows PowerShell 5.1 实测：WinForms 接受修复后的标题与筛选器；目标文献文件夹中匹配支持类型的目标文件为 60 个。修复前复现了乱码标题、失效筛选与 WinForms 无效 Filter 报错。
+- 活动源码：核心 `test/run.mjs` **42 passed / 0 failed**、UI 真实 client 状态机 `test/run-ui.mjs` **8 passed / 0 failed**、分类 `test/run-classification.mjs` **3 passed / 0 failed**、真实 Python worker `test/run-ingest.mjs` **8 passed / 0 failed / 0 skipped**。release 镜像与最终解包 tarball 同套复测全过，包大小、SHA-256 与发布核验记录见 `_evidence/release-v2.3.1/validation.md`。
+- **验证边界**：修复后的原生选择器由 PowerShell 5.1 脚本解析、字节、WinForms Filter 与文件枚举验证；未完成修复后真实窗口的逐步鼠标/截图目视验收。未做干净安装/冷启动验收；不把自动化或脚本级测试称为逐项实机验收。
 
 ## [2.3.0] - 2026-12-24 — 正式发布：后台导入、本地书目信息与文献分类管理
 

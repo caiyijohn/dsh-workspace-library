@@ -1,12 +1,14 @@
 # dsh-workspace-library 2.3.0 迁移与行为说明
 
 日期：2026-12-24（Asia/Shanghai）  
-状态：**2.3.0 正式发布**。本说明面向从 2.1.0 或 2.2.x 本地候选升级的用户，说明 2.2.x 引入的独立覆盖层与后台导入。
+状态：**2.3.0 正式发布；当前正式版为其后仅修复 Windows 文件选择器的 2.3.1（2026-12-24）**。本说明面向从 2.1.0 或 2.2.x 本地候选升级的用户，说明 2.2.x 引入的独立覆盖层与后台导入；这些数据格式与行为在 2.3.1 中不变。
+
+> **从 2.3.0 升级到 2.3.1：** 只需替换插件并重载；不需要重迁覆盖层或重新导入。2.3.1 仅修复 Windows「新增知识」原生文件选择器的中文乱码与文件列表为空，并修正旧式 PowerShell 错误输出解码，详见根 [CHANGELOG.md](../CHANGELOG.md) 的 2.3.1 条目与 [v2.3.1 Release](https://github.com/caiyijohn/dsh-workspace-library/releases/tag/v2.3.1)。
 
 ## 升级到 2.3.0
 
-1. 从 [v2.3.0 Release](https://github.com/caiyijohn/dsh-workspace-library/releases/tag/v2.3.0) 下载 `dsh-workspace-library-2.3.0.tgz`，或使用对应的源码标签；替换插件后保留原有 profile 配置和工作区目录。
-2. 在 DSH 的插件管理中重新加载插件；若界面或后端仍是旧版本，重新打开 DSH 或按常规更新流程重启。页首的版本徽章取自已安装包的 `package.json`，应为 `v2.3.0`。
+1. 从 [v2.3.1 Release](https://github.com/caiyijohn/dsh-workspace-library/releases/tag/v2.3.1) 下载 `dsh-workspace-library-2.3.1.tgz`（2.3.0 的升级说明同样适用），或使用对应源码标签；替换插件后保留原有 profile 配置和工作区目录。
+2. 在 DSH 的插件管理中重新加载插件；若界面或后端仍是旧版本，重新打开 DSH 或按常规更新流程重启。页首的版本徽章取自已安装包的 `package.json`，当前应为 `v2.3.1`。
 3. 打开「知识库」，确认原知识库条目仍在；文献详情出现「书目信息（卡片显示值）」，也提供「分类管理」。书目识别与旧目录分类迁移都是本地行为，不调用付费 API。
 
 不需要重新导入文档、重新生成向量索引或下载模型。原始 PDF、Markdown 正文、导入清单、证据快照和向量索引不会被本次升级或书目/分类覆盖层改写。

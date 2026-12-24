@@ -9,17 +9,17 @@
 | 源码仓库 | <https://github.com/caiyijohn/dsh-workspace-library> |
 | 作者 | CaiCai |
 | 包名 | `dsh-workspace-library` |
-| 版本 | `2.3.0` |
-| 发布标签 | `v2.3.0` |
+| 版本 | `2.3.1` |
+| 发布标签 | `v2.3.1` |
 | 许可证 | MIT（第三方依赖不随包分发） |
 | DSH 兼容范围 | `engines.dsh: ^0.3.0-rc.4` |
 | 已验证 DSH | `0.3.0-rc.5` |
-| 当前发布渠道 | GitHub 源码与 GitHub Release 的 `.tgz` 附件（最新正式版 `v2.3.0`） |
+| 当前发布渠道 | GitHub 源码与 GitHub Release 的 `.tgz` 附件（最新正式版 `v2.3.1`） |
 | 尚未发布到 | npm registry、DSH 插件市场索引 |
 
 `private: false` 和 `publishConfig.access: "public"` 只表示包允许公开分发，不等于已经出现在 npm 或插件市场中。npm 上目前不能保证有同名包；插件市场也不会自动出现本仓库。
 
-> 当前正式发布为 **2.3.0 / v2.3.0**（2026-12-24）。用户实测 2.2.4 后确认暂无问题并明确批准以 2.3.0 打包发布；本正式版汇总 2.1.0 之后全部本地改进：后台自动导入与领域归属修复（含并入的 2.1.1 修复）、本地四字段书目信息与人工确认、任务胶囊箭头修复、文献分类覆盖层与人工分类管理。自动归类仍未启用；不发布到 npm 或插件市场。升级、覆盖层兼容和回退见 [MIGRATION-2.3.md](MIGRATION-2.3.md)。
+> 当前正式发布为 **2.3.1 / v2.3.1**（2026-12-24）。用户明确要求以 2.3.1 打包并发布到 GitHub；本 PATCH 在 2.3.0 基础上仅修复 Windows 导入文件选择器的中文乱码与文件列表为空问题，并修正旧式 PowerShell 错误输出的解码。2.3.0 的功能与兼容性说明、升级与回退见 [MIGRATION-2.3.md](MIGRATION-2.3.md) 及 [CHANGELOG.md](../CHANGELOG.md)。不发布到 npm 或插件市场。
 
 ## 从 GitHub 安装
 
@@ -30,7 +30,7 @@
 dsh plugin --profile web add github:caiyijohn/dsh-workspace-library
 
 # 或者先下载 Release 的 tarball，再安装本地路径
-dsh plugin --profile web add <path-to-dsh-workspace-library-2.3.0.tgz>
+dsh plugin --profile web add <path-to-dsh-workspace-library-2.3.1.tgz>
 ```
 
 安装后显式配置可写的专用工作区根目录 `root`，不要指向模型目录或别的插件目录。公开仓库不携带接口凭据、个人路径、用户知识或模型权重。
@@ -65,12 +65,12 @@ node _evidence/build-evidence.mjs
 ## Git 与 GitHub 发布
 
 - 首次：创建公开仓库 `caiyijohn/dsh-workspace-library`，默认分支 `main`，推送不含本机证据/产物/模型/知识库的提交。
-- 版本 tag 使用 `v2.3.0`。在 GitHub Releases 创建对应的公开 release，附加 `dist/dsh-workspace-library-2.3.0.tgz`，不要只推 tag 不留可下载包。
+- 版本 tag 使用 `v2.3.1`。在 GitHub Releases 创建对应的公开 release，附加 `dist/dsh-workspace-library-2.3.1.tgz`，不要只推 tag 不留可下载包。
 - 验证匿名访问：`https://api.github.com/repos/caiyijohn/dsh-workspace-library` 的 `private` 为 `false`；默认分支可读；Release 附件可下载且 SHA-256 与本地相同；GitHub 仓库内容不含 tarball、证据目录或个人数据。
 - 用 GitHub 的私密漏洞报告渠道处理安全问题；不要在公开 issue 中附真实文献、凭据、许可证密钥或私人路径。
 
 ## 版本与回滚
 
-- 版本规则按用户 2026-12-24 约定：本地日常迭代无论修复、优化、新增功能或文档都只升第三位 PATCH；一个完成并交付的批次升一次，同批调试不单独升。只有用户明确批准正式发布时才升第二位 MINOR（本次本地 2.2.x 累计改进经用户批准升为 `2.3.0`）；MAJOR 只由用户决定。已经公开的版本不应悄悄替换成不同内容；上一个正式公开版本为 `2.1.0`，当前为 `2.3.0`。默认不推送、不打标签、不创建 Release、不上传包；正式发布必须另行获得用户明确批准，并在发布后同步本地根 `VERSION`、根 README、活动插件 `package.json`/README 与真实页面版本徽章。
+- 版本规则按用户 2026-12-24 约定：本地日常迭代无论修复、优化、新增功能或文档都只升第三位 PATCH；一个完成并交付的批次升一次，同批调试不单独升。只有用户明确批准正式发布时才升第二位 MINOR（此前本地 2.2.x 累计改进经用户批准升为 `2.3.0`；2.3.1 是经用户授权发布的 PATCH）；MAJOR 只由用户决定。已经公开的版本不应悄悄替换成不同内容；上一个正式公开版本为 `2.3.0`，当前为 `2.3.1`。默认不推送、不打标签、不创建 Release、不上传包；正式发布必须另行获得用户明确批准，并在发布后同步本地根 `VERSION`、根 README、活动插件 `package.json`/README 与真实页面版本徽章。
 - 本发布副本来自隔离目录。直接修改或解压本目录**不会**自动替换正在运行的 DSH 插件；只有安装或链接到指定 profile 才会影响该 profile。
 - 回滚时恢复上一份 profile 插件或重新安装先前版本即可；独立 `root` 下的知识库不随插件升级自动删除。公开发布是持久的，若误推私有内容应立即移除仓库/Release 并按 GitHub 与凭据轮换流程处理，不能只依赖本地备份。

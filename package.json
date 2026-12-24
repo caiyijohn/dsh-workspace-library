@@ -16,7 +16,7 @@
     "access": "public"
   },
   "type": "module",
-  "description": "v2.3.1 local fix candidate on v2.3.0. Fixes garbled Chinese labels and an empty file list in the Windows import file picker under Windows PowerShell 5.1 (UTF-8 BOM for pick-sources.ps1) and decodes legacy PowerShell stderr correctly. Local workspace integration for DSH: skills, knowledge base, native browser, background imports, local bibliography fields (title, authors, year, DOI) with an editable overlay, and a local literature-classification overlay with manual category management. Automatic classification is not enabled; no paid API is called.",
+  "description": "v2.3.1 patch release on v2.3.0. Fixes garbled Chinese labels and an empty file list in the Windows import file picker under Windows PowerShell 5.1 (UTF-8 BOM for pick-sources.ps1) and decodes legacy PowerShell stderr correctly. Local workspace integration for DSH: skills, knowledge base, native browser, background imports, local bibliography fields (title, authors, year, DOI) with an editable overlay, and a local literature-classification overlay with manual category management. Automatic classification is not enabled; no paid API is called.",
   "keywords": [
     "deepseek-harness",
     "dsh",
