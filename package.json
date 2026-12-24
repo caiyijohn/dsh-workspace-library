@@ -1,6 +1,6 @@
 {
   "name": "dsh-workspace-library",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "private": false,
   "license": "MIT",
   "author": "CaiCai",
@@ -16,7 +16,7 @@
     "access": "public"
   },
   "type": "module",
-  "description": "v2.1.0. Workspace-global skills and knowledge base with a native DSH browser and unified local bilingual hybrid chat search, reranked with RRF weight tuning and same-document supplementary evidence windows. Adds literal query highlighting and lexical/semantic match badges, evidence caveats, a package-backed version badge, clickable local citations, verifiable evidence snapshots, arithmetic and cross-source numeric conflict screening, and read-only index diagnostics. Fixes cold-start browser route registration by waiting for webServer injection, and gives Python model workers a writable private temp directory. Heuristic checks only.",
+  "description": "v2.1.1 local candidate. Workspace-global skills and knowledge base with a native DSH browser and unified local bilingual hybrid chat search, reranked with RRF weight tuning and same-document supplementary evidence windows. Adds literal query highlighting and lexical/semantic match badges, evidence caveats, a package-backed version badge, clickable local citations, verifiable evidence snapshots with current-source provenance and legacy-safe chunk rules, symmetric numeric conflict tolerance for negative and zero-span values, arithmetic screening, and read-only index diagnostics. Fixes cold-start browser route registration by waiting for webServer injection, and gives Python model workers a writable private temp directory. Heuristic checks only.",
   "keywords": [
     "deepseek-harness",
     "dsh",

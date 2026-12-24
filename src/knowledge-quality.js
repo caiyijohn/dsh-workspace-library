@@ -193,7 +193,13 @@ function quantities(text) {
 }
 
 function valueWithin(quantity, other) {
-  return other.min <= quantity.max * 1.02 + 1e-9 && other.max >= quantity.min * 0.98 - 1e-9;
+  // Ranges overlap directly. Otherwise allow a symmetric 2% heuristic margin
+  // sized by the claimed interval's magnitude... NOT by its sign. Multiplying a
+  // negative endpoint by 1.02/0.98 reverses the interval and made -20 °C
+  // appear to "match" +20 °C.
+  if (other.min <= quantity.max && other.max >= quantity.min) return true;
+  const tolerance = 0.02 * Math.max(Math.abs(quantity.min), Math.abs(quantity.max)) + 1e-9;
+  return other.min <= quantity.max + tolerance && other.max >= quantity.min - tolerance;
 }
 
 /** Find different reported values for the same claim and unit across returned evidence. */

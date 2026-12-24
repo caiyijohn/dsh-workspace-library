@@ -3,6 +3,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expandQuery, textLanguage } from './query-expansion.js';
+import { chunkMarkdown, chunkingProfile, manifestChunking, sameChunking } from './chunking.js';
+
+// Kept as a named export for callers and tests that imported the chunker here.
+export { chunkMarkdown } from './chunking.js';
 
 export const QUERY_INSTRUCTION = 'Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: ';
 
@@ -17,52 +21,6 @@ function atomicJson(file, value) {
   const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
   fs.writeFileSync(tmp, JSON.stringify(value), 'utf8');
   fs.renameSync(tmp, file);
-}
-
-/** Split Markdown into line-addressed chunks of about maxChars characters with overlap. */
-export function chunkMarkdown(raw, options = {}) {
-  const maxChars = options.maxChars ?? 900;
-  const overlap = Math.min(options.overlap ?? 120, Math.floor(maxChars / 3));
-  const minChars = Math.floor(maxChars * 0.62);
-  const lines = String(raw).replace(/\r\n?/g, '\n').split('\n');
-  const chunks = [];
-  let start = 0;
-  while (start < lines.length) {
-    while (start < lines.length && lines[start].trim() === '') start++;
-    if (start >= lines.length) break;
-    let end = start;
-    let length = 0;
-    while (end < lines.length) {
-      const lineLength = lines[end].length + 1;
-      if (end > start && length + lineLength > maxChars) break;
-      length += lineLength;
-      end++;
-      if (length >= minChars && lines[end - 1].trim() === '') break;
-      if (length >= maxChars) break;
-    }
-    let trimmedEnd = end;
-    while (trimmedEnd > start && lines[trimmedEnd - 1].trim() === '') trimmedEnd--;
-    const text = lines.slice(start, trimmedEnd).join('\n').trim();
-    if (text !== '') {
-      chunks.push({ index: chunks.length, startLine: start + 1, endLine: trimmedEnd, text });
-    }
-    if (end >= lines.length) break;
-    let next = end;
-    if (overlap > 0) {
-      let candidate = trimmedEnd - 1;
-      let covered = 0;
-      while (candidate > start) {
-        covered += lines[candidate].length + 1;
-        if (covered >= overlap) break;
-        candidate--;
-      }
-      // Always advance, even when the final paragraph itself is larger than overlap.
-      if (candidate > start && candidate < end) next = candidate;
-    }
-    if (next <= start) next = end;
-    start = next;
-  }
-  return chunks;
 }
 
 const IMPORT_META_PREFIXES = [
@@ -165,6 +123,10 @@ export class EmbeddingIndex {
     this.vectorsFile = path.join(this.dir, 'vectors.f32');
     this.manifestFile = path.join(this.dir, 'manifest.json');
     this.chunksFile = path.join(this.dir, 'chunks.json');
+  }
+
+  _chunkingProfile() {
+    return chunkingProfile({ maxChars: this.maxChars, overlap: this.overlap });
   }
 
   _manifest() {
@@ -293,15 +255,17 @@ export class EmbeddingIndex {
     if (pruned) chunks = chunks.filter((chunk) => livePaths.has(chunk.path));
     const pending = [];
     const skipped = [];
+    const currentChunking = this._chunkingProfile();
     for (const doc of docs) {
       const digest = sha256(doc.raw);
       const previous = manifest.docs[doc.rel];
-      if (!force && previous && previous.sha256 === digest && previous.maxChars === this.maxChars) {
+      if (!force && previous && previous.sha256 === digest
+        && sameChunking(manifestChunking(previous), currentChunking)) {
         skipped.push(doc.rel);
         continue;
       }
       if (pending.length >= limit) break;
-      const docChunks = chunkMarkdown(doc.raw, { maxChars: this.maxChars, overlap: this.overlap });
+      const docChunks = chunkMarkdown(doc.raw, currentChunking);
       pending.push({ doc, digest, docChunks });
     }
     const pendingPaths = new Set(pending.map((item) => item.doc.rel));
@@ -398,7 +362,7 @@ export class EmbeddingIndex {
       }
       manifest.docs[item.doc.rel] = {
         sha256: item.digest, title: item.doc.title, chunks: item.docChunks.length,
-        maxChars: this.maxChars, embeddedAt: now,
+        maxChars: this.maxChars, chunking: { ...currentChunking }, embeddedAt: now,
       };
     }
     manifest.nextOffset = vectorIndex;
@@ -486,24 +450,58 @@ export class EmbeddingIndex {
     if (allowedPaths !== undefined && !(allowedPaths instanceof Set)) fail('allowed_paths 必须是 Set');
     await this.knowledge.refresh();
     const allChunks = this._chunks();
+    const manifest = this._manifest();
     const chunksByPath = new Map();
     for (const chunk of allChunks) {
       const list = chunksByPath.get(chunk.path);
       if (list) list.push(chunk); else chunksByPath.set(chunk.path, [chunk]);
     }
     for (const list of chunksByPath.values()) list.sort((a, b) => a.index - b.index);
-    const chunkAtLine = (docPath, line) => {
-      const list = chunksByPath.get(docPath) ?? [];
+    const chunkAtLine = (list, line) => {
       const at = Number.isInteger(line) ? line : 1;
       return list.find((chunk) => chunk.startLine <= at && chunk.endLine >= at) ?? list[0] ?? null;
     };
-    const evidenceForChunk = (docPath, chunk) => {
+    const sameChunkList = (left, right) => left.length === right.length
+      && left.every((chunk, index) => right[index]
+        && chunk.index === right[index].index && chunk.startLine === right[index].startLine
+        && chunk.endLine === right[index].endLine && chunk.text === right[index].text);
+    const resolveChunks = (() => {
+      const cache = new Map();
+      const currentProfile = this._chunkingProfile();
+      return (docPath) => {
+        if (cache.has(docPath)) return cache.get(docPath);
+        const doc = this.knowledge.docs.get(docPath);
+        const saved = chunksByPath.get(docPath) ?? [];
+        let resolved;
+        if (!doc) {
+          // No current source is available to rebuild or verify against.
+          resolved = { source: 'index', chunks: saved, chunking: null };
+        } else if (manifest.docs?.[docPath]?.sha256 === sha256(doc.raw) && saved.length > 0) {
+          // The manifest digest ties these persisted chunks to the current text.
+          // Their provenance is only known if they still match a deterministic
+          // rebuild under the recorded (or legacy) profile. A custom/unknown
+          // persisted layout may be displayed, but is never labeled reproducible.
+          const profile = manifestChunking(manifest.docs[docPath]);
+          const reproducible = profile ? sameChunkList(saved, chunkMarkdown(doc.raw, profile)) : false;
+          resolved = { source: 'index', chunks: saved, chunking: reproducible ? profile : null };
+        } else {
+          // Missing, changed since embedding, or no saved chunks: never reuse
+          // stale text. Rebuild deterministically from the current document.
+          resolved = { source: 'current', chunks: chunkMarkdown(doc.raw, currentProfile), chunking: { ...currentProfile } };
+        }
+        cache.set(docPath, resolved);
+        return resolved;
+      };
+    })();
+    const evidenceForChunk = (docPath, chunk, resolution = resolveChunks(docPath)) => {
       const doc = this.knowledge.docs.get(docPath);
       return {
         schema: 'workspace-evidence-v1', document_id: `whl-doc:${sha256(docPath)}`,
         path: docPath, source_sha256: doc ? sha256(doc.raw) : null, chunk_index: chunk.index,
         chunk_sha256: sha256(chunk.text), start_line: chunk.startLine, end_line: chunk.endLine,
         text: chunk.text, truncated: false,
+        chunk_source: resolution.source,
+        ...(resolution.chunking ? { chunking: { ...resolution.chunking } } : {}),
       };
     };
     // A single 900-character chunk can end in the middle of an explanation.
@@ -511,11 +509,11 @@ export class EmbeddingIndex {
     // separately verifiable snapshots. evidence.text remains the exact primary
     // chunk (and its hash verifies as before); the neighbors only provide read-
     // only context and never change ranking, indexing, or source documents.
-    const evidenceContext = (docPath, primary, savedList) => {
-      const list = savedList ?? chunksByPath.get(docPath) ?? [];
+    const evidenceContext = (docPath, primary, resolution = resolveChunks(docPath)) => {
+      const list = resolution.chunks;
       const position = list.findIndex((chunk) => chunk.index === primary.index);
       if (position < 0) return [];
-      return [list[position - 1], list[position + 1]].filter(Boolean).map((chunk) => evidenceForChunk(docPath, chunk));
+      return [list[position - 1], list[position + 1]].filter(Boolean).map((chunk) => evidenceForChunk(docPath, chunk, resolution));
     };
     const bm25Limit = mode === 'lexical' ? limit : Math.min(30, Math.max(limit * 3, 12));
     const lexicalOptions = {
@@ -530,23 +528,16 @@ export class EmbeddingIndex {
     const attachLexicalEvidence = (entries) => {
       return entries.map((hit) => {
         const doc = this.knowledge.docs.get(hit.path);
-        let chunk = chunkAtLine(hit.path, hit.line);
-        let chunkList = chunksByPath.get(hit.path) ?? [];
-        if (!chunk && doc) {
-          // Lexical search remains available before a document has been
-          // embedded (and when the vector sidecar is missing). Derive the
-          // same deterministic line-addressed snapshots in memory so those
-          // results still carry evidence and surrounding context; never write
-          // an index or pretend an ephemeral chunk exists in the vector store.
-          chunkList = chunkMarkdown(doc.raw, { maxChars: this.maxChars, overlap: this.overlap });
-          const at = Number.isInteger(hit.line) ? hit.line : 1;
-          chunk = chunkList.find((item) => item.startLine <= at && item.endLine >= at) ?? chunkList[0] ?? null;
-        }
+        // Missing index sidecars and documents edited since embedding are
+        // derived from the current text. This also keeps lexical search usable
+        // without an embedding model; nothing ephemeral is written to disk.
+        const resolution = resolveChunks(hit.path);
+        const chunk = chunkAtLine(resolution.chunks, hit.line);
         if (!doc || !chunk) return hit;
         return {
           ...hit, document_id: `whl-doc:${sha256(hit.path)}`,
-          evidence: evidenceForChunk(hit.path, chunk),
-          evidence_context: evidenceContext(hit.path, chunk, chunkList),
+          evidence: evidenceForChunk(hit.path, chunk, resolution),
+          evidence_context: evidenceContext(hit.path, chunk, resolution),
         };
       });
     };
@@ -562,7 +553,6 @@ export class EmbeddingIndex {
     const bm25Expanded = expansion && mode === 'hybrid'
       ? await this.knowledge.search({ query: expansion.text, ...lexicalOptions })
       : null;
-    const manifest = this._manifest();
     this._checkManifest(manifest);
     const providerMismatch = (manifest.provider ?? 'cpu') !== this.provider;
     // Only vectors for the current document text take part in semantic ranking.
@@ -632,9 +622,10 @@ export class EmbeddingIndex {
     // their best score for a candidate chunk.
     const selectSupportingChunks = (docPath, primary, adjacent) => {
       if (supportingWindows === 0 || !primary) return [];
+      const resolution = resolveChunks(docPath);
       const excluded = new Set([primary.index, ...adjacent.map((item) => item.chunk_index)]);
       const candidates = [];
-      for (const chunk of chunksByPath.get(docPath) ?? []) {
+      for (const chunk of resolution.chunks) {
         if (excluded.has(chunk.index)) continue;
         const originalScore = semanticOriginal.scoresByChunk.get(chunkScoreKey(chunk));
         const expandedScore = semanticExpanded?.scoresByChunk.get(chunkScoreKey(chunk));
@@ -643,7 +634,7 @@ export class EmbeddingIndex {
       }
       candidates.sort((a, b) => b.score - a.score || a.chunk.index - b.chunk.index);
       return candidates.slice(0, supportingWindows).map(({ chunk, score }, index) => ({
-        ...evidenceForChunk(docPath, chunk),
+        ...evidenceForChunk(docPath, chunk, resolution),
         supporting_rank: index + 1,
         supporting_score: Number(score.toFixed(6)),
         supporting_method: 'same_document_dense_complement',
@@ -772,15 +763,16 @@ export class EmbeddingIndex {
       }
       const sourceDoc = this.knowledge.docs.get(item.path);
       const sourceSha256 = sourceDoc ? sha256(sourceDoc.raw) : null;
-      const lexicalChunk = lexicalEntry ? chunkAtLine(item.path, lexicalEntry.line) : null;
+      const resolution = resolveChunks(item.path);
+      const lexicalChunk = lexicalEntry ? chunkAtLine(resolution.chunks, lexicalEntry.line) : null;
       const primaryChunk = semantic?.chunk ?? lexicalChunk;
       const evidence = primaryChunk ? {
-        ...evidenceForChunk(item.path, primaryChunk),
+        ...evidenceForChunk(item.path, primaryChunk, resolution),
         // Keep the source digest available even if the document metadata map
         // changed between the initial refresh and result assembly.
         source_sha256: sourceSha256,
       } : null;
-      const context = evidence ? evidenceContext(item.path, primaryChunk) : [];
+      const context = evidence ? evidenceContext(item.path, primaryChunk, resolution) : [];
       const supporting = evidence && position < supportingScope
         ? selectSupportingChunks(item.path, primaryChunk, context)
         : [];

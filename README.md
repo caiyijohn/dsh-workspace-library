@@ -2,7 +2,7 @@
 
 一个面向 **DeepSeek Harness（DSH）** 的本地优先插件：把全局技能、Markdown 知识库、文献导入和本地检索放在可配置的工作区中，并提供原生知识库浏览器。
 
-> 当前版本：**2.1.0（正式发布，2026-12-24）**。自上一个公开版本 1.18.0 以来的“可信作答、检索词高亮、冷启动修复与模型启动修复”全部纳入正式版；本地 `1.19.0-rc.*`、`2.0.0`–`2.0.2` 候选均不单独公开发布。源码与下载见 [GitHub 仓库](https://github.com/caiyijohn/dsh-workspace-library) 和 [Releases](https://github.com/caiyijohn/dsh-workspace-library/releases)。
+> 当前本地版本：**2.1.1（修复候选，尚未推送、打标签或发布；最新公开版本仍为 2.1.0）**。2.1.1 仅处理首轮评审的证据版本可信度与负数容差两项，详见下方说明与 [CHANGELOG](CHANGELOG.md)；公开发布物仍以 [GitHub Releases v2.1.0](https://github.com/caiyijohn/dsh-workspace-library/releases/tag/v2.1.0) 为准。自上一个公开版本 1.18.0 以来的“可信作答、检索词高亮、冷启动修复与模型启动修复”均已纳入 2.1.0。
 > 可选模型、Python 环境和用户知识库**不包含**在发布包中。本版本通过 GitHub 公开分享，尚未发布到 npm registry 或 DSH 插件市场索引。
 
 ## 它能做什么
@@ -11,8 +11,9 @@
 - **工作区知识库**：`workspace_knowledge` 管理 `<root>/DSHKnowledge/knowledge/<collection>/*.md`，支持跨会话检索、阅读和保存新知识。
 - **本地文献导入**：`workspace_ingest` 在本机把 PDF、Word、PowerPoint、Excel、HTML、CSV/TSV、TXT、Markdown 转为 Markdown；源文件只读，支持增量、冲突保护、去重和问题清单。
 - **原生知识库浏览器**：侧栏「知识库」提供集合、分类、格式与全文筛选、卡片/列表视图、摘要、详情和打开原始文件。「新增知识」支持选文件或整个文件夹；详情「管理」可移动或确认删除知识库副本。
-- **检索词高亮与匹配徽标（v2.1.0）**：关键词搜索以及已提交的语义/混合结果会在标题、摘要中高亮真实字面查询词；保留 `LS-DYNA`、`C++`、`Al/PTFE`、`3.5` 等符号/数字，中文按词与短语、不逐字、不点亮停用词。纯语义召回不伪造高亮。结果标为「词面命中」或「语义召回」，说明字面命中只是文字定位、语义召回只是候选，不是证据充分或事实成立的证明。页首显示取自包的插件版本号 `v2.1.0`，展开证据时可看到“检索筛查只定位原文、不是语义蕴含或事实证明”的常驻提示。
+- **检索词高亮与匹配徽标（v2.1.0）**：关键词搜索以及已提交的语义/混合结果会在标题、摘要中高亮真实字面查询词；保留 `LS-DYNA`、`C++`、`Al/PTFE`、`3.5` 等符号/数字，中文按词与短语、不逐字、不点亮停用词。纯语义召回不伪造高亮。结果标为「词面命中」或「语义召回」，说明字面命中只是文字定位、语义召回只是候选，不是证据充分或事实成立的证明。页首显示取自安装包的插件版本号（当前候选为 `v2.1.1`），展开证据时可看到“检索筛查只定位原文、不是语义蕴含或事实证明”的常驻提示。
 - **冷启动自动加载修复（v2.0.1 本地候选）**：浏览器路由不再在插件 `apply` 时用 `ctx.get('webServer')` 抢跑注册，而是通过 `ctx.inject(['webServer'], ...)` 等 WebServer 服务就绪后注册，并在服务被替换时重注册。修复了 DSH 客户端每次冷启动后知识库界面显示 404、必须手动禁用再启用插件才恢复的问题；工具和能力不依赖 HTTP 服务器的部分仍独立可用。
+- **证据版本可信度与负数容差（v2.1.1 修复候选，未发布）**：证据与实际展示摘要统一从当前原文取得；检索/混合降级/语义命中均附可重建的 `chunk_source` 与（复用索引块时）切块 provenance。`verifyEvidenceSnapshot` 按声明规则重建并核对块序号、行区间、正文与摘要，不再拿旧块配新哈希，也不把来源哈希匹配但从旧块读出的孤本/损坏快照判为未变；不确定版本返回 `unverifiable`，显式声明规则但证据已变返回 `evidence_changed`，旧版无规则字段的快照按历史默认规则只读兼容。数值冲突筛查先判区间重叠，再按声明区间最大绝对量级对称扩展两端 2%：同值负数和跨零边界不再误报，异号与超容差仍报告。仍为启发式提示，不替代原文核对。
 - **迁移无需重建数据**：没有索引、Markdown、缓存、配置或证据 schema 变化；新增 overview `version` 为只读附加字段，旧端可忽略，新前端在旧端缺字段时不猜测版本号。细节见 [迁移与行为说明](docs/MIGRATION-2.0.md)。
 - **从徽标直接筛选**：点击卡片或列表中的分类标签、集合徽标，查看全部同标签或同集合文档；不误触发详情或原文打开。
 - **多种检索入口**：浏览器支持本地关键词、真实语义与混合检索；聊天工具默认共用中英双语的混合检索栈，并根据索引状态如实提示结果或降级。
@@ -29,7 +30,7 @@
 | 项目 | 要求 |
 | --- | --- |
 | 操作系统 | Windows 10/11（`os: ["win32"]`）；原生文件选择、OCR 和本地运行时依赖 Windows |
-| DSH | `engines.dsh: ^0.3.0-rc.4`；2.1.0 在 `0.3.0-rc.5` 重载验收，历史候选在 `0.3.0-rc.4` 验证 |
+| DSH | `engines.dsh: ^0.3.0-rc.4`；2.1.0 在 `0.3.0-rc.5` 重载验收，历史候选在 `0.3.0-rc.4` 验证；2.1.1 目前只完成本地自动化与解包回归，尚未完成真实 DSH 安装验收 |
 | Node.js | 核心 JS 不依赖 npm 运行时包；开发验证使用 Node 24 |
 | 可选 Python | 仅完整文档抽取、嵌入、重排、OCR 需要；模型和依赖需单独准备 |
 
@@ -37,7 +38,7 @@
 
 ## 安装与首次配置
 
-从 [GitHub Releases](https://github.com/caiyijohn/dsh-workspace-library/releases/tag/v2.1.0) 下载 `dsh-workspace-library-2.1.0.tgz`，或在已安装 DSH 的终端中安装（将 `web` 换成你自己的 profile）：
+公开安装请从 [GitHub Releases](https://github.com/caiyijohn/dsh-workspace-library/releases/tag/v2.1.0) 下载 `dsh-workspace-library-2.1.0.tgz`。`2.1.1` 是尚未发布的本地候选，仅存在于本地 `dist`，不要当作已验证的公开下载；在已安装 DSH 的终端中安装时可将 `web` 换成你自己的 profile：
 
 ```powershell
 # 方式一：直接安装 GitHub 源码（跟随默认分支）
@@ -207,3 +208,4 @@ npm run test:ingest
 **v2.0.1 冷启动自动加载修复（2026-12-24，Asia/Shanghai）：** DSH 重启后打开「知识库」显示「知识库暂时无法加载 / 请求失败（HTTP 404）」；插件状态已是 active、页面能渲染，但 `/api/workspace-library/*` 路由未注册。根因是 `index.js` 在 `apply` 时仅调用一次 `ctx.get('webServer')`，冷启动中插件早于可选的 WebServer 服务发布时拿到 `undefined` 后永久跳过；在插件管理里禁用/启用时 WebServer 已就绪，所以能恢复。现改为 `ctx.inject(['webServer'], scope => scope.effect(() => registerKnowledgeBrowser(scope.webServer, browser, scope.logger ?? ctx.logger)))`，服务就绪后注册、被替换时重注册；工具等非 HTTP 能力独立启动。新增延迟注入回归（模拟 apply 时 webServer 尚未到达、之后注入，验证 overview/runtime/search/document 等路由和 disposer）。活动源码与发布镜像 `node --check index.js` 通过、`test/run.mjs` 31/31；解包 tarball 核心31/31、`run-ingest.mjs` 8/8。本地热重载后重新打开知识库已恢复（2,437 篇、无404；热重载 UI 版本受已缓存模块影响仍显示 v2.0.0，真正冷启动后应显示 v2.0.1，待下一次完整重启确认）。新候选 tarball 已构建并解包验收（大小与 SHA-256 见发布仓库 _evidence/candidate-v2.0.1/validation.md）；2.0.0 tgz 已由本候选取代。未公开推送/打标签/发布。
 **v2.0.2 嵌入/重排模型启动修复（2026-12-24，Asia/Shanghai）：** 重启后知识库 UI 先报嵌入模型加载失败。现场 UIA 错误为 `嵌入模型进程已退出（code=1）：... FileNotFoundError: [Errno 2] No usable temporary directory found in [%TEMP%, ..., 不可写的 profile 工作目录]`；模型文件本身完整、`workspace_ingest status` 报告可用。复现发现从 DSH 启动的 Python 模型解释器写继承的 `%TEMP%` 得到 `PermissionError: [Errno 13] Permission denied`，`tempfile.gettempdir()` 只能回退到工作目录/不可写的 profile cwd，最终无可用临时目录。修复：新增 `src/worker-env.js` 的 `pythonWorkerEnv(stateDir, extra, base)`，自动创建并强制设置 `TEMP`/`TMP`/`TMPDIR` 到工作区状态目录下的 `DSHKnowledge/.workspace-library/tmp/python-workers`；`src/model-runtime.js` 的嵌入/重排常驻 worker 与 `src/ingest-service.js` 的 `runWorker` 一次性 worker 全部改用该 helper。真实热重载后 UIA 显示嵌入模型「运行中 · 已加载常驻 · torch-cuda-bf16 · 2,437 篇 / 78,871 块」、重排模型「运行中 · 已加载常驻 · 候选前 50 条 · 最长 4,096 tokens」，GPU 使用约 6.5 GiB；真实 `workspace_knowledge search` semantic 查询（limit 1, rerank false）成功返回 1 篇、参与语义计算 78,871 块、用时 2,110 ms。核心回归（活动/发布镜像/解包 tarball）各 **32 passed / 0 failed**；ingest 各 **8 passed / 0 failed / 0 skipped**。新候选 `dsh-workspace-library-2.0.2.tgz` 已构建（哈希见 `_evidence/candidate-v2.0.2/validation.md`），2.0.1 tgz 已由本候选取代；未公开推送/标签/发布。完整冷启动（含 v2.0.1 的自动路由修复）仍需下次重启确认。
 **v2.1.0 正式发布（2026-12-24，Asia/Shanghai）：** 用户检查确认本地候选后批准打包为 2.1.0 并发布到 GitHub。此正式版汇总自 1.18.0 公开基线以来的全部可用改进：搜索结果标题/摘要字面高亮与「词面命中 / 语义召回」说明、证据区启发式筛查边界提示与包版本徽章、`cite_check` 算术复算/跨来源数值冲突/数字与极性警告聚合/显式弃答与行内引用覆盖、冷启动通过 `ctx.inject(['webServer'], ...)` 延迟注册知识库路由、嵌入/重排 Python worker 使用工作区私有 `TEMP/TMP/TMPDIR`。发布前验证：活动与发布源码及解包 tarball 的核心回归均为 **32 passed / 0 failed**，可选 ingest 为 **8 passed / 0 failed / 0 skipped**；真实语义检索、MinerU 图像 PDF 强制 OCR 与插件自有 API 服务启动/回收均通过。发布物为 `dsh-workspace-library-2.1.0.tgz`（GitHub Release 附件，哈希见 Release 页面与本地 `_evidence/candidate-v2.1.0/validation.md`）。先前 `1.19.0-rc.*` 与 `2.0.0`–`2.0.2` 本地候选不单独公开发布，其内容全部纳入本版。
+**v2.1.1 首轮评审修复候选（2026-12-24，Asia/Shanghai，仅本地未发布）：** 按 v2.1.0 的首轮独立评审，只修复第（一）项证据版本可信度与第（四）项负数/跨零容差；第（二）项分块参数与索引证据范围、第（三）项结构边缘解析仍留待讨论，本次没有改检索排序、分块阈值、向量索引、知识正文或发布授权。新增统一 `src/chunking.js`；`evidence` 按当前原文重建并带切块 provenance，验证按声明规则复核，不匹配明确返 `unverifiable`/`evidence_changed`，旧快照只读兼容；`numericEvidenceConflicts` 按声明区间最大绝对量级对称扩展容差，修复同值负数误报且保留异号/超容差冲突提示。活动与解包候选核心 **34 passed / 0 failed**、可选 ingest **8 passed / 0 failed / 0 skipped**；独立修复前后对照、最终大小/SHA-256 与本地 commit 见 `_evidence/candidate-v2.1.1/validation.md`。未公开推送、打标签或发布；最新公开版仍为 2.1.0。

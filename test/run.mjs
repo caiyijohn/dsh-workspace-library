@@ -22,7 +22,7 @@ const frontmatter = await import(pathToFileURL(path.join(pluginDir, 'src', 'fron
 const plugin = await import(pathToFileURL(path.join(pluginDir, 'index.js')).href);
 const { KnowledgeBrowser, registerKnowledgeBrowser, runtimeFromStatus, failedRuntimeStatus } = await import(pathToFileURL(path.join(pluginDir, 'src', 'knowledge-browser.js')).href);
 const { DocumentManager } = await import(pathToFileURL(path.join(pluginDir, 'src', 'document-manager.js')).href);
-const { EmbeddingIndex, selectBalancedShortlist } = await import(pathToFileURL(path.join(pluginDir, 'src', 'embedding-index.js')).href);
+const { EmbeddingIndex, selectBalancedShortlist, chunkMarkdown } = await import(pathToFileURL(path.join(pluginDir, 'src', 'embedding-index.js')).href);
 const { IngestService } = await import(pathToFileURL(path.join(pluginDir, 'src', 'ingest-service.js')).href);
 const { pythonWorkerEnv } = await import(pathToFileURL(path.join(pluginDir, 'src', 'worker-env.js')).href);
 const { expandQuery } = await import(pathToFileURL(path.join(pluginDir, 'src', 'query-expansion.js')).href);
@@ -1063,6 +1063,145 @@ await check('evidence context: adjacent same-document chunks are verifiable snap
   assert.equal(hybrid.results.every((item) => Array.isArray(item.evidence_context)), true);
 });
 
+await check('evidence provenance: unindexed and stale documents use current text; old snapshots stay updated', async () => {
+  const { verifyEvidenceSnapshot } = await import(pathToFileURL(path.join(pluginDir, 'src', 'evidence-version.js')).href);
+  const root = tempDir('evidence-provenance');
+  const kbroot = path.join(root, 'DSHKnowledge', 'knowledge');
+  fs.mkdirSync(path.join(kbroot, '文献'), { recursive: true });
+  const rel = '文献/orchard.md';
+  const oldRaw = '# Orchard\n\napple harvest notes\n';
+  const newRaw = '# Blueberry garden\n\nblueberry harvest notes\n';
+  const digest = (value) => createHash('sha256').update(value, 'utf8').digest('hex');
+  const profile = { algorithm: 'line-window', version: 1, maxChars: 900, overlap: 120 };
+  fs.writeFileSync(path.join(kbroot, ...rel.split('/')), oldRaw, 'utf8');
+  const knowledge = new KnowledgeLibrary(kbroot);
+  await knowledge.refresh();
+  const dir = path.join(root, 'embedding');
+  fs.mkdirSync(dir, { recursive: true });
+  const oldChunks = chunkMarkdown(oldRaw).map((chunk, offset) => ({
+    ...chunk, path: rel, title: 'Orchard', collection: '文献', offset,
+  }));
+  fs.writeFileSync(path.join(dir, 'chunks.json'), JSON.stringify(oldChunks));
+  fs.writeFileSync(path.join(dir, 'vectors.f32'), Buffer.concat(oldChunks.map(() => Buffer.from(new Float32Array([1, 0]).buffer))));
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
+    version: 1, model: { id: 'Tiny', dim: 2, maxLength: 2 }, provider: 'test', nextOffset: oldChunks.length,
+    docs: { [rel]: { chunks: oldChunks.length, sha256: digest(oldRaw), maxChars: 900 } },
+  }));
+  const options = {
+    dir, dim: 2, modelId: 'Tiny', maxLength: 2, provider: 'test', rerank: null,
+    embedTexts: async (items) => Buffer.concat(items.map(() => Buffer.from(new Float32Array([1, 0]).buffer))),
+    formatQuery: (query) => query,
+  };
+  const index = new EmbeddingIndex(knowledge, options);
+
+  const oldHit = (await index.search({ query: 'apple', mode: 'lexical', limit: 3 })).results.find((hit) => hit.path === rel);
+  assert.deepEqual(oldHit.evidence.chunking, profile);
+  assert.equal(oldHit.evidence.chunk_source, 'index');
+  assert.equal(oldHit.evidence.text, oldChunks[0].text);
+  const oldEvidence = oldHit.evidence;
+  assert.equal(verifyEvidenceSnapshot(oldEvidence, knowledge.docs, oldChunks).status, 'unchanged');
+
+  // A document that was never indexed must still round-trip: both lexical
+  // search and hybrid lexical fallback derive and label chunks from memory.
+  const unindexedRel = '文献/unindexed.md';
+  const unindexedRaw = '# Fresh\n\nzephyr unindexed note\n';
+  fs.writeFileSync(path.join(kbroot, ...unindexedRel.split('/')), unindexedRaw, 'utf8');
+  await knowledge.refresh();
+  const noIndex = new EmbeddingIndex(knowledge, {
+    ...options, dir: path.join(root, 'no-index'),
+    embedTexts: async () => { throw new Error('no model should be needed for lexical fallback'); },
+  });
+  const unindexedLexical = (await index.search({ query: 'zephyr', mode: 'lexical', limit: 3 }))
+    .results.find((hit) => hit.path === unindexedRel);
+  assert.equal(unindexedLexical.evidence.chunk_source, 'current');
+  assert.deepEqual(unindexedLexical.evidence.chunking, profile);
+  assert.match(unindexedLexical.evidence.text, /zephyr unindexed note/);
+  assert.equal(verifyEvidenceSnapshot(unindexedLexical.evidence, knowledge.docs, oldChunks).status, 'unchanged');
+  const unindexedFallback = await noIndex.search({ query: 'zephyr', mode: 'hybrid', limit: 3, expand_query: false });
+  assert.equal(unindexedFallback.mode, 'lexical-fallback');
+  const fallbackHit = unindexedFallback.results.find((hit) => hit.path === unindexedRel);
+  assert.equal(fallbackHit.evidence.chunk_source, 'current');
+  assert.equal(verifyEvidenceSnapshot(fallbackHit.evidence, knowledge.docs, []).status, 'unchanged');
+
+  // Rewrite the embedded document without re-embedding. Persisted chunks and
+  // the manifest still describe the old text, but search evidence must never
+  // use them as the current source.
+  fs.writeFileSync(path.join(kbroot, ...rel.split('/')), newRaw, 'utf8');
+  await knowledge.refresh();
+  const newHit = (await index.search({ query: 'blueberry', mode: 'lexical', limit: 3 })).results.find((hit) => hit.path === rel);
+  assert.equal(newHit.evidence.chunk_source, 'current');
+  assert.deepEqual(newHit.evidence.chunking, profile);
+  assert.match(newHit.evidence.text, /blueberry harvest notes/);
+  assert.doesNotMatch(newHit.evidence.text, /apple harvest/);
+  assert.equal(newHit.evidence.source_sha256, digest(newRaw));
+  assert.equal(verifyEvidenceSnapshot(oldEvidence, knowledge.docs, oldChunks).status, 'updated');
+  assert.equal(verifyEvidenceSnapshot(newHit.evidence, knowledge.docs, oldChunks).status, 'unchanged');
+  const hybridFallback = await index.search({ query: 'blueberry', mode: 'hybrid', limit: 3, expand_query: false });
+  assert.equal(hybridFallback.mode, 'lexical-fallback');
+  const hybridHit = hybridFallback.results.find((hit) => hit.path === rel);
+  assert.equal(hybridHit.evidence.text, newHit.evidence.text);
+  assert.equal(verifyEvidenceSnapshot(hybridHit.evidence, knowledge.docs, oldChunks).status, 'unchanged');
+  // The vector sidecar is read-only during search; the stale entries remain
+  // untouched until an explicit embed replaces them.
+  assert.match(fs.readFileSync(path.join(dir, 'chunks.json'), 'utf8'), /apple harvest notes/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')).docs[rel].sha256, digest(oldRaw));
+});
+
+await check('embedding index: records chunking provenance and re-embeds when profile or overlap changes', async () => {
+  const { verifyEvidenceSnapshot } = await import(pathToFileURL(path.join(pluginDir, 'src', 'evidence-version.js')).href);
+  const root = tempDir('chunking-provenance');
+  const kbroot = path.join(root, 'DSHKnowledge', 'knowledge');
+  fs.mkdirSync(path.join(kbroot, '文献'), { recursive: true });
+  const rel = '文献/chunking.md';
+  const raw = '# Chunking\n\n' + 'chunk provenance paragraph. '.repeat(45);
+  fs.writeFileSync(path.join(kbroot, ...rel.split('/')), raw, 'utf8');
+  const knowledge = new KnowledgeLibrary(kbroot);
+  await knowledge.refresh();
+  const dir = path.join(root, 'embedding');
+  let embedCalls = 0;
+  const make = (extra = {}) => new EmbeddingIndex(knowledge, {
+    dir, dim: 2, modelId: 'Tiny', maxLength: 2, provider: 'test', rerank: null,
+    embedTexts: async (items) => {
+      embedCalls++;
+      return Buffer.concat(items.map(() => Buffer.from(new Float32Array([1, 0]).buffer)));
+    },
+    formatQuery: (query) => query,
+    ...extra,
+  });
+  const readManifest = () => JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+  const first = await make().embed();
+  assert.equal(first.documents_embedded, 1);
+  assert.deepEqual(readManifest().docs[rel].chunking, { algorithm: 'line-window', version: 1, maxChars: 900, overlap: 120 });
+  assert.equal(embedCalls, 1);
+  const skipped = await make().embed();
+  assert.equal(skipped.documents_embedded, 0);
+  assert.equal(skipped.documents_unchanged, 1);
+  assert.equal(embedCalls, 1);
+  const indexed = await make().search({ query: 'provenance', mode: 'semantic', limit: 1, expand_query: false });
+  assert.equal(indexed.results[0].evidence.chunk_source, 'index');
+  assert.deepEqual(indexed.results[0].evidence.chunking, readManifest().docs[rel].chunking);
+  assert.equal(verifyEvidenceSnapshot(indexed.results[0].evidence, knowledge.docs, []).status, 'unchanged');
+  // Count only ingestion embeddings: the semantic query legitimately adds one.
+  const callsAfterSearch = embedCalls;
+  assert.equal(callsAfterSearch, 2);
+  // A pre-provenance manifest (v2.1.0 shape) is accepted only through the
+  // documented legacy defaults; it is skipped only for that same profile.
+  const legacy = readManifest();
+  delete legacy.docs[rel].chunking;
+  delete legacy.docs[rel].maxChars;
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(legacy));
+  assert.equal((await make().embed()).documents_embedded, 0);
+  assert.equal(embedCalls, callsAfterSearch);
+  const widened = await make({ maxChars: 300, overlap: 80 }).embed();
+  assert.equal(widened.documents_embedded, 1);
+  assert.deepEqual(readManifest().docs[rel].chunking, { algorithm: 'line-window', version: 1, maxChars: 300, overlap: 80 });
+  assert.equal(embedCalls, callsAfterSearch + 1);
+  const overlapChanged = await make({ maxChars: 300, overlap: 40 }).embed();
+  assert.equal(overlapChanged.documents_embedded, 1);
+  assert.deepEqual(readManifest().docs[rel].chunking, { algorithm: 'line-window', version: 1, maxChars: 300, overlap: 40 });
+  assert.equal(embedCalls, callsAfterSearch + 2);
+});
+
 await check('embedding index: supporting evidence adds dense same-document windows without changing ranking', async () => {
   const root = tempDir('supporting-windows');
   const kbroot = path.join(root, 'DSHKnowledge', 'knowledge');
@@ -1828,6 +1967,47 @@ await check('trust guards: recompute explicit percentages and flag cross-source 
   assert.equal(tempResult.trust_checks.numeric_source_conflicts[0].other_value, '40℃');
   assert.equal(tempResult.trust_checks.status, 'manual_review_required');
 
+  // v2.1.0 review regression: tolerance must expand both ends of an interval
+  // by magnitude, never multiply a negative endpoint by 1.02/0.98. Equal
+  // negative temperatures are agreement, not a conflict; opposite signs and
+  // out-of-tolerance values still conflict.
+  const cold = (path, snippet) => ({ path, line: 1, snippet });
+  const sameCold = [cold('测试/冷库甲.md', '冷库样品储存温度为 -20 ℃。'), cold('测试/冷库乙.md', '冷库样品储存温度为 -20 ℃。')];
+  assert.equal(numericEvidenceConflicts('冷库样品储存温度为 -20 ℃。', 1, sameCold).length, 0);
+  assert.equal(numericEvidenceConflicts('冷库样品储存温度为 -20 ℃。', 1,
+    [sameCold[0], cold('测试/冷库乙.md', '冷库样品储存温度为 20 ℃。')]).length, 1);
+  assert.equal(numericEvidenceConflicts('冷库样品储存温度为 -2 ℃。', 1,
+    [cold('测试/冷库甲.md', '冷库样品储存温度为 -2 ℃。'), cold('测试/冷库乙.md', '冷库样品储存温度为 2 ℃。')]).length, 1);
+  assert.equal(numericEvidenceConflicts('冷库样品储存温度为 -100 ℃。', 1,
+    [cold('测试/冷库甲.md', '冷库样品储存温度为 -100 ℃。'), cold('测试/冷库乙.md', '冷库样品储存温度为 -98 ℃。')]).length, 0);
+  assert.equal(numericEvidenceConflicts('冷库样品储存温度为 -100 ℃。', 1,
+    [cold('测试/冷库甲.md', '冷库样品储存温度为 -100 ℃。'), cold('测试/冷库乙.md', '冷库样品储存温度为 -97.9 ℃。')]).length, 1);
+  assert.equal(numericEvidenceConflicts('试样强度为 100 MPa。', 1,
+    [cold('测试/强度甲.md', '试样强度为 100 MPa。'), cold('测试/强度乙.md', '试样强度为 98 MPa。')]).length, 0);
+  assert.equal(numericEvidenceConflicts('试样强度为 100 MPa。', 1,
+    [cold('测试/强度甲.md', '试样强度为 100 MPa。'), cold('测试/强度乙.md', '试样强度为 97.9 MPa。')]).length, 1);
+  assert.equal(numericEvidenceConflicts('试样强度为 100 MPa。', 1,
+    [cold('测试/强度甲.md', '试样强度为 100 MPa。'), cold('测试/强度乙.md', '试样强度为 102 MPa。')]).length, 0);
+  assert.equal(numericEvidenceConflicts('试样强度为 100 MPa。', 1,
+    [cold('测试/强度甲.md', '试样强度为 100 MPa。'), cold('测试/强度乙.md', '试样强度为 102.1 MPa。')]).length, 1);
+  // Overlapping negative ranges agree; ranges of the same magnitude but
+  // opposite sign do not.
+  assert.equal(numericEvidenceConflicts('试验温度控制在 -40–-30 ℃。', 1,
+    [cold('测试/区间甲.md', '试验温度控制在 -40–-30 ℃。'), cold('测试/区间乙.md', '试验温度控制在 -38–-28 ℃。')]).length, 0);
+  assert.equal(numericEvidenceConflicts('试验温度控制在 -40–-30 ℃。', 1,
+    [cold('测试/区间甲.md', '试验温度控制在 -40–-30 ℃。'), cold('测试/区间乙.md', '试验温度控制在 30–40 ℃。')]).length, 1);
+  // A tolerance band that crosses zero expands symmetrically on both sides.
+  // At the 2% margin around -5–5 ℃ the boundary is ±5.1 ℃.
+  const zeroSpan = [cold('测试/跨界甲.md', '试验温度控制在 -5–5 ℃。')];
+  assert.equal(numericEvidenceConflicts('试验温度控制在 -5–5 ℃。', 1,
+    [zeroSpan[0], cold('测试/跨界乙.md', '试验温度控制在 -6–-5.05 ℃。')]).length, 0);
+  assert.equal(numericEvidenceConflicts('试验温度控制在 -5–5 ℃。', 1,
+    [zeroSpan[0], cold('测试/跨界乙.md', '试验温度控制在 5.05–6 ℃。')]).length, 0);
+  assert.equal(numericEvidenceConflicts('试验温度控制在 -5–5 ℃。', 1,
+    [zeroSpan[0], cold('测试/跨界乙.md', '试验温度控制在 -6–-5.2 ℃。')]).length, 1);
+  assert.equal(numericEvidenceConflicts('试验温度控制在 -5–5 ℃。', 1,
+    [zeroSpan[0], cold('测试/跨界乙.md', '试验温度控制在 5.2–6 ℃。')]).length, 1);
+
   const stale = [
     { path: '测试/甲.md', line: 1, snippet: '6061 铝合金的屈服强度为 275 MPa。6061 铝合金的抗拉强度为 310 MPa。' },
     { path: '测试/乙.md', line: 2, snippet: '6061 铝合金的抗拉强度为 340 MPa。', evidence_match: { status: 'matched', coverage: 1, matched_terms: ['抗拉', '强度', '310'], quote: '屈服强度 310 MPa' } },
@@ -1915,25 +2095,82 @@ await check('quality tools: workspace_knowledge exposes cite_check and diagnose 
   assert.equal(typeof textOf(tool.output.render({ action: 'diagnose' }, { action: 'diagnosed', summary: { status: 'healthy', errors: 0, warnings: 0, documents: 0, indexed_documents: 0, chunks: 0, vector_bytes: 0, indexed_ready: false, stale_documents: 0, unindexed_documents: 0, missing_documents: 0, orphan_chunks: 0, duplicate_groups: 0, invalid_offsets: 0 }, chunks: { count: 0 }, issues: [], samples: { duplicate_groups: [] }, notes: [] })), 'string');
 });
 
-await check('evidence snapshots: unchanged, moved, updated, chunk-changed, removed and invalid are distinct', async () => {
+await check('evidence snapshots: rebuild from source with provenance; stale chunks and unknown versions cannot pass as unchanged', async () => {
   const { verifyEvidenceSnapshot } = await import(pathToFileURL(path.join(pluginDir, 'src', 'evidence-version.js')).href);
-  const text = '# Alpha\n\nBody text';
   const digest = (value) => createHash('sha256').update(value).digest('hex');
+  const profile = { algorithm: 'line-window', version: 1, maxChars: 900, overlap: 120 };
+  const raw = '# Alpha\n\n' + Array.from({ length: 12 }, (_, i) => `Paragraph ${i}: ${'evidence-alpha '.repeat(12)}`).join('\n\n') + '\n';
+  const rebuilt = chunkMarkdown(raw, profile);
+  assert.ok(rebuilt.length >= 2, 'fixture must span multiple chunks');
+  const chunk = rebuilt[1];
   const evidence = {
-    schema: 'workspace-evidence-v1', path: '文献/a.md', source_sha256: digest(text),
-    chunk_sha256: digest(text), chunk_index: 0, start_line: 1, end_line: 3, text, truncated: false,
+    schema: 'workspace-evidence-v1', path: '文献/a.md', source_sha256: digest(raw),
+    chunk_sha256: digest(chunk.text), chunk_index: chunk.index, start_line: chunk.startLine, end_line: chunk.endLine,
+    text: chunk.text, truncated: false, chunk_source: 'index', chunking: { ...profile },
   };
-  const docsA = new Map([['文献/a.md', { rel: '文献/a.md', raw: text }]]);
-  const chunksA = [{ path: '文献/a.md', index: 0, text }];
-  assert.equal(verifyEvidenceSnapshot(evidence, docsA, chunksA).status, 'unchanged');
-  assert.equal(verifyEvidenceSnapshot(evidence, docsA, chunksA).snapshot.text, text);
-  const moved = verifyEvidenceSnapshot(evidence, new Map([['文献/renamed.md', { rel: '文献/renamed.md', raw: text }]]), chunksA);
+  const docsA = new Map([['文献/a.md', { rel: '文献/a.md', raw }]]);
+  // Deliberately stale/corrupt persisted chunks: verification must rebuild from
+  // the immutable source digest and never trust these as the other side of a check.
+  const staleChunks = [{ path: '文献/a.md', index: chunk.index, text: 'OLD TEXT FROM ANOTHER VERSION', startLine: 1, endLine: 2 }];
+  const unchanged = verifyEvidenceSnapshot(evidence, docsA, staleChunks);
+  assert.equal(unchanged.status, 'unchanged');
+  assert.equal(unchanged.restorable, true);
+  assert.equal(unchanged.snapshot.text, chunk.text);
+  assert.equal(unchanged.verification.provenance, 'recorded');
+  const legacy = { ...evidence };
+  delete legacy.chunking;
+  delete legacy.chunk_source;
+  const legacyResult = verifyEvidenceSnapshot(legacy, docsA, staleChunks);
+  assert.equal(legacyResult.status, 'unchanged');
+  assert.equal(legacyResult.snapshot.text, chunk.text);
+  assert.equal(legacyResult.verification.provenance, 'legacy-default');
+  assert.equal(verifyEvidenceSnapshot(legacy, docsA, []).status, 'unchanged');
+
+  // Unknown versions/algorithms or impossible profiles are not guessed into a
+  // pass. A non-default old layout is likewise unverifiable, never unchanged.
+  for (const bad of [{ ...profile, version: 2 }, { ...profile, algorithm: 'sentence-window' },
+    { ...profile, overlap: 400 }, { ...profile, maxChars: 0 }, null]) {
+    const verdict = verifyEvidenceSnapshot({ ...evidence, chunking: bad }, docsA, staleChunks);
+    assert.equal(verdict.status, 'unverifiable');
+    assert.equal(verdict.restorable, false);
+  }
+  const customText = 'custom layout not produced by the default chunker';
+  const custom = {
+    ...legacy, path: '文献/custom.md', source_sha256: digest(customText), text: customText, chunk_sha256: digest(customText),
+    chunk_index: 0, start_line: 1, end_line: 3,
+  };
+  const docsCustom = new Map([['文献/custom.md', { rel: '文献/custom.md', raw: customText }]]);
+  const customVerdict = verifyEvidenceSnapshot(custom, docsCustom, [{ path: '文献/custom.md', index: 0, text: customText }]);
+  assert.equal(customVerdict.status, 'unverifiable');
+  assert.equal(customVerdict.restorable, false);
+  assert.equal(verifyEvidenceSnapshot(legacy, docsA, staleChunks).status, 'unchanged');
+
+  // With a supported recorded profile the rebuild is authoritative: a snapshot
+  // that does not reproduce is evidence_changed. For an old snapshot without
+  // provenance the same mismatch is only unverifiable.
+  const alteredText = chunk.text + '\nEXTRA';
+  const altered = { ...evidence, text: alteredText, chunk_sha256: digest(alteredText) };
+  assert.equal(verifyEvidenceSnapshot(altered, docsA, staleChunks).status, 'evidence_changed');
+  assert.equal(verifyEvidenceSnapshot({ ...altered, chunking: undefined }, docsA, staleChunks).status, 'unverifiable');
+  const shifted = { ...evidence, start_line: chunk.startLine + 1, end_line: chunk.endLine + 1 };
+  assert.equal(verifyEvidenceSnapshot(shifted, docsA, staleChunks).status, 'evidence_changed');
+  assert.equal(verifyEvidenceSnapshot({ ...evidence, chunk_index: rebuilt.length }, docsA, staleChunks).status, 'evidence_changed');
+
+  // Malformed or internally inconsistent snapshots are invalid, not "changed".
+  assert.equal(verifyEvidenceSnapshot({ ...evidence, text: chunk.text + 'x' }, docsA, staleChunks).status, 'invalid');
+  assert.equal(verifyEvidenceSnapshot({ ...evidence, start_line: 0 }, docsA, staleChunks).status, 'invalid');
+  assert.equal(verifyEvidenceSnapshot({ ...evidence, chunk_index: -1 }, docsA, staleChunks).status, 'invalid');
+  assert.equal(verifyEvidenceSnapshot({ ...evidence, chunk_source: 'guess' }, docsA, staleChunks).status, 'invalid');
+  assert.equal(verifyEvidenceSnapshot({ schema: 'wrong' }, docsA, staleChunks).status, 'invalid');
+
+  const updated = verifyEvidenceSnapshot(evidence, new Map([['文献/a.md', { rel: '文献/a.md', raw: raw + '! ' }]]), staleChunks);
+  assert.equal(updated.status, 'updated');
+  assert.equal(updated.restorable, false);
+  const moved = verifyEvidenceSnapshot(evidence, new Map([['文献/renamed.md', { rel: '文献/renamed.md', raw }]]), staleChunks);
   assert.equal(moved.status, 'moved');
+  assert.equal(moved.restorable, true);
   assert.deepEqual(moved.moved_to, ['文献/renamed.md']);
-  assert.equal(verifyEvidenceSnapshot(evidence, new Map([['文献/a.md', { rel: '文献/a.md', raw: text + '!' }]]), chunksA).status, 'updated');
-  assert.equal(verifyEvidenceSnapshot(evidence, docsA, [{ path: '文献/a.md', index: 0, text: 'changed' }]).status, 'evidence_changed');
-  assert.equal(verifyEvidenceSnapshot(evidence, new Map(), chunksA).status, 'removed');
-  assert.equal(verifyEvidenceSnapshot({ schema: 'wrong' }, docsA, chunksA).status, 'invalid');
+  assert.equal(verifyEvidenceSnapshot(evidence, new Map(), staleChunks).status, 'removed');
 });
 
 try {
