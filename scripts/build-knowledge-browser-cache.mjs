@@ -244,9 +244,12 @@ export async function buildBrowserCache(workspace = WORKSPACE_DEFAULT) {
     let tags = [];
     let category = null;
     if (collection === '文献') {
-      category = pageParts[1] || '';
-      const known = categoryNames.get(category);
-      domain = known?.shortName || stripNumericPrefix(category);
+      // 领域来自人工维护的二级目录。导入器会把新文献放在文献根目录，
+      // 那里第二段是文件名，不是领域；未知目录同样不能伪装成新领域。
+      const directory = pageParts.length > 2 ? pageParts[1] : '';
+      const known = directory ? categoryNames.get(directory) : null;
+      category = known ? known.key : null;
+      domain = known ? known.shortName : '未分类';
       tags = [domain];
     } else {
       const described = describeNonLiterature(collection, rel);
@@ -287,16 +290,10 @@ export async function buildBrowserCache(workspace = WORKSPACE_DEFAULT) {
     });
   }
 
-  // Categories are the eleven curated literature domains plus an "other" bucket
-  // only if a future Markdown file is deliberately placed at the 文献 root.
+  // Categories are the curated literature domains only. Root-level or
+  // unrecognised documents stay in the 未分类 domain instead of each creating
+  // a pseudo-domain named after its Markdown filename.
   const literatureItems = items.filter((x) => x.collection === '文献');
-  for (const item of literatureItems) {
-    if (item.category && !categoryNames.has(item.category)) {
-      const entry = { key: item.category, name: item.category, shortName: stripNumericPrefix(item.category), count: 0, legacy: 0, newDocuments: 0 };
-      allCategories.push(entry);
-      categoryNames.set(item.category, entry);
-    }
-  }
   for (const category of allCategories) {
     const docs = literatureItems.filter((x) => x.category === category.key);
     category.count = docs.length;

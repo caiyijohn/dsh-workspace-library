@@ -2035,14 +2035,21 @@ await check('browser modal: runtime heartbeat props do not reload an open docume
 await check('knowledge browser: imported docs keep originals from their own source_root', async () => {
   const root = tempDir('source-root');
   const rel = '文献/05_活性材料与含能结构/外部导入样例.md';
+  const rootRel = '文献/一篇尚未归类的论文.md';
+  const unknownFolderRel = '文献/自定义目录/另一篇尚未归类的论文.md';
   const state = path.join(root, 'DSHKnowledge', '.workspace-library');
   const target = path.join(root, 'DSHKnowledge', 'knowledge', ...rel.split('/'));
+  const rootTarget = path.join(root, 'DSHKnowledge', 'knowledge', ...rootRel.split('/'));
+  const unknownTarget = path.join(root, 'DSHKnowledge', 'knowledge', ...unknownFolderRel.split('/'));
   const sourceRoot = path.join(root, '其他来源', '附录');
   const sourceFile = path.join(sourceRoot, '外部导入样例.pdf');
   fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.mkdirSync(path.dirname(unknownTarget), { recursive: true });
   fs.mkdirSync(sourceRoot, { recursive: true });
   fs.mkdirSync(path.join(state, 'embedding-nemotron'), { recursive: true });
   fs.writeFileSync(target, '# 外部导入样例\n\nAbstract: An imported paper stored outside D:\\Docs.\n', 'utf8');
+  fs.writeFileSync(rootTarget, '# 一篇尚未归类的论文\n\n正文没有可用的领域目录。\n', 'utf8');
+  fs.writeFileSync(unknownTarget, '# 另一篇尚未归类的论文\n\n自定义目录也不在策划分类中。\n', 'utf8');
   fs.writeFileSync(sourceFile, '%PDF-test-only', 'utf8');
   fs.writeFileSync(path.join(root, 'DSHKnowledge', '文献分类清单.json'), JSON.stringify({
     source_root: 'D:\\Docs',
@@ -2058,10 +2065,27 @@ await check('knowledge browser: imported docs keep originals from their own sour
   }), 'utf8');
   const cache = await buildBrowserCache(root);
   const doc = cache.docs[rel];
+  const rootDoc = cache.docs[rootRel];
+  const unknownDoc = cache.docs[unknownFolderRel];
   assert.equal(doc.hasSource, true);
   assert.equal(doc.sourcePath, sourceFile);
   assert.equal(doc.format, 'PDF');
   assert.equal(cache.totals.withSource, 1);
+  assert.equal(doc.category, '05_活性材料与含能结构');
+  assert.equal(doc.domain, '活性材料与含能结构');
+  // 导入器把新文献放在文献根目录。文件名不能被当作领域，否则每篇新文献
+  // 都会在界面上长出一个新的“领域”筛选；未知的二级目录也不能自创领域。
+  assert.equal(rootDoc.category, undefined);
+  assert.equal(rootDoc.domain, '未分类');
+  assert.equal(rootDoc.tags.includes('未分类'), true);
+  assert.equal(rootDoc.tags.some((tag) => tag.includes('一篇尚未归类的论文')), false);
+  assert.equal(unknownDoc.category, undefined);
+  assert.equal(unknownDoc.domain, '未分类');
+  const literature = cache.collections.find((item) => item.name === '文献');
+  assert.deepEqual(literature.categories.map((item) => item.key), ['05_活性材料与含能结构']);
+  assert.equal(literature.categories[0].count, 1);
+  assert.equal(cache.totals.literature, 3);
+  assert.equal(cache.totals.literatureCategories, 1);
 });
 
 await check('extractor: OCR inline image payloads are discarded before text is trimmed', () => {
