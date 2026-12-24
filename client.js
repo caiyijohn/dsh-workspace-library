@@ -122,6 +122,35 @@ window.__ModuleLoader__.load({
 @media(max-width:560px){.wl-taskdock{right:12px;bottom:12px;width:calc(100vw - 24px)}.wl-taskdock.collapsed{width:auto;max-width:calc(100vw - 24px)}}
 @media(prefers-reduced-motion:reduce){.wl-taskpanel{animation:none}.wl-taskbar>i{transition:none}.wl-task-pill-chevron{transition:none}}
 .wl-mode-btn:disabled{opacity:.55;cursor:wait}
+.wl-biblio{border:1px solid color-mix(in srgb,var(--wl-accent) 18%,var(--wl-line));border-radius:14px;padding:14px 15px;margin:0 0 16px;background:color-mix(in srgb,var(--wl-accent) 3%,var(--wl-card))}
+.wl-biblio-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:5px}
+.wl-biblio-title{font-size:13px;font-weight:720;color:var(--wl-text);margin:0}
+.wl-biblio-note{font-size:11px;line-height:1.65;color:var(--wl-sub);margin:0 0 11px;overflow-wrap:anywhere}
+.wl-biblio-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 12px}
+.wl-biblio-field{display:flex;flex-direction:column;gap:4px;min-width:0}.wl-biblio-field.wide{grid-column:1/-1}
+.wl-biblio-field label{font-size:11px;font-weight:650;color:var(--wl-sub)}
+.wl-biblio-field input,.wl-biblio-field textarea{width:100%;box-sizing:border-box;border:1px solid var(--wl-line);border-radius:9px;background:var(--wl-card);color:var(--wl-text);padding:7px 9px;font:inherit;font-size:12px;line-height:1.55}
+.wl-biblio-field textarea{min-height:58px;resize:vertical}
+.wl-biblio-field input:focus,.wl-biblio-field textarea:focus{outline:2px solid color-mix(in srgb,var(--wl-accent) 45%,transparent);outline-offset:1px;border-color:var(--wl-accent)}
+.wl-biblio-status{font-size:10.5px;line-height:1.55;color:var(--wl-sub);overflow-wrap:anywhere}
+.wl-biblio-status.manual{color:#1c9b6c;font-weight:650}.wl-biblio-status.auto{color:var(--wl-accent)}
+.wl-biblio-status.unresolved{color:#a66a16}
+.wl-biblio-suggest{margin-top:3px;padding:6px 8px;border-radius:8px;background:var(--wl-card2);font-size:11px;line-height:1.6;overflow-wrap:anywhere}
+.wl-biblio-suggest button{margin-left:5px;border:0;background:transparent;color:var(--wl-accent);font:inherit;font-weight:650;cursor:pointer;text-decoration:underline}
+.wl-biblio-evidence{margin-top:4px;font-size:10.5px;line-height:1.55;color:var(--wl-sub);overflow-wrap:anywhere}
+.wl-biblio-evidence summary{cursor:pointer;font-weight:600;color:var(--wl-sub)}
+.wl-biblio-evidence ul{margin:4px 0 0;padding-left:17px}.wl-biblio-evidence li{margin:2px 0}
+.wl-biblio-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:7px;margin-top:12px}
+.wl-biblio-actions .wl-btn{padding:7px 12px;font-size:12px;border-radius:10px}.wl-biblio-actions .wl-spin{width:12px;height:12px}
+.wl-biblio-error{margin-top:8px}.wl-biblio-msg{margin-top:9px;font-size:11.5px;color:var(--wl-sub)}
+.wl-doc-authors{margin:4px 0 0;font-size:11.5px;line-height:1.6;color:var(--wl-sub);overflow-wrap:anywhere}
+.wl-row .wl-doc-authors,.wl-card .wl-doc-authors{margin:0 0 8px;font-size:11.8px;line-height:1.55}
+.wl-doc-authors .wl-biblio-sep{opacity:.4;padding:0 5px}
+.wl-doc-source{font-size:11px;line-height:1.55;color:var(--wl-sub);overflow-wrap:anywhere}
+.wl-metabanner{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px;padding:8px 11px;border:1px solid color-mix(in srgb,var(--wl-accent) 20%,var(--wl-line));border-radius:10px;background:color-mix(in srgb,var(--wl-accent) 5%,var(--wl-card));font-size:11.5px;line-height:1.6;color:var(--wl-sub)}
+.wl-metabanner .wl-spin{width:12px;height:12px}.wl-metabanner .wl-btn{padding:4px 9px;font-size:11px;border-radius:8px}
+.wl-metabanner.err{border-color:rgba(224,75,90,.3);background:rgba(224,75,90,.06);color:#c34253}
+@media(max-width:560px){.wl-biblio-grid{grid-template-columns:1fr}}
 `;
 
     function ensureStyle() {
@@ -554,7 +583,162 @@ window.__ModuleLoader__.load({
         h('button', { type: 'button', className: 'wl-btn primary', onClick: onClear }, '清空筛选条件'));
     }
 
-    function DocumentModal({ id, onClose, collections = [], onManaged }) {
+    function biblioDraft(detail) {
+      const fields = detail?.metadata?.fields || {};
+      return {
+        title: String(fields.title?.value ?? detail?.title ?? ''),
+        authors: (Array.isArray(fields.authors?.value) ? fields.authors.value : (detail?.authors || [])).join('\n'),
+        year: fields.year?.value === null || fields.year?.value === undefined || fields.year?.value === ''
+          ? '' : String(fields.year.value),
+        doi: String(fields.doi?.value ?? detail?.doi ?? ''),
+      };
+    }
+
+    function parseAuthorLines(text) {
+      const raw = String(text || '').trim();
+      if (!raw) return [];
+      const parts = raw.includes('\n') ? raw.split(/\r?\n/) : raw.split(/[，,；;]/);
+      return parts.map((name) => name.trim()).filter(Boolean);
+    }
+
+    function biblioChanges(detail, draft) {
+      const fields = detail?.metadata?.fields || {};
+      const changed = {};
+      const title = String(draft.title || '').trim();
+      if (title && title !== String(fields.title?.value ?? detail?.title ?? '')) changed.title = title;
+      const authors = parseAuthorLines(draft.authors);
+      const currentAuthors = Array.isArray(fields.authors?.value) ? fields.authors.value : (detail?.authors || []);
+      if (authors.join('\n') !== currentAuthors.join('\n')) changed.authors = authors;
+      const year = String(draft.year || '').trim();
+      const currentYear = fields.year?.value === null || fields.year?.value === undefined ? '' : String(fields.year.value);
+      if (year !== currentYear) changed.year = year;
+      const doi = String(draft.doi || '').trim();
+      if (doi !== String(fields.doi?.value ?? detail?.doi ?? '')) changed.doi = doi || null;
+      return changed;
+    }
+
+    function BibliographicEditor({ detail, onSaved }) {
+      const [draft, setDraft] = useState(() => biblioDraft(detail));
+      const [saving, setSaving] = useState(false);
+      const [resetting, setResetting] = useState(false);
+      const [error, setError] = useState('');
+      const [message, setMessage] = useState('');
+      if (!detail) return null;
+      const metadata = detail.metadata || { fields: {} };
+      const fields = metadata.fields || {};
+      const changed = biblioChanges(detail, draft);
+      const changedCount = Object.keys(changed).length;
+      const hasManual = (metadata.manualFields || []).length > 0;
+      const busy = saving || resetting;
+      const setField = (key) => (event) => {
+        const value = event.target.value;
+        setDraft((previous) => ({ ...previous, [key]: value }));
+        setMessage('');
+      };
+      const adopt = (key, value) => {
+        setDraft((previous) => ({ ...previous, [key]: key === 'authors' ? (Array.isArray(value) ? value.join('\n') : String(value || '')) : String(value ?? '') }));
+        setMessage('');
+      };
+      const save = async () => {
+        if (busy || changedCount === 0) return;
+        setSaving(true); setError(''); setMessage('');
+        try {
+          const result = await request('/metadata-save', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ id: detail.id, fields: changed }),
+          });
+          if (!result?.document) throw new Error('服务未返回更新后的文档');
+          setDraft(biblioDraft(result.document));
+          setMessage('已保存。卡片、关键词检索和详情现在使用同一套显示值；原始 PDF、Markdown 和向量索引没有改写。');
+          if (typeof onSaved === 'function') onSaved(result.document, result.overview);
+        } catch (err) { setError(err.message || String(err)); }
+        finally { setSaving(false); }
+      };
+      const reset = async () => {
+        if (busy) return;
+        setResetting(true); setError(''); setMessage('');
+        try {
+          const result = await request('/metadata-reset', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ id: detail.id, fields: metadata.manualFields || [] }),
+          });
+          if (!result?.document) throw new Error('服务未返回更新后的文档');
+          setDraft(biblioDraft(result.document));
+          setMessage(metadata.manualFields?.length ? '已撤销本页人工修改，恢复为自动识别值或目录原值。' : '没有需要撤销的修改。');
+          if (typeof onSaved === 'function') onSaved(result.document, result.overview);
+        } catch (err) { setError(err.message || String(err)); }
+        finally { setResetting(false); }
+      };
+      const status = (key, meta) => {
+        if (meta?.manual) return h('div', { className: 'wl-biblio-status manual' }, '已人工确认 · 用于卡片和搜索');
+        if (meta?.origin === 'auto') return h('div', { className: 'wl-biblio-status auto' }, '本地规则自动识别 · 可修正');
+        if (key === 'title') return h('div', { className: 'wl-biblio-status' }, metadata.titlePolicy === 'suggest'
+          ? '人工分类目录的原题名已保留；自动建议未覆盖，请核对后采用。'
+          : '尚未可靠识别，暂保留目录原题名。');
+        if (meta?.suggestion) return h('div', { className: 'wl-biblio-status' }, '本地有识别建议，尚未采用；请核对原页后填入并保存。');
+        if ((meta?.status === 'unresolved' || meta?.status === 'abstained') && metadata.autoVersion) return h('div', { className: 'wl-biblio-status unresolved' }, '未可靠识别 · 留空待核对');
+        return h('div', { className: 'wl-biblio-status' }, '尚无自动识别结果');
+      };
+      const suggest = (key, meta) => {
+        if (!meta?.suggestion) return null;
+        const current = key === 'authors'
+          ? (Array.isArray(meta.value) ? meta.value : []).join('\n')
+          : String(draft[key] ?? '');
+        const proposed = key === 'authors' ? (Array.isArray(meta.suggestion) ? meta.suggestion.join('\n') : String(meta.suggestion)) : String(meta.suggestion);
+        if (proposed === current) return null;
+        const label = key === 'authors' ? (Array.isArray(meta.suggestion) ? meta.suggestion.join('；') : String(meta.suggestion)) : proposed;
+        return h('div', { className: 'wl-biblio-suggest' }, `识别建议：${label || '（空）'}`,
+          h('button', { type: 'button', onClick: () => adopt(key, meta.suggestion), disabled: busy }, '填入'));
+      };
+      const evidence = (meta) => {
+        const items = meta?.auto?.evidence || [];
+        if (!items.length) return null;
+        return h('details', { className: 'wl-biblio-evidence' },
+          h('summary', null, `查看原页依据（${items.length} 段）`),
+          h('ul', null, items.map((item, index) => h('li', { key: `${keyOfEvidence(item)}-${index}` },
+            `第 ${item.page || 1} 页 · `, h('q', null, String(item.text || '').slice(0, 220)),
+            item.bbox ? ` · 位置 ${item.bbox.join(', ')}` : ''))));
+      };
+      const keyOfEvidence = (item) => `${item.page}-${item.bbox || ''}`;
+      const fieldBlock = (key, label, control, extraClass = '') => h('div', { className: `wl-biblio-field${extraClass ? ` ${extraClass}` : ''}` },
+        h('label', { htmlFor: `wl-biblio-${key}` }, label),
+        control,
+        status(key, fields[key]),
+        suggest(key, fields[key]),
+        evidence(fields[key]));
+      return h('section', { className: 'wl-biblio', 'aria-label': '书目信息与人工确认' },
+        h('div', { className: 'wl-biblio-head' },
+          h('h3', { className: 'wl-biblio-title' }, '书目信息（卡片显示值）'),
+          h('span', { className: 'wl-biblio-note', style: { margin: 0 } }, metadata.available ? '本地规则 + 人工确认' : '尚未识别')),
+        h('p', { className: 'wl-biblio-note' }, '自动识别可能有误：只覆盖知识库中的卡片显示和检索用显示值，不改写原始 PDF、Markdown 或向量索引。修正后请点“保存并确认修改”。'),
+        h('div', { className: 'wl-biblio-grid' },
+          fieldBlock('title', '题名', h('textarea', {
+            id: 'wl-biblio-title', value: draft.title, onChange: setField('title'), disabled: busy,
+            'aria-label': '题名', placeholder: '请核对并填写原页题名',
+          }), 'wide'),
+          fieldBlock('authors', '作者（每行一位，按原页顺序）', h('textarea', {
+            id: 'wl-biblio-authors', value: draft.authors, onChange: setField('authors'), disabled: busy,
+            'aria-label': '作者，每行一位', placeholder: '识别不到或不确定时请留空或人工填写',
+          }), 'wide'),
+          fieldBlock('year', '出版年份', h('input', {
+            id: 'wl-biblio-year', type: 'text', inputMode: 'numeric', value: draft.year, onChange: setField('year'), disabled: busy,
+            'aria-label': '出版年份（四位数字，不确定留空）', placeholder: '四位数字；原页未印请留空',
+          })),
+          fieldBlock('doi', 'DOI', h('input', {
+            id: 'wl-biblio-doi', type: 'text', value: draft.doi, onChange: setField('doi'), disabled: busy,
+            'aria-label': 'DOI（不确定留空）', placeholder: '10.xxxx/...；不确定或原页未印请留空',
+          }), 'wide')),
+        h('div', { className: 'wl-biblio-actions' },
+          hasManual ? h('button', { type: 'button', className: 'wl-btn ghost', onClick: reset, disabled: busy },
+            resetting ? h('span', { className: 'wl-spin' }) : null, resetting ? '正在撤销…' : '撤销本页人工修改') : null,
+          h('button', { type: 'button', className: 'wl-btn primary', onClick: save, disabled: busy || changedCount === 0 },
+            saving ? h('span', { className: 'wl-spin' }) : null, saving ? '正在保存…' : (changedCount ? `保存并确认修改（${changedCount} 项）` : '已保存')),
+        ),
+        error ? h('div', { className: 'wl-msg err wl-biblio-error', role: 'alert' }, `保存失败：${error}`) : null,
+        message ? h('div', { className: 'wl-biblio-msg', role: 'status' }, message) : null);
+    }
+
+    function DocumentModal({ id, onClose, collections = [], onManaged, onMetadataUpdated }) {
       const [detail, setDetail] = useState(null);
       const [error, setError] = useState('');
       const [opening, setOpening] = useState(false);
@@ -670,6 +854,13 @@ window.__ModuleLoader__.load({
           detail.abstract ? h('div', { key: 'abstract', className: `wl-callout${detail.abstractSource === 'source-abstract' ? '' : ' tone2'}` },
             h('div', { className: 'wl-callout-title' }, abstractLabel(detail.abstractSource)),
             h('p', null, detail.abstract)) : null,
+          h(BibliographicEditor, {
+            key: `biblio-${detail.id}`, detail,
+            onSaved: (nextDetail, overview) => {
+              if (nextDetail) setDetail(nextDetail);
+              if (overview && typeof onMetadataUpdated === 'function') onMetadataUpdated(overview);
+            },
+          }),
           h('div', { key: 'meta', className: 'wl-detail-section' },
             h('h3', { className: 'wl-section-title' }, '文档信息'),
             h('div', { className: 'wl-meta-grid' },
@@ -842,6 +1033,17 @@ window.__ModuleLoader__.load({
           h('div', { style: { fontSize: 11, color: 'var(--wl-muted)', overflowWrap: 'anywhere' } }, `文档 ${String(evidence.source_sha256 || '').slice(0, 12)}… · 片段 ${String(evidence.chunk_sha256 || '').slice(0, 12)}… · ${evidence.truncated ? '片段有截断' : '完整未截断'}`)));
     }
 
+    function bibliographicSummary(doc) {
+      const authors = Array.isArray(doc?.authors) ? doc.authors.filter(Boolean) : [];
+      const parts = [];
+      if (authors.length) parts.push(authors.join('；'));
+      if (doc?.year) parts.push(String(doc.year));
+      if (doc?.doi) parts.push(`DOI ${doc.doi}`);
+      if (!parts.length) return null;
+      return h('div', { className: 'wl-doc-authors', title: parts.join(' · ') },
+        parts.map((part, index) => h(React.Fragment, { key: `${index}-${part}` }, index ? h('span', { className: 'wl-biblio-sep' }, '·') : null, part)));
+    }
+
     function ListRow({ doc, openingId, onOpen, onOpenSource, onTag, onCollection, terms = [] }) {
       const tags = keywordTags(doc, 5);
       const domainText = doc.domain ? shortDomain(doc.domain) : doc.collection;
@@ -866,6 +1068,7 @@ window.__ModuleLoader__.load({
           tags.length ? h('div', { className: 'wl-row-tags', role: 'list', 'aria-label': '文档标签' }, tags.map((tag) => h('span', { key: tag, className: 'wl-tag', role: 'listitem' }, tag))) : null,
           h(MatchKindBadge, { kind: doc._match_kind })),
         h('h3', { className: 'wl-row-title' }, renderHighlightedText(doc.title, terms)),
+        bibliographicSummary(doc),
         h('p', { className: 'wl-row-abstract', title: abstract }, renderHighlightedText(abstract, terms)),
         h(EvidenceDetails, { evidence: doc.evidence, context: doc.evidence_context, match: doc.evidence_match, supporting: doc.supporting_evidence })),
       h('div', { className: 'wl-row-side' },
@@ -993,6 +1196,8 @@ window.__ModuleLoader__.load({
       const [searchResult, setSearchResult] = useState(null);
       const [searching, setSearching] = useState(false);
       const [searchError, setSearchError] = useState('');
+      const [metadataState, setMetadataState] = useState(null);
+      const [metadataStarting, setMetadataStarting] = useState(false);
       const toastTimer = useRef(null);
       const viewBusy = useRef(false);
       const runtimeBusy = useRef(false);
@@ -1263,12 +1468,34 @@ window.__ModuleLoader__.load({
         try {
           const result = await request('/overview');
           setData(result);
+          if (result?.metadata) setMetadataState(result.metadata);
           if (result?.preferences?.view === 'card' || result?.preferences?.view === 'list') setView(result.preferences.view);
         }
         catch (err) { setError(err.message || String(err)); }
       }, []);
       useEffect(() => { ensureStyle(); load(); }, [load]);
       const hasData = Boolean(data);
+      const metadataActive = Boolean(hasData && metadataState && (metadataState.running || (!metadataState.error && Number(metadataState.pending || 0) > 0)));
+      useEffect(() => {
+        if (!metadataActive) return undefined;
+        let disposed = false;
+        let timer = null;
+        const tick = async () => {
+          if (disposed) return;
+          try {
+            const next = await request('/metadata-status');
+            if (disposed) return;
+            setMetadataState(next);
+            if (next.running || (!next.error && Number(next.pending || 0) > 0)) {
+              timer = setTimeout(tick, next.running ? 1200 : 1800);
+            } else if (!next.running) {
+              await load();
+            }
+          } catch { if (!disposed) timer = setTimeout(tick, 3000); }
+        };
+        timer = setTimeout(tick, 800);
+        return () => { disposed = true; if (timer) clearTimeout(timer); };
+      }, [metadataActive, load]);
       useEffect(() => {
         if (!hasData) return undefined;
         let disposed = false;
@@ -1332,11 +1559,36 @@ window.__ModuleLoader__.load({
         } finally { viewBusy.current = false; setViewSaving(false); }
       };
 
+      const retryMetadata = async (force = false) => {
+        if (metadataStarting) return;
+        setMetadataStarting(true);
+        try {
+          const result = await request('/metadata-run', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ force: Boolean(force) }),
+          });
+          if (result?.metadata) setMetadataState(result.metadata);
+          await load();
+          showToast('书目识别已重新运行');
+        } catch (err) { showToast(`书目识别失败：${err.message || err}`); }
+        finally { setMetadataStarting(false); }
+      };
+      const applyMetadataOverview = (overview) => {
+        if (!overview) return;
+        setData(overview);
+        if (overview.metadata) setMetadataState(overview.metadata);
+      };
+
       const refresh = async () => {
         if (reloading) return;
         setReloading(true);
         cancelRemoteSearch(); setSearchResult(null); setSearchError('');
-        try { const result = await request('/refresh', { method: 'POST' }); setData(result); showToast(`目录已刷新 · ${formatNumber(result.totals?.documents)} 篇文档`); }
+        try {
+          const result = await request('/refresh', { method: 'POST' });
+          setData(result);
+          if (result?.metadata) setMetadataState(result.metadata);
+          showToast(`目录已刷新 · ${formatNumber(result.totals?.documents)} 篇文档`);
+        }
         catch (err) { showToast(`刷新失败：${err.message || err}`); }
         finally { setReloading(false); }
       };
@@ -1355,7 +1607,7 @@ window.__ModuleLoader__.load({
       }, [openingId, showToast]);
 
       const handleManaged = (result, action) => {
-        if (result?.overview) setData(result.overview);
+        if (result?.overview) applyMetadataOverview(result.overview);
         cancelRemoteSearch(); setSearchMode('keyword'); setSearchResult(null); setSearchError('');
         setSelectedId(null);
         setDomain('all'); setFormat('all'); setQuery(''); setSort('relevance'); setLimit(PAGE_SIZE);
@@ -1403,7 +1655,9 @@ window.__ModuleLoader__.load({
           const abstract = (doc.abstract || '').toLowerCase();
           const tags = (doc.tags || []).join(' ').toLowerCase();
           const path = (doc.sourcePath || doc.id || '').toLowerCase();
-          const haystack = `${title}\n${abstract}\n${tags}\n${doc.domain || ''}\n${path}`;
+          const authors = (Array.isArray(doc.authors) ? doc.authors.join(' ') : '').toLowerCase();
+          const originalTitle = (doc.originalTitle || '').toLowerCase();
+          const haystack = `${title}\n${originalTitle}\n${authors}\n${doc.year || ''}\n${doc.doi || ''}\n${abstract}\n${tags}\n${doc.domain || ''}\n${path}`;
           return tokens.every((token) => haystack.includes(token));
         });
         if (tokens.length) {
@@ -1412,10 +1666,16 @@ window.__ModuleLoader__.load({
             const abstract = (doc.abstract || '').toLowerCase();
             const tags = (doc.tags || []).join(' ').toLowerCase();
             const domainLow = (doc.domain || '').toLowerCase();
+            const authorLow = (Array.isArray(doc.authors) ? doc.authors.join(' ') : '').toLowerCase();
+            const doiLow = String(doc.doi || '').toLowerCase();
+            const yearLow = String(doc.year || '');
             let score = 0;
             for (const token of tokens) {
               if (title === token) score += 40;
               if (title.includes(token)) score += 22 + Math.min(8, title.split(token).length - 1);
+              if (authorLow.includes(token)) score += 14;
+              if (doiLow.includes(token)) score += 14;
+              if (yearLow === token) score += 8;
               if (tags.includes(token)) score += 8;
               if (domainLow.includes(token)) score += 6;
               if (abstract.includes(token)) score += 4 + Math.min(4, abstract.split(token).length - 1);
@@ -1438,10 +1698,19 @@ window.__ModuleLoader__.load({
       }, [docs, collection, domain, format, query, sort]);
       const keywordHighlightTerms = useMemo(() => queryHighlightTerms(query), [query]);
       const remoteHighlightTerms = useMemo(() => searchResult ? queryHighlightTerms(searchResult.query || query) : [], [searchResult, query]);
+      const docsById = useMemo(() => new Map(docs.map((doc) => [doc.id, doc])), [docs]);
       const remoteRows = useMemo(() => {
         if (searchMode === 'keyword' || !searchResult) return [];
         const rows = (searchResult.results || []).map((hit) => {
-          const row = { ...hit, abstract: String(hit.snippet || '').trim() || hit.abstract || '' };
+          const local = docsById.get(hit.id);
+          const row = {
+            ...hit,
+            ...(local ? {
+              title: local.title, originalTitle: local.originalTitle, authors: local.authors,
+              year: local.year, doi: local.doi, metadata: local.metadata,
+            } : {}),
+            abstract: String(hit.snippet || '').trim() || hit.abstract || '',
+          };
           return { ...row, _match_kind: matchKindForDoc(row, remoteHighlightTerms) };
         });
         if (sort === 'relevance') return rows;
@@ -1456,7 +1725,7 @@ window.__ModuleLoader__.load({
         return [...rows].sort((a, b) => sort === 'title' ? compareText(a.title, b.title)
           : sort === 'title_desc' ? compareText(b.title, a.title)
             : sort === 'newest' ? compareDate(a, b, true) : compareDate(a, b, false));
-      }, [searchMode, searchResult, sort, remoteHighlightTerms]);
+      }, [searchMode, searchResult, sort, remoteHighlightTerms, docsById]);
       const isRemoteMode = searchMode !== 'keyword';
       const shown = isRemoteMode ? remoteRows : filtered.slice(0, limit);
       const highlightTerms = isRemoteMode ? remoteHighlightTerms : keywordHighlightTerms;
@@ -1519,6 +1788,28 @@ window.__ModuleLoader__.load({
         { label: '向量占用', value: formatBytes(embedding.vectorBytes), note: `${embedding.provider || '本地向量'} · ${formatNumber(embedding.chunks ?? index.indexedChunks)} 块` },
         { label: '复排候选', value: reranker.candidates ? `前 ${formatNumber(reranker.candidates)}` : '—', note: reranker.enabled && reranker.available ? `${reranker.model} · 最长 ${formatNumber(reranker.maxLength)} tokens` : reranker.enabled ? 'Reranker 未就绪' : 'Reranker 未启用' },
       ];
+      let metadataBar = null;
+      if (metadataState && Number(metadataState.total || 0) > 0) {
+        const pending = Number(metadataState.pending || 0);
+        const canRetry = Boolean(metadataState.error) || pending > 0;
+        let text = `本地书目信息已覆盖 ${formatNumber(metadataState.total)} 篇文献；识别有误可在文献详情中核对、修正或撤销。`;
+        if (metadataState.running) text = `正在本地识别书目信息：${formatNumber(metadataState.processed)} / ${formatNumber(metadataState.total)} 篇。只读取 PDF 印刷页，可继续浏览、搜索和切换页面。`;
+        else if (metadataState.error) text = `书目信息识别失败：${metadataState.error}。已保存的显示值和原始资料未受影响，可继续使用知识库。`;
+        else if (pending > 0) text = `还有 ${formatNumber(pending)} 篇文献等待本地书目识别。`;
+        const icon = metadataState.running ? h('span', { className: 'wl-spin' })
+          : metadataState.error ? h(InfoIcon, { size: 14 }) : h(CheckIcon, { size: 14 });
+        let action = null;
+        if (canRetry && !metadataState.running) {
+          action = h('button', {
+            type: 'button', className: 'wl-btn ghost', disabled: metadataStarting,
+            onClick: () => retryMetadata(Boolean(metadataState.error)),
+          }, metadataStarting ? h('span', { className: 'wl-spin' }) : null,
+            metadataStarting ? '正在识别…' : metadataState.error ? '重试识别' : '开始识别');
+        }
+        metadataBar = h('div', {
+          className: `wl-metabanner${metadataState.error ? ' err' : ''}`, role: 'status', 'aria-live': 'polite',
+        }, icon, h('span', null, text), action);
+      }
 
       return h('div', { className: 'wl-root' }, h('div', { className: 'wl-shell' },
         h('header', { className: 'wl-hero' },
@@ -1547,6 +1838,7 @@ window.__ModuleLoader__.load({
         detailsOpen ? h('section', { id: 'wl-knowledge-details', className: 'wl-stats wl-details', 'aria-label': '知识库概览' },
           statCards.map((item) => h('div', { className: 'wl-stat', key: item.label },
             h('div', { className: 'wl-stat-label' }, item.label), h('div', { className: 'wl-stat-value' }, item.value), h('div', { className: 'wl-stat-note' }, item.note)))) : null,
+        metadataBar,
         h('section', { className: 'wl-panel wl-discover', 'aria-label': '检索与筛选' },
           h('form', { className: 'wl-searchrow', role: 'search', onSubmit: submitSearch },
             h('div', { className: 'wl-searchbox' }, h(SearchIcon, { size: 19 }),
@@ -1641,6 +1933,7 @@ window.__ModuleLoader__.load({
             }, doc.collection)),
           h(MatchKindBadge, { kind: doc._match_kind })),
         h('h3', null, renderHighlightedText(doc.title, highlightTerms)),
+        bibliographicSummary(doc),
         (() => {
           const tags = keywordTags(doc, 5);
           return tags.length ? h('div', { className: 'wl-tags', role: 'list', 'aria-label': '文档标签' }, tags.map((tag) => h('span', { key: tag, className: 'wl-tag', role: 'listitem' }, tag))) : null;
@@ -1662,7 +1955,10 @@ window.__ModuleLoader__.load({
         , searchMode === 'keyword' && shown.length < filtered.length ? h('div', { className: 'wl-sentinel' },
           h('button', { type: 'button', className: 'wl-btn wl-loadmore', onClick: () => setLimit((value) => value + PAGE_SIZE) }, `再显示 ${Math.min(PAGE_SIZE, filtered.length - shown.length)} 篇`, h('span', { className: 'wl-count' }, `${shown.length} / ${filtered.length}`))) : null,
         h('footer', { className: 'wl-footer' }, `工作区 Markdown 知识库 · 本地优先 · ${formatNumber(totals.documents)} 篇文档 · ${formatNumber(index.indexedChunks)} 个向量片段`),
-        selectedId ? h(DocumentModal, { id: selectedId, collections: collectionTabs, onClose: () => setSelectedId(null), onManaged: handleManaged }) : null,
+        selectedId ? h(DocumentModal, {
+          id: selectedId, collections: collectionTabs, onClose: () => setSelectedId(null),
+          onManaged: handleManaged, onMetadataUpdated: applyMetadataOverview,
+        }) : null,
         importOpen ? h(ImportDialog, { collections: collectionTabs, onClose: () => setImportOpen(false), onStart: beginImport }) : null,
         renderImportDock(),
         toast ? h('div', { className: 'wl-toast', role: 'status' }, toast) : null));

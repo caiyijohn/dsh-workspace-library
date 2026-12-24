@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { readMetadataStore, applyBibliographicRecord } from '../src/bibliographic-store.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WORKSPACE_DEFAULT = path.resolve(__dirname, '..', '..');
@@ -217,6 +218,8 @@ export async function buildBrowserCache(workspace = WORKSPACE_DEFAULT) {
   }
   const embedding = JSON.parse(await fsp.readFile(embeddingPath, 'utf8'));
   const indexed = embedding.docs || {};
+  let bibliographic = { records: {} };
+  try { bibliographic = await readMetadataStore(stateDir); } catch { /* a damaged optional overlay must not hide documents */ }
 
   const humanCategories = (catalog.categories || []).map((c) => ({
     key: c.name,
@@ -266,7 +269,7 @@ export async function buildBrowserCache(workspace = WORKSPACE_DEFAULT) {
     }
     const isNewThisRepair = item?.batch === 'repair-2026-12-22'
       || (item?.batch || '').startsWith('repair-2026-12-22-');
-    items.push({
+    let browserItem = {
       id: rel,
       title: titleFromDoc(doc, rel),
       collection,
@@ -287,7 +290,12 @@ export async function buildBrowserCache(workspace = WORKSPACE_DEFAULT) {
       updatedAt: new Date(doc.mtimeMs).toISOString(),
       indexed: Object.prototype.hasOwnProperty.call(indexed, rel),
       chunks: indexed[rel]?.chunks ?? null,
-    });
+    };
+    if (collection === '文献') {
+      const record = bibliographic.records?.[rel];
+      if (record) browserItem = applyBibliographicRecord(browserItem, record);
+    }
+    items.push(browserItem);
   }
 
   // Categories are the curated literature domains only. Root-level or

@@ -28,6 +28,10 @@ const { pythonWorkerEnv } = await import(pathToFileURL(path.join(pluginDir, 'src
 const { expandQuery } = await import(pathToFileURL(path.join(pluginDir, 'src', 'query-expansion.js')).href);
 const { buildBrowserCache } = await import(pathToFileURL(path.join(pluginDir, 'scripts', 'build-knowledge-browser-cache.mjs')).href);
 const { extractCitedClaims, checkCitations, diagnoseKnowledgeIndex, matchEvidenceSpans, checkArithmeticClaims, numericEvidenceConflicts } = await import(pathToFileURL(path.join(pluginDir, 'src', 'knowledge-quality.js')).href);
+const {
+  BIBLIOGRAPHIC_FIELDS, emptyMetadataStore, normalizeAuthors, normalizeManualField,
+  applyBibliographicRecord, bibliographicDetail, readMetadataStore, writeMetadataStore,
+} = await import(pathToFileURL(path.join(pluginDir, 'src', 'bibliographic-store.js')).href);
 
 let passed = 0;
 const failures = [];
@@ -561,6 +565,8 @@ await check('knowledge browser: cached overview, excerpts, traversal guard and s
     '/api/workspace-library/document:required', '/api/workspace-library/open:required',
     '/api/workspace-library/pick:required', '/api/workspace-library/import:required',
     '/api/workspace-library/import-status:required', '/api/workspace-library/import-current:required',
+    '/api/workspace-library/metadata-status:required', '/api/workspace-library/metadata-run:required',
+    '/api/workspace-library/metadata-save:required', '/api/workspace-library/metadata-reset:required',
     '/api/workspace-library/move:required',
     '/api/workspace-library/delete:required', '/api/workspace-library/preference:required',
     '/api/workspace-library/search:required',
@@ -633,7 +639,9 @@ await check('knowledge browser: cached overview, excerpts, traversal guard and s
   assert.equal(ranked.mode, 'semantic');
   assert.equal(ranked.results[0].id, rel);
   assert.equal(ranked.results[0].snippet, '向量命中的正文');
-  assert.equal(ranked.results[0].title, 'stub result');
+  // Search hits use the same accepted display title as cards and details;
+  // an engine-supplied title from stale chunks cannot split one document in two.
+  assert.equal(ranked.results[0].title, '样例文档');
   assert.equal(ranked.scope_documents, 1);
   assert.equal(semanticCalls.length, 1);
   assert.equal(semanticCalls[0].query, '示例向量问题');
@@ -2086,6 +2094,324 @@ await check('knowledge browser: imported docs keep originals from their own sour
   assert.equal(literature.categories[0].count, 1);
   assert.equal(cache.totals.literature, 3);
   assert.equal(cache.totals.literatureCategories, 1);
+});
+
+await check('bibliographic store: manual values win, suggestions stay separate, and source is out of scope', async () => {
+  assert.deepEqual(BIBLIOGRAPHIC_FIELDS, ['title', 'authors', 'year', 'doi']);
+  assert.equal(normalizeManualField('title', '  人工题名  '), '人工题名');
+  assert.deepEqual(normalizeManualField('authors', [' 甲 ', '甲', '乙']), ['甲', '乙']);
+  assert.equal(normalizeManualField('year', '2022'), 2022);
+  assert.equal(normalizeManualField('year', ''), null);
+  assert.equal(normalizeManualField('doi', 'https://doi.org/10.1234/ABC.1'), '10.1234/ABC.1');
+  assert.equal(normalizeManualField('doi', ''), null);
+  for (const [field, value] of [['source', '某刊'], ['title', '   '], ['year', '202'], ['doi', 'not-a-doi'], ['authors', ['a\nb']]]) {
+    assert.throws(() => normalizeManualField(field, value), (error) => error.status === 400);
+  }
+  assert.deepEqual(emptyMetadataStore(), { version: 1, updatedAt: null, records: {} });
+
+  const base = { title: '目录原题', authors: ['目录作者'], category: '01_爆炸力学与冲击波', domain: '爆炸力学与冲击波' };
+  const record = {
+    docId: '文献/01_爆炸力学与冲击波/a.md', originalTitle: '目录原题', originalAuthors: ['目录作者'],
+    titlePolicy: 'suggest', autoVersion: 'local-rules-0.3',
+    auto: {
+      title: { value: '识别的新题名', status: 'accepted', confidence: 'high', warnings: [], evidence: [{ page: 1, text: '题名原文' }] },
+      authors: { value: ['新作者甲', '新作者乙'], status: 'accepted', confidence: 'high', warnings: [], evidence: [] },
+      year: { value: 2022, status: 'accepted', confidence: 'high', warnings: [], evidence: [] },
+      doi: { value: '10.1234/new', status: 'accepted', confidence: 'high', warnings: [], evidence: [] },
+    },
+    manual: {},
+  };
+  let shown = applyBibliographicRecord(base, record);
+  // A curated directory record is never silently replaced by any automatic
+  // field; all accepted values stay as suggestions until explicitly saved.
+  assert.equal(shown.title, '目录原题');
+  assert.equal(shown.originalTitle, '目录原题');
+  assert.equal(shown.metadata.suggested.title, '识别的新题名');
+  assert.deepEqual(shown.metadata.suggested.authors, ['新作者甲', '新作者乙']);
+  assert.equal(shown.metadata.suggested.year, 2022);
+  assert.equal(shown.metadata.suggested.doi, '10.1234/new');
+  assert.deepEqual(shown.authors, ['目录作者']);
+  assert.equal(shown.year, null);
+  assert.equal(shown.doi, null);
+  assert.deepEqual(shown.metadata.autoAppliedFields, []);
+  assert.equal(shown.metadata.manualFields.length, 0);
+
+  record.manual.title = { value: '人工核准题名', updatedAt: '2026-12-24T10:00:00.000Z' };
+  record.manual.year = { value: null, updatedAt: '2026-12-24T10:00:00.000Z' };
+  shown = applyBibliographicRecord(base, record);
+  assert.equal(shown.title, '人工核准题名');
+  assert.equal(shown.originalTitle, '目录原题');
+  assert.equal(shown.year, null);
+  assert.deepEqual(shown.metadata.manualFields, ['title', 'year']);
+  assert.equal(shown.metadata.unresolvedFields.includes('year'), false);
+  const detail = bibliographicDetail(base, record);
+  assert.equal(detail.fields.title.origin, 'manual');
+  assert.equal(detail.fields.title.value, '人工核准题名');
+  assert.equal(detail.fields.title.suggestion, '识别的新题名');
+  assert.equal(detail.fields.title.auto.evidence[0].text, '题名原文');
+  assert.equal(detail.fields.year.manual.value, null);
+  assert.equal(detail.fields.authors.origin, 'none');
+  assert.deepEqual(detail.fields.authors.value, ['目录作者']);
+  assert.deepEqual(detail.fields.authors.suggestion, ['新作者甲', '新作者乙']);
+  assert.equal(detail.fields.year.value, null);
+  assert.equal(detail.fields.year.manual.value, null);
+  assert.equal(detail.fields.doi.suggestion, '10.1234/new');
+  assert.equal(Object.prototype.hasOwnProperty.call(detail.fields, 'source'), false);
+  // Automatic choices still apply directly to unclassified/root literature.
+  const autoShown = applyBibliographicRecord({ title: '旧题名', authors: [] }, { ...record, manual: {}, titlePolicy: 'auto' });
+  assert.equal(autoShown.title, '识别的新题名');
+  assert.deepEqual(autoShown.authors, ['新作者甲', '新作者乙']);
+  assert.equal(autoShown.year, 2022);
+  assert.equal(autoShown.doi, '10.1234/new');
+  assert.deepEqual(autoShown.metadata.autoAppliedFields, ['title', 'authors', 'year', 'doi']);
+  // Unresolved fields leave the old card title/authors intact and leave unknown year/DOI blank.
+  const unresolved = bibliographicDetail({ title: '旧题名', authors: ['旧作者'] }, {
+    docId: '文献/x.md', originalTitle: '旧题名', originalAuthors: ['旧作者'], titlePolicy: 'auto',
+    auto: { title: { status: 'abstained', value: null }, authors: { status: 'abstained' }, year: { status: 'abstained' }, doi: { status: 'abstained' } },
+    manual: {},
+  });
+  assert.equal(unresolved.fields.title.value, '旧题名');
+  assert.equal(unresolved.fields.authors.value.join(','), '旧作者');
+  assert.equal(unresolved.fields.year.value, null);
+  assert.equal(unresolved.fields.doi.value, null);
+  assert.deepEqual(unresolved.unresolvedFields, ['title', 'authors', 'year', 'doi']);
+});
+
+await check('knowledge browser: local bibliographic recognition batches, keeps manual edits, and updates every display without touching originals', async () => {
+  const root = tempDir('biblio-browser');
+  const state = path.join(root, 'DSHKnowledge', '.workspace-library');
+  const sources = path.join(root, '原始文献');
+  fs.mkdirSync(sources, { recursive: true });
+  fs.mkdirSync(path.join(state, 'embedding-nemotron'), { recursive: true });
+  const ids = [];
+  for (let i = 0; i < 25; i += 1) {
+    ids.push(i === 1 ? '文献/01_爆炸力学与冲击波/doc-01.md' : `文献/doc-${String(i).padStart(2, '0')}.md`);
+  }
+  for (let i = 0; i < ids.length; i += 1) {
+    const target = path.join(root, 'DSHKnowledge', 'knowledge', ...ids[i].split('/'));
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    const oldTitle = i === 1 ? '旧目录题名' : `原题-${String(i).padStart(2, '0')}`;
+    fs.writeFileSync(target, `# ${oldTitle}\n\n正文内容不参与显示覆盖，也绝不被修改。\n`, 'utf8');
+    fs.writeFileSync(path.join(sources, `${i}.pdf`), `%PDF-test-original-${i}`, 'utf8');
+  }
+  const catalog = {
+    source_root: sources,
+    categories: [{ name: '01_爆炸力学与冲击波', total: 1, legacy: 0, new: 1 }],
+    items: ids.map((rel, i) => ({
+      rel, pages: 2, chars: 40, kind: 'imported', source_kind: 'pdf',
+      source_root: sources, source_rel: `${i}.pdf`, batch: 'test-metadata-batch',
+    })),
+  };
+  fs.writeFileSync(path.join(root, 'DSHKnowledge', '文献分类清单.json'), JSON.stringify(catalog), 'utf8');
+  fs.writeFileSync(path.join(state, 'import-manifest.json'), JSON.stringify({ sources: {} }), 'utf8');
+  const embeddingManifest = JSON.stringify({
+    model: { id: 'TestEmbed', dim: 2048, maxLength: 2048 }, provider: 'test-provider', updatedAt: new Date().toISOString(),
+    docs: Object.fromEntries(ids.map((rel) => [rel, { chunks: 1 }])),
+  });
+  fs.writeFileSync(path.join(state, 'embedding-nemotron', 'manifest.json'), embeddingManifest, 'utf8');
+  const digest = (value) => createHash('sha256').update(value).digest('hex');
+  const beforeDocs = new Map(ids.map((rel) => [rel, digest(fs.readFileSync(path.join(root, 'DSHKnowledge', 'knowledge', ...rel.split('/'))))]));
+  const beforeSources = new Map(ids.map((_, i) => [i, digest(fs.readFileSync(path.join(sources, `${i}.pdf`)))]));
+
+  let releaseFirst;
+  const firstGate = new Promise((resolve) => { releaseFirst = resolve; });
+  let signalEntered;
+  const entered = new Promise((resolve) => { signalEntered = resolve; });
+  const workerCalls = [];
+  let failSecondOnce = true;
+  let callNumber = 0;
+  const makeResult = (job) => {
+    const i = Number(job.id.match(/doc-(\d+)/u)[1]);
+    const curated = job.id.includes('01_爆炸力学与冲击波');
+    const value = curated ? '建议题名-人工核对' : `新题名-${String(i).padStart(2, '0')}`;
+    return {
+      title: { value, status: 'accepted', confidence: 'high', warnings: [], evidence: [{ page: 1, bbox: [10, 20, 100, 40], text: `印刷题名：${value}` }] },
+      authors: { value: ['新作者甲', '新作者乙'], status: 'accepted', confidence: 'high', warnings: [], evidence: [] },
+      year: { value: 2024, status: 'accepted', confidence: 'high', warnings: [], evidence: [] },
+      doi: { value: `10.1234/test.${i}`, status: 'accepted', confidence: 'high', warnings: [], evidence: [] },
+      source: { value: '不应保存的刊名', status: 'accepted', confidence: 'high', warnings: [], evidence: [] },
+    };
+  };
+  const browser = new KnowledgeBrowser({
+    workspaceRoot: root,
+    knowledge: { refresh: async () => {} },
+    ingest: {
+      status: async () => ({
+        embedding: {
+          model: { id: 'TestEmbed', dim: 2048, maxLength: 2048 }, indexed_provider: 'test-provider', ready: true,
+          model_available: true, python_available: true, documents: 25, chunks: 25, vector_bytes: 1000,
+          updated_at: new Date().toISOString(), reranker: { enabled: false, available: false, model_id: null, max_length: null, candidates: 20 },
+        }, ocr: { available: true, engine: 'test-ocr' }, issues: [],
+      }),
+      runWorker: async (worker, args) => {
+        assert.equal(worker, 'metadata_worker.py');
+        assert.equal(args[0], '--jobs');
+        const jobs = JSON.parse(fs.readFileSync(args[1], 'utf8')).jobs;
+        workerCalls.push(jobs.map((job) => job.id));
+        callNumber += 1;
+        if (callNumber === 1) { signalEntered(); await firstGate; }
+        if (callNumber === 2 && failSecondOnce) { failSecondOnce = false; throw new Error('模拟第二批识别失败'); }
+        const results = Object.fromEntries(jobs.map((job) => [job.id, makeResult(job)]));
+        fs.writeFileSync(args[3], JSON.stringify({ version: 'local-rules-0.3', results }), 'utf8');
+      },
+    },
+  });
+
+  // Merely opening the overview starts local recognition in the background.
+  const firstOverview = await browser.overview();
+  assert.equal(firstOverview.metadata.total, 25);
+  assert.equal(firstOverview.metadata.pending, 25);
+  await entered;
+  const running = browser.metadataPromise;
+  assert.equal(Boolean(running), true);
+  const whileRunning = await browser.metadataStatus();
+  assert.equal(whileRunning.running, true);
+  assert.equal(whileRunning.total, 25);
+  assert.equal(whileRunning.processed, 0);
+  assert.equal(workerCalls.length, 1);
+  assert.equal(workerCalls[0].length, 24);
+
+  // A human edit arrives while the first batch is still running. It must win
+  // after the worker saves its own result, and its confirmed-empty year stays null.
+  const saved = await browser.saveMetadata({ id: ids[0], fields: { title: '人工核准题名', year: '' } });
+  assert.equal(saved.document.title, '人工核准题名');
+  assert.equal(saved.document.year, null);
+  assert.equal(saved.document.metadata.fields.title.origin, 'manual');
+  assert.equal(saved.document.metadata.fields.year.manual.value, null);
+  releaseFirst();
+  const failed = await running;
+  assert.match(failed.error, /模拟第二批识别失败/u);
+  assert.equal(failed.running, false);
+  assert.equal(failed.total, 25);
+  assert.equal(failed.pending, 1);
+  assert.equal(failed.processed, 24);
+  assert.deepEqual(workerCalls.map((batch) => batch.length), [24, 1]);
+  assert.deepEqual(workerCalls[1], [ids[24]]);
+  assert.match(browser.metadataState.error, /模拟第二批识别失败/u);
+  // Earlier batches were saved before the failure; their display values are
+  // applied immediately rather than hidden until a retry succeeds.
+  assert.equal(browser.cached.docs[ids[2]].title, '新题名-02');
+  assert.deepEqual(browser.cached.docs[ids[2]].authors, ['新作者甲', '新作者乙']);
+  assert.equal(browser.cached.docs[ids[24]].title, '原题-24');
+
+  // The first 24 results survive a later batch failure; the manual title was
+  // not overwritten, and the worker's source field was deliberately dropped.
+  let store = await readMetadataStore(state);
+  assert.equal(Object.keys(store.records).length, 24);
+  assert.equal(store.records[ids[0]].manual.title.value, '人工核准题名');
+  assert.equal(store.records[ids[0]].auto.title.value, '新题名-00');
+  assert.equal(store.records[ids[0]].manual.year.value, null);
+  assert.equal(Object.prototype.hasOwnProperty.call(store.records[ids[0]].auto, 'source'), false);
+  assert.equal(store.records[ids[1]].titlePolicy, 'suggest');
+  assert.equal(store.records[ids[1]].auto.title.value, '建议题名-人工核对');
+  assert.equal(Object.prototype.hasOwnProperty.call(store.records[ids[24]] || {}, 'docId'), false);
+
+  // Retrying through the same run endpoint only processes the one pending PDF.
+  const retried = await browser.metadataRun({ force: false });
+  assert.equal(retried.ok, true);
+  assert.equal(retried.metadata.error, null);
+  assert.equal(retried.metadata.running, false);
+  assert.equal(retried.metadata.total, 25);
+  assert.equal(retried.metadata.processed, 25);
+  assert.equal(retried.metadata.pending, 0);
+  assert.deepEqual(workerCalls.map((batch) => batch.length), [24, 1, 1]);
+  assert.deepEqual(workerCalls[2], [ids[24]]);
+  assert.equal((await browser.metadataStatus()).pending, 0);
+
+  // Cards/cache, detail, and remote-search hits all use the same display value.
+  const manualDoc = browser.cached.docs[ids[0]];
+  assert.equal(manualDoc.title, '人工核准题名');
+  assert.equal(manualDoc.originalTitle, '原题-00');
+  assert.deepEqual(manualDoc.authors, ['新作者甲', '新作者乙']);
+  assert.equal(manualDoc.year, null);
+  assert.equal(manualDoc.doi, '10.1234/test.0');
+  const curatedDoc = browser.cached.docs[ids[1]];
+  assert.equal(curatedDoc.title, '旧目录题名');
+  assert.equal(curatedDoc.originalTitle, '旧目录题名');
+  assert.equal(curatedDoc.metadata.suggested.title, '建议题名-人工核对');
+  assert.equal(curatedDoc.metadata.autoAppliedFields.includes('title'), false);
+  assert.equal(curatedDoc.metadata.autoAppliedFields.length, 0);
+  assert.deepEqual(curatedDoc.authors, []);
+  assert.equal(curatedDoc.year, null);
+  assert.equal(curatedDoc.doi, null);
+  assert.deepEqual(curatedDoc.metadata.suggested.authors, ['新作者甲', '新作者乙']);
+  assert.equal(curatedDoc.metadata.suggested.year, 2024);
+  assert.equal(curatedDoc.metadata.suggested.doi, '10.1234/test.1');
+  assert.equal(browser.cached.docs[ids[24]].title, '新题名-24');
+  const manualDetail = await browser.document(ids[0]);
+  assert.equal(manualDetail.title, '人工核准题名');
+  assert.equal(manualDetail.metadata.fields.title.origin, 'manual');
+  assert.equal(manualDetail.metadata.fields.title.auto.evidence[0].text, '印刷题名：新题名-00');
+  assert.equal(Object.prototype.hasOwnProperty.call(manualDetail.metadata.fields, 'source'), false);
+  const curatedDetail = await browser.document(ids[1]);
+  assert.equal(curatedDetail.title, '旧目录题名');
+  assert.equal(curatedDetail.metadata.fields.title.origin, 'original');
+  assert.equal(curatedDetail.metadata.fields.title.suggestion, '建议题名-人工核对');
+  assert.equal(curatedDetail.metadata.fields.title.auto.evidence[0].text, '印刷题名：建议题名-人工核对');
+  assert.deepEqual(curatedDetail.metadata.fields.authors.suggestion, ['新作者甲', '新作者乙']);
+  assert.equal(curatedDetail.metadata.fields.year.suggestion, 2024);
+  assert.equal(curatedDetail.metadata.fields.doi.suggestion, '10.1234/test.1');
+  // A person can adopt a curated suggestion; only that explicit save makes
+  // it a confirmed display value.
+  const adoptedCurated = await browser.saveMetadata({ id: ids[1], fields: {
+    title: '建议题名-人工核对', authors: ['新作者甲', '新作者乙'], year: '2024', doi: '10.1234/test.1',
+  } });
+  assert.equal(adoptedCurated.document.title, '建议题名-人工核对');
+  assert.deepEqual(adoptedCurated.document.authors, ['新作者甲', '新作者乙']);
+  assert.equal(adoptedCurated.document.year, 2024);
+  assert.equal(adoptedCurated.document.doi, '10.1234/test.1');
+  assert.deepEqual(adoptedCurated.overview.docs[ids[1]].metadata.manualFields, ['title', 'authors', 'year', 'doi']);
+  browser.ingest.embedding = { async search(options) {
+    return {
+      action: 'searched', mode: options.mode, results: [{ path: ids[0], title: '旧向量块里的题名', snippet: '命中正文', score: 0.3 }],
+      semantic_chunks: 1, semantic_candidates: 1, lexical_matches: 0, reranked: false, rerank_candidates: 0, took_ms: 1,
+    };
+  } };
+  const searched = await browser.search({ query: '命中正文', mode: 'semantic', collection: '文献', limit: 2 });
+  assert.equal(searched.results[0].title, '人工核准题名');
+  assert.equal(searched.results[0].originalTitle, '原题-00');
+  assert.deepEqual(searched.results[0].authors, ['新作者甲', '新作者乙']);
+
+  // Undo is per explicit fields and returns to the automatic suggestion (or
+  // the directory original for a curated title), never to a blindly cleared card.
+  const resetAll = await browser.resetMetadata({ id: ids[1], fields: ['title'] });
+  assert.equal(resetAll.document.title, '旧目录题名'); // title was never manually adopted
+  const resetManual = await browser.resetMetadata({ id: ids[0], fields: ['title', 'year'] });
+  assert.equal(resetManual.document.title, '新题名-00');
+  assert.equal(resetManual.document.year, 2024);
+  assert.deepEqual(resetManual.document.metadata.manualFields, []);
+  assert.equal(resetManual.document.metadata.fields.title.origin, 'auto');
+  const afterReset = await readMetadataStore(state);
+  assert.equal(afterReset.records[ids[0]].auto.title.value, '新题名-00');
+  assert.equal(Object.keys(afterReset.records[ids[0]].manual).length, 0);
+
+  // Unsupported fields, invalid values, and missing targets are rejected.
+  await assert.rejects(() => browser.saveMetadata({ id: ids[0], fields: { source: '某刊' } }), (error) => error.status === 400);
+  await assert.rejects(() => browser.saveMetadata({ id: ids[0], fields: { title: '   ' } }), (error) => error.status === 400);
+  await assert.rejects(() => browser.saveMetadata({ id: ids[0], fields: { year: '20x4' } }), (error) => error.status === 400);
+  await assert.rejects(() => browser.resetMetadata({ id: '文献/not-found.md', fields: ['title'] }), (error) => error.status === 404);
+
+  // Both metadata-status and the underlying route surface report the same state.
+  const routes = [];
+  registerKnowledgeBrowser({ register(route) { routes.push(route); return () => {}; } }, browser, console);
+  const statusRoute = routes.find((route) => route.path === '/api/workspace-library/metadata-status');
+  const statusResponse = await statusRoute.resource(new Request('http://local/api/workspace-library/metadata-status'));
+  assert.equal(statusResponse.status, 200);
+  const statusBody = await statusResponse.json();
+  assert.equal(statusBody.total, 25);
+  assert.equal(statusBody.pending, 0);
+  assert.equal(statusBody.processed, 25);
+  assert.equal(statusBody.rulesVersion, 'local-rules-0.3');
+
+  // Source PDFs, Markdown bodies and the vector manifest/weights are untouched.
+  for (const rel of ids) {
+    assert.equal(digest(fs.readFileSync(path.join(root, 'DSHKnowledge', 'knowledge', ...rel.split('/')))), beforeDocs.get(rel));
+  }
+  for (let i = 0; i < ids.length; i += 1) {
+    assert.equal(digest(fs.readFileSync(path.join(sources, `${i}.pdf`))), beforeSources.get(i));
+  }
+  assert.equal(fs.readFileSync(path.join(state, 'embedding-nemotron', 'manifest.json'), 'utf8'), embeddingManifest);
+  assert.equal(fs.existsSync(path.join(state, 'embedding-nemotron', 'vectors.f32')), false);
 });
 
 await check('extractor: OCR inline image payloads are discarded before text is trimmed', () => {

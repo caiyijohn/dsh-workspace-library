@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { applyBibliographicRecord, bibliographicDetail } from '../src/bibliographic-store.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pluginDir = path.resolve(here, '..');
@@ -263,6 +264,7 @@ function textOf(node) {
 function byClass(root, name) { return walk(root).find((node) => node.props && String(node.props.className || '').split(/\s+/).includes(name)); }
 function allByClass(root, name) { return walk(root).filter((node) => node.props && String(node.props.className || '').split(/\s+/).includes(name)); }
 function button(root, label) { return walk(root).find((node) => node.type === 'button' && textOf(node).trim() === label); }
+function byId(root, id) { return walk(root).find((node) => node.props && node.props.id === id); }
 function searchInput(root) { return walk(root).find((node) => node.type === 'input' && node.props && node.props.type === 'search'); }
 function sortSelect(root) { return walk(root).find((node) => node.type === 'select' && node.props && node.props['aria-label'] === '排序方式'); }
 
@@ -516,6 +518,295 @@ await check('a hung start request times out, restores the dialog, and clears the
     assert.equal(rt.storage.get('dsh-workspace-library.import.active'), undefined, 'pending marker cleared after timeout');
     assert.ok(byClass(rt.tree, 'wl-overlay'), 'dialog remains usable after timeout');
     assert.ok(button(rt.tree, '开始后台处理'), 'submit button is enabled again');
+    assert.equal(rt.error, null);
+  } finally { await rt.unmount(); }
+});
+
+await check('bibliographic banner polls to completion without clearing the reader query, and a failed run retries explicitly', async () => {
+  let overviewCalls = 0;
+  let statusCalls = 0;
+  const before = {
+    ...overview('v1', [{ ...oldDoc, title: '识别前题名', authors: [], metadata: undefined }]),
+    metadata: { total: 2, processed: 1, pending: 1, running: true, error: null, rulesVersion: 'local-rules-0.3' },
+  };
+  const after = {
+    ...overview('v2', [{ ...oldDoc, title: '识别后题名', authors: ['自动作者'], year: 2024 }]),
+    metadata: { total: 2, processed: 2, pending: 0, running: false, error: null, rulesVersion: 'local-rules-0.3' },
+  };
+  const routes = {
+    '/overview': () => jsonResponse(200, ++overviewCalls === 1 ? before : after),
+    '/metadata-status': () => {
+      statusCalls += 1;
+      return jsonResponse(200, after.metadata);
+    },
+  };
+  const rt = createHarness(before, routes);
+  try {
+    await rt.mount();
+    await rt.waitFor(() => byClass(rt.tree, 'wl-metabanner'), 'metadata progress banner');
+    assert.match(textOf(byClass(rt.tree, 'wl-metabanner')), /正在本地识别书目信息：1 \/ 2 篇/u);
+    assert.ok(textOf(byClass(rt.tree, 'wl-metabanner')).includes('可继续浏览、搜索和切换页面'));
+    assert.equal(button(rt.tree, '开始识别'), undefined, 'a running recognition does not offer a misleading start button');
+    assert.equal(statusCalls, 0, 'the first poll waits for its timer');
+
+    // Recognition does not block local reading; the query is preserved when the
+    // completed run refreshes the catalogue.
+    searchInput(rt.tree).props.onChange({ target: { value: '识别' } });
+    await rt.advance(10);
+    assert.equal(searchInput(rt.tree).props.value, '识别');
+    assert.ok(textOf(rt.tree).includes('识别前题名'));
+    await rt.advance(800);
+    await rt.waitFor(() => textOf(rt.tree).includes('识别后题名'), 'catalogue refresh after recognition');
+    assert.ok(statusCalls >= 1);
+    assert.equal(searchInput(rt.tree).props.value, '识别', 'poll completion does not clear the reader query');
+    assert.match(textOf(byClass(rt.tree, 'wl-metabanner')), /本地书目信息已覆盖 2 篇文献/u);
+    assert.ok(!byClass(rt.tree, 'wl-metabanner').props.className.includes('err'));
+    assert.equal(rt.error, null);
+  } finally { await rt.unmount(); }
+
+  const failure = {
+    ...overview('v1', [{ ...oldDoc, title: '识别前题名', authors: [] }]),
+    metadata: { total: 2, processed: 1, pending: 1, running: false, error: '本地识别进程异常', rulesVersion: 'local-rules-0.3' },
+  };
+  let retried = 0;
+  let runBody = null;
+  let failOverviewCalls = 0;
+  const failRoutes = {
+    '/overview': () => jsonResponse(200, ++failOverviewCalls === 1 ? failure : after),
+    '/metadata-run': (entry) => {
+      runBody = entry.body;
+      retried += 1;
+      return jsonResponse(200, { ok: true, metadata: after.metadata });
+    },
+  };
+  const retry = createHarness(failure, failRoutes);
+  try {
+    await retry.mount();
+    await retry.waitFor(() => byClass(retry.tree, 'wl-metabanner'), 'failure banner');
+    assert.ok(byClass(retry.tree, 'wl-metabanner').props.className.includes('err'));
+    assert.ok(textOf(retry.tree).includes('书目信息识别失败：本地识别进程异常'));
+    assert.ok(textOf(retry.tree).includes('已保存的显示值和原始资料未受影响'));
+    button(retry.tree, '重试识别').props.onClick();
+    await retry.waitFor(() => textOf(retry.tree).includes('识别后题名'), 'retry completion');
+    assert.equal(retried, 1);
+    assert.deepEqual(runBody, { force: true }, 'an error retry asks the backend to rerun unresolved PDFs');
+    assert.match(textOf(byClass(retry.tree, 'wl-metabanner')), /本地书目信息已覆盖 2 篇文献/u);
+    assert.equal(retry.error, null);
+  } finally { await retry.unmount(); }
+});
+
+await check('bibliographic editor saves human-confirmed fields, keeps a failed draft, resets to automatic values, and updates the card', async () => {
+  const base = {
+    id: '文献/orchard.md', path: '文献/orchard.md', title: 'Orchard notes', authors: ['旧作者'], collection: '文献', domain: '农业',
+    format: 'PDF', updatedAt: '2026-12-24T07:00:00Z', hasSource: true, sourcePath: 'D:\\fixtures\\orchard.pdf',
+    abstract: 'Abstract', abstractSource: 'source-abstract', text: 'Preview body', chars: 120, pages: 2, chunks: 1, indexed: true,
+    truncated: false, previewChars: 120,
+  };
+  let manual = {};
+  let failNextSave = false;
+  let overviewVersion = 1;
+  const auto = {
+    title: { value: '自动识别题名', status: 'accepted', confidence: 'high', warnings: [], evidence: [{ page: 1, bbox: [10, 20, 100, 40], text: '题名原文 Evidence' }] },
+    authors: { value: ['自动作者甲', '自动作者乙'], status: 'accepted', confidence: 'high', warnings: [], evidence: [] },
+    year: { value: 2022, status: 'accepted', confidence: 'high', warnings: [], evidence: [{ page: 1, text: '网络首发 2022' }] },
+    doi: { value: '10.1234/auto.1', status: 'accepted', confidence: 'high', warnings: [], evidence: [{ page: 1, text: 'DOI: 10.1234/auto.1' }] },
+  };
+  const record = () => ({
+    docId: base.id, originalTitle: base.title, originalAuthors: base.authors, titlePolicy: 'auto',
+    autoVersion: 'local-rules-0.3', autoAt: '2026-12-24T10:00:00Z', auto, manual,
+  });
+  const detail = () => ({ ...base, ...applyBibliographicRecord(base, record()), metadata: bibliographicDetail(base, record()) });
+  const finished = { total: 1, processed: 1, pending: 0, running: false, error: null, rulesVersion: 'local-rules-0.3' };
+  const currentOverview = () => {
+    const displayed = applyBibliographicRecord(base, record());
+    return { ...overview(`v${overviewVersion}`, [{ ...base, title: displayed.title, authors: displayed.authors, year: displayed.year, doi: displayed.doi }]), metadata: finished };
+  };
+  const savedBodies = [];
+  const routes = {
+    '/overview': () => jsonResponse(200, currentOverview()),
+    '/document': () => jsonResponse(200, detail()),
+    '/metadata-save': (entry) => {
+      savedBodies.push(entry.body);
+      if (failNextSave) {
+        failNextSave = false;
+        return jsonResponse(503, { error: '本地存储暂时不可用' });
+      }
+      for (const [key, raw] of Object.entries(entry.body.fields)) {
+        let value = raw;
+        if (key === 'authors') value = (Array.isArray(raw) ? raw : String(raw).split(/\r?\n/)).map((item) => item.trim()).filter(Boolean);
+        if (key === 'year') value = String(raw || '').trim() === '' ? null : Number(raw);
+        if (key === 'doi') value = raw ? String(raw).trim() : null;
+        manual = { ...manual, [key]: { value, updatedAt: '2026-12-24T10:01:00Z' } };
+      }
+      overviewVersion += 1;
+      return jsonResponse(200, { ok: true, document: detail(), overview: currentOverview() });
+    },
+    '/metadata-reset': (entry) => {
+      manual = { ...manual };
+      for (const key of entry.body.fields) delete manual[key];
+      overviewVersion += 1;
+      return jsonResponse(200, { ok: true, document: detail(), overview: currentOverview() });
+    },
+  };
+  const rt = createHarness(currentOverview(), routes);
+  const openCard = async () => {
+    byClass(rt.tree, 'wl-card').props.onClick();
+    await rt.waitFor(() => byClass(rt.tree, 'wl-biblio'), 'bibliographic editor');
+  };
+  try {
+    await rt.mount();
+    await rt.waitFor(() => byClass(rt.tree, 'wl-card'), 'catalogue card');
+    assert.match(textOf(byClass(rt.tree, 'wl-card')), /自动识别题名/u);
+    await openCard();
+    assert.ok(textOf(rt.tree).includes('书目信息（卡片显示值）'));
+    assert.ok(textOf(rt.tree).includes('本地规则 + 人工确认'));
+    assert.ok(textOf(rt.tree).includes('本地规则自动识别 · 可修正'), textOf(rt.tree).slice(-1600));
+    assert.ok(textOf(rt.tree).includes('查看原页依据（1 段）'));
+    assert.ok(textOf(rt.tree).includes('题名原文 Evidence'));
+    assert.equal(byId(rt.tree, 'wl-biblio-title').props.value, '自动识别题名');
+    assert.equal(byId(rt.tree, 'wl-biblio-authors').props.value, '自动作者甲\n自动作者乙');
+    assert.equal(byId(rt.tree, 'wl-biblio-year').props.value, '2022');
+    assert.equal(byId(rt.tree, 'wl-biblio-doi').props.value, '10.1234/auto.1');
+    assert.equal(button(rt.tree, '保存并确认修改（4 项）'), undefined, 'unchanged fields do not offer a save');
+
+    byId(rt.tree, 'wl-biblio-title').props.onChange({ target: { value: '人工核准题名' } });
+    byId(rt.tree, 'wl-biblio-authors').props.onChange({ target: { value: '人工作者甲\n人工作者乙' } });
+    byId(rt.tree, 'wl-biblio-year').props.onChange({ target: { value: '2023' } });
+    byId(rt.tree, 'wl-biblio-doi').props.onChange({ target: { value: '10.1234/manual.2' } });
+    await rt.advance(1);
+    const saveAll = button(rt.tree, '保存并确认修改（4 项）');
+    assert.ok(saveAll, 'all changed fields are counted before saving');
+    saveAll.props.onClick();
+    await rt.waitFor(() => textOf(rt.tree).includes('已保存。卡片、关键词检索和详情现在使用同一套显示值'), 'save confirmation');
+    assert.deepEqual(savedBodies[0].fields, {
+      title: '人工核准题名', authors: ['人工作者甲', '人工作者乙'], year: '2023', doi: '10.1234/manual.2',
+    });
+    assert.equal(savedBodies[0].id, base.id);
+    assert.equal(byId(rt.tree, 'wl-biblio-title').props.value, '人工核准题名');
+    assert.equal(byId(rt.tree, 'wl-biblio-year').props.value, '2023');
+    assert.ok(textOf(rt.tree).includes('已人工确认 · 用于卡片和搜索'));
+    assert.equal(button(rt.tree, '撤销本页人工修改') !== undefined, true);
+    assert.ok(button(rt.tree, '已保存'));
+    assert.equal(button(rt.tree, '已保存').props.disabled, true);
+
+    // A transient save failure must not discard the draft, and must be retryable.
+    byId(rt.tree, 'wl-biblio-title').props.onChange({ target: { value: '保存失败后保留的题名' } });
+    await rt.advance(1);
+    failNextSave = true;
+    button(rt.tree, '保存并确认修改（1 项）').props.onClick();
+    await rt.waitFor(() => textOf(rt.tree).includes('保存失败：本地存储暂时不可用'), 'save error alert');
+    assert.equal(byId(rt.tree, 'wl-biblio-title').props.value, '保存失败后保留的题名');
+    assert.equal(button(rt.tree, '保存并确认修改（1 项）') !== undefined, true, 'the failed save can be retried');
+    assert.equal(savedBodies.length, 2);
+    button(rt.tree, '保存并确认修改（1 项）').props.onClick();
+    await rt.waitFor(() => textOf(rt.tree).includes('已保存。卡片、关键词检索和详情现在使用同一套显示值'), 'retry save confirmation');
+    assert.equal(savedBodies.length, 3);
+    assert.equal(savedBodies[2].fields.title, '保存失败后保留的题名');
+    assert.ok(!textOf(rt.tree).includes('保存失败：'));
+
+    // The modal heading and card use the new display title after saving.
+    assert.equal(walk(rt.tree).find((node) => node.type === 'h2').children[0], '保存失败后保留的题名');
+    const closeDetails = () => walk(rt.tree).find((node) => node.type === 'button' && node.props && node.props['aria-label'] === '关闭详情');
+    closeDetails().props.onClick();
+    await rt.advance(5);
+    assert.match(textOf(byClass(rt.tree, 'wl-card')), /保存失败后保留的题名/u);
+    assert.ok(!textOf(byClass(rt.tree, 'wl-card')).includes('自动识别题名'));
+
+    // Local filtering reads the overridden display title, and reopening the
+    // modal still shows the stored manual value and its original evidence.
+    searchInput(rt.tree).props.onChange({ target: { value: '保存失败后保留' } });
+    await rt.advance(5);
+    assert.equal(allByClass(rt.tree, 'wl-card').length, 1);
+    searchInput(rt.tree).props.onChange({ target: { value: '自动识别题名' } });
+    await rt.advance(5);
+    assert.equal(allByClass(rt.tree, 'wl-card').length, 0, 'the replaced automatic title is no longer the card display value');
+    searchInput(rt.tree).props.onChange({ target: { value: '' } });
+    await rt.advance(5);
+    await openCard();
+    assert.equal(byId(rt.tree, 'wl-biblio-title').props.value, '保存失败后保留的题名');
+    assert.ok(textOf(rt.tree).includes('已人工确认 · 用于卡片和搜索'));
+    assert.ok(textOf(rt.tree).includes('题名原文 Evidence'));
+    button(rt.tree, '撤销本页人工修改').props.onClick();
+    await rt.waitFor(() => textOf(rt.tree).includes('已撤销本页人工修改'), 'reset confirmation');
+    assert.equal(byId(rt.tree, 'wl-biblio-title').props.value, '自动识别题名');
+    assert.equal(byId(rt.tree, 'wl-biblio-authors').props.value, '自动作者甲\n自动作者乙');
+    assert.equal(byId(rt.tree, 'wl-biblio-year').props.value, '2022');
+    assert.equal(byId(rt.tree, 'wl-biblio-doi').props.value, '10.1234/auto.1');
+    assert.ok(textOf(rt.tree).includes('本地规则自动识别 · 可修正'));
+    assert.equal(button(rt.tree, '撤销本页人工修改'), undefined);
+    closeDetails().props.onClick();
+    await rt.advance(5);
+    assert.match(textOf(byClass(rt.tree, 'wl-card')), /自动识别题名/u);
+    assert.equal(rt.error, null);
+  } finally { await rt.unmount(); }
+});
+
+await check('a curated directory title is suggested, adopted only on request, and saved as a confirmed override', async () => {
+  const base = {
+    id: '文献/01_爆炸力学与冲击波/curated.md', path: '文献/01_爆炸力学与冲击波/curated.md', title: '目录原题名', authors: ['目录作者'], collection: '文献',
+    domain: '爆炸力学与冲击波', format: 'PDF', updatedAt: '2026-12-24T07:00:00Z', hasSource: false, abstract: '', text: '预览', chars: 2,
+    pages: 1, chunks: 1, indexed: true, truncated: false, previewChars: 2,
+  };
+  const auto = {
+    title: { value: '原页识别建议题名', status: 'accepted', confidence: 'high', warnings: [], evidence: [{ page: 1, text: '建议题名原文' }] },
+    authors: { value: ['建议作者甲'], status: 'accepted', confidence: 'high', warnings: [], evidence: [] },
+    year: { value: null, status: 'abstained', confidence: null, warnings: [], evidence: [] },
+    doi: { value: null, status: 'abstained', confidence: null, warnings: [], evidence: [] },
+  };
+  let manual = {};
+  const record = () => ({
+    docId: base.id, originalTitle: base.title, originalAuthors: base.authors, titlePolicy: 'suggest',
+    autoVersion: 'local-rules-0.3', auto, manual,
+  });
+  const detail = () => ({ ...base, ...applyBibliographicRecord(base, record()), metadata: bibliographicDetail(base, record()) });
+  const finished = { total: 1, processed: 1, pending: 0, running: false, error: null, rulesVersion: 'local-rules-0.3' };
+  const display = () => applyBibliographicRecord(base, record());
+  const currentOverview = () => ({ ...overview('v1', [{ ...base, ...display(), metadata: finished }]), metadata: finished });
+  let saved = null;
+  const routes = {
+    '/overview': () => jsonResponse(200, currentOverview()),
+    '/document': () => jsonResponse(200, detail()),
+    '/metadata-save': (entry) => {
+      saved = entry.body;
+      for (const [key, value] of Object.entries(entry.body.fields)) manual = { ...manual, [key]: { value, updatedAt: '2026-12-24T10:02:00Z' } };
+      return jsonResponse(200, { ok: true, document: detail(), overview: currentOverview() });
+    },
+  };
+  const rt = createHarness(currentOverview(), routes);
+  try {
+    await rt.mount();
+    await rt.waitFor(() => byClass(rt.tree, 'wl-card'), 'curated card');
+    assert.match(textOf(byClass(rt.tree, 'wl-card')), /目录原题名/u);
+    assert.ok(textOf(byClass(rt.tree, 'wl-card')).includes('目录作者'));
+    assert.ok(!textOf(byClass(rt.tree, 'wl-card')).includes('原页识别建议题名'));
+    assert.ok(!textOf(byClass(rt.tree, 'wl-card')).includes('建议作者甲'), 'curated automatic authors are not applied before confirmation');
+    byClass(rt.tree, 'wl-card').props.onClick();
+    await rt.waitFor(() => byClass(rt.tree, 'wl-biblio'), 'curated editor');
+    assert.equal(byId(rt.tree, 'wl-biblio-title').props.value, '目录原题名');
+    assert.ok(textOf(rt.tree).includes('识别建议：原页识别建议题名'), textOf(rt.tree).slice(-1600));
+    assert.ok(textOf(rt.tree).includes('人工分类目录的原题名已保留；自动建议未覆盖，请核对后采用。'));
+    assert.ok(textOf(rt.tree).includes('未可靠识别 · 留空待核对'));
+    assert.equal(byId(rt.tree, 'wl-biblio-year').props.value, '');
+    assert.equal(byId(rt.tree, 'wl-biblio-doi').props.value, '');
+    assert.equal(byId(rt.tree, 'wl-biblio-authors').props.value, '目录作者', 'a curated record does not adopt auto authors without confirmation');
+    assert.ok(textOf(rt.tree).includes('本地有识别建议，尚未采用；请核对原页后填入并保存。'));
+    button(rt.tree, '填入').props.onClick();
+    await rt.advance(1);
+    assert.equal(byId(rt.tree, 'wl-biblio-title').props.value, '原页识别建议题名');
+    const authorAdopt = walk(rt.tree).find((node) => node.type === 'button' && textOf(node).trim() === '填入');
+    assert.ok(authorAdopt, 'the author suggestion can be adopted separately');
+    authorAdopt.props.onClick();
+    await rt.advance(1);
+    assert.equal(byId(rt.tree, 'wl-biblio-authors').props.value, '建议作者甲');
+    button(rt.tree, '保存并确认修改（2 项）').props.onClick();
+    await rt.waitFor(() => textOf(rt.tree).includes('已保存。卡片、关键词检索和详情现在使用同一套显示值'), 'curated save');
+    assert.deepEqual(saved.fields, { title: '原页识别建议题名', authors: ['建议作者甲'] });
+    assert.ok(textOf(rt.tree).includes('已人工确认 · 用于卡片和搜索'));
+    walk(rt.tree).find((node) => node.type === 'button' && node.props && node.props['aria-label'] === '关闭详情').props.onClick();
+    await rt.advance(5);
+    assert.match(textOf(byClass(rt.tree, 'wl-card')), /原页识别建议题名/u);
+    assert.ok(textOf(byClass(rt.tree, 'wl-card')).includes('建议作者甲'), 'confirmed authors follow the saved card display');
+    assert.ok(!textOf(byClass(rt.tree, 'wl-card')).includes('目录原题名'));
     assert.equal(rt.error, null);
   } finally { await rt.unmount(); }
 });

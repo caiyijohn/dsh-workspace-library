@@ -17,10 +17,15 @@ import { sanitizeCollectionName } from './knowledge-library.js';
 import { matchEvidenceSpans } from './knowledge-quality.js';
 import { SourcePicker } from './source-picker.js';
 import { DocumentManager } from './document-manager.js';
+import {
+  BIBLIOGRAPHIC_FIELDS, METADATA_STORE_VERSION, readMetadataStore, writeMetadataStore,
+  normalizeManualField, bibliographicDetail, normalizeAuthors,
+} from './bibliographic-store.js';
 
 export const API_PREFIX = '/api/workspace-library';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PREVIEW_CHARS = 20000;
+const METADATA_RULES_VERSION = 'local-rules-0.3';
 let PLUGIN_VERSION = '';
 try {
   PLUGIN_VERSION = String(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version || '');
@@ -176,6 +181,10 @@ export class KnowledgeBrowser {
     this.knowledgeRoot = path.join(this.workspaceRoot, 'DSHKnowledge', 'knowledge');
     this.cachePath = path.join(this.workspaceRoot, 'DSHKnowledge', '.workspace-library', 'knowledge-browser-cache.json');
     this.preferencesPath = path.join(this.workspaceRoot, 'DSHKnowledge', '.workspace-library', 'browser-preferences.json');
+    this.stateDir = path.dirname(this.cachePath);
+    this.metadataState = { running: false, processed: 0, total: 0, error: null, startedAt: null, finishedAt: null };
+    this.metadataPromise = null;
+    this.metadataRetryAfter = 0;
     this.knowledge = knowledge;
     this.ingest = ingest;
     this.cached = null;
@@ -200,6 +209,154 @@ export class KnowledgeBrowser {
     await fsp.writeFile(tmp, `${JSON.stringify({ ...preferences, updatedAt: new Date().toISOString() }, null, 2)}\n`, 'utf8');
     await fsp.rename(tmp, this.preferencesPath);
     return { ok: true, preferences };
+  }
+
+  _metadataCandidates(cache) {
+    return Object.values(cache?.docs || {}).filter((doc) =>
+      doc?.collection === '文献' && typeof doc.id === 'string' && typeof doc.sourcePath === 'string'
+      && /\.pdf$/i.test(doc.sourcePath) && doc.hasSource !== false);
+  }
+
+  _metadataPending(cache, records = null, force = false) {
+    const saved = records || {};
+    return this._metadataCandidates(cache).filter((doc) => {
+      if (force) return true;
+      const record = saved[doc.id];
+      return !record?.autoVersion || record.autoVersion !== METADATA_RULES_VERSION;
+    });
+  }
+
+  _metadataStatus(cache, records) {
+    const candidates = this._metadataCandidates(cache);
+    const pending = this._metadataPending(cache, records, false).length;
+    return {
+      version: METADATA_STORE_VERSION,
+      rulesVersion: METADATA_RULES_VERSION,
+      running: Boolean(this.metadataState.running),
+      processed: this.metadataState.running ? this.metadataState.processed : Math.max(0, candidates.length - pending),
+      total: candidates.length,
+      pending,
+      error: this.metadataState.error || null,
+      startedAt: this.metadataState.startedAt || null,
+      finishedAt: this.metadataState.finishedAt || null,
+    };
+  }
+
+  /**
+   * Extract local suggestions for pending literature PDFs. The worker only
+   * reads printed PDF text/layout; it runs in the background after overview and
+   * may also be invoked explicitly. Manual edits are never overwritten.
+   */
+  async runMetadata({ force = false, id = null, background = false, cache = null } = {}) {
+    if (this.metadataPromise) return this.metadataPromise;
+    if (typeof this.ingest?.runWorker !== 'function') {
+      if (background) return null;
+      fail('本地元数据识别运行时不可用（缺少 Python 文本抽取器）', 503);
+    }
+    if (this.metadataState.running) return this.metadataState;
+    const run = async () => {
+      const currentCache = cache || await this.ensureCache(false);
+      const store = await readMetadataStore(this.stateDir);
+      let targets;
+      if (id !== null) {
+        if (typeof id !== 'string' || !id.trim()) fail('缺少文档 id', 400);
+        const doc = currentCache.docs?.[id];
+        if (!doc) fail('文档不存在或缓存已过期，请刷新', 404);
+        if (doc.collection !== '文献') fail('当前仅对文献集合进行书目识别', 409);
+        if (!doc.sourcePath || !/\.pdf$/i.test(doc.sourcePath)) fail('这篇文献没有可读取的本地 PDF', 409);
+        targets = [doc];
+      } else {
+        targets = this._metadataPending(currentCache, store.records, force);
+      }
+      if (targets.length === 0) {
+      this.metadataState = { ...this.metadataState, running: false, processed: 0, total: 0, error: null, finishedAt: new Date().toISOString() };
+      return this._metadataStatus(currentCache, store.records);
+      }
+      this.metadataState = { running: true, processed: 0, total: targets.length, error: null, startedAt: new Date().toISOString(), finishedAt: null };
+      const tmpDir = path.join(this.stateDir, 'tmp');
+      const token = `${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+      const jobsPath = path.join(tmpDir, `metadata-jobs-${token}.json`);
+      const outPath = path.join(tmpDir, `metadata-out-${token}.json`);
+      let latest = store;
+      let rulesVersion = METADATA_RULES_VERSION;
+      try {
+        await fsp.mkdir(tmpDir, { recursive: true });
+        // Work in bounded batches: progress becomes visible, partial results
+        // survive a later batch failure, and each worker call stays well below
+        // its timeout even when hundreds of PDFs need recognition.
+        const BATCH_SIZE = 24;
+        for (let offset = 0; offset < targets.length; offset += BATCH_SIZE) {
+          const batch = targets.slice(offset, offset + BATCH_SIZE);
+          const jobs = batch.map((doc) => ({ id: doc.id, path: doc.sourcePath }));
+          await fsp.writeFile(jobsPath, JSON.stringify({ jobs }), 'utf8');
+          await this.ingest.runWorker('metadata_worker.py', ['--jobs', jobsPath, '--out', outPath], 30 * 60 * 1000);
+          let output;
+          try { output = JSON.parse(await fsp.readFile(outPath, 'utf8')); } catch { fail('本地识别器没有返回有效结果', 500); }
+          if (!output || typeof output.results !== 'object' || Array.isArray(output.results)) fail('本地识别结果格式无效', 500);
+          rulesVersion = String(output.version || METADATA_RULES_VERSION);
+          // Re-read before saving each batch so a manual correction made while
+          // the worker runs is never overwritten by an older store snapshot.
+          latest = await readMetadataStore(this.stateDir);
+          const now = new Date().toISOString();
+          for (const doc of batch) {
+            const result = output.results[doc.id];
+            if (!result || typeof result !== 'object') continue;
+            const previous = latest.records[doc.id] || null;
+            const auto = {};
+            for (const field of BIBLIOGRAPHIC_FIELDS) {
+              const raw = result[field];
+              if (!raw || typeof raw !== 'object') { auto[field] = { value: null, status: 'abstained', confidence: 'low', warnings: ['no_result'], evidence: [] }; continue; }
+              // Store only known, bounded fields; never keep arbitrary worker output.
+              auto[field] = {
+                value: raw.value ?? null, status: raw.status === 'accepted' ? 'accepted' : 'abstained',
+                confidence: raw.confidence || 'low', warnings: Array.isArray(raw.warnings) ? raw.warnings.slice(0, 20).map(String) : [],
+                evidence: Array.isArray(raw.evidence) ? raw.evidence.slice(0, 8) : [],
+              };
+            }
+            latest.records[doc.id] = {
+              docId: doc.id,
+              sourcePath: doc.sourcePath,
+              originalTitle: previous?.originalTitle || doc.originalTitle || doc.title || '',
+              originalAuthors: previous?.originalAuthors || normalizeAuthors(doc.authors),
+              titlePolicy: doc.category ? 'suggest' : 'auto',
+              auto, autoVersion: rulesVersion, autoAt: now,
+              manual: previous?.manual || {},
+              updatedAt: now,
+            };
+          }
+          latest = await writeMetadataStore(this.stateDir, latest);
+          this.metadataState = { ...this.metadataState, processed: offset + batch.length };
+        }
+        // Rebuild the read-only display cache so cards and searches share the
+        // exact same values. Source files and vectors remain untouched.
+        await this.ensureCache(true);
+        this.metadataState = { ...this.metadataState, running: false, error: null, finishedAt: new Date().toISOString() };
+        return this._metadataStatus(this.cached, latest.records);
+      } catch (error) {
+        this.metadataState = { ...this.metadataState, running: false, error: String(error?.message || error), finishedAt: new Date().toISOString() };
+        this.metadataRetryAfter = Date.now() + 60000;
+        // A later batch may fail after earlier batches were already written.
+        // Rebuild the read-only cache so those saved suggestions are visible
+        // immediately, without waiting for the user to retry the failed batch.
+        try { await this.ensureCache(true); } catch { /* keep the worker error as the primary status */ }
+        if (background) return this._metadataStatus(this.cached, latest.records);
+        throw error;
+      } finally {
+        await fsp.rm(jobsPath, { force: true }).catch(() => {});
+        await fsp.rm(outPath, { force: true }).catch(() => {});
+      }
+    };
+    this.metadataPromise = run().finally(() => { this.metadataPromise = null; });
+    return this.metadataPromise;
+  }
+
+  _maybeAutoMetadata(cache, records) {
+    if (!this.metadataPromise && typeof this.ingest?.runWorker === 'function'
+      && Date.now() >= this.metadataRetryAfter && this._metadataPending(cache, records).length > 0) {
+      // Start asynchronously; overview must remain fast. Errors are surfaced
+      // in metadata.status and can be retried from the UI.
+      void this.runMetadata({ background: true, cache }).catch(() => {});
+    }
   }
 
   async _readDiskCache() {
@@ -252,7 +409,13 @@ export class KnowledgeBrowser {
     } catch (error) {
       runtime = failedRuntimeStatus(error);
     }
-    return { ...cache, version: PLUGIN_VERSION, runtime, preferences: await this.getPreferences() };
+    let metadataRecords = {};
+    try { metadataRecords = (await readMetadataStore(this.stateDir)).records || {}; } catch { /* optional overlay */ }
+    this._maybeAutoMetadata(cache, metadataRecords);
+    return {
+      ...cache, version: PLUGIN_VERSION, runtime, preferences: await this.getPreferences(),
+      metadata: this._metadataStatus(cache, metadataRecords),
+    };
   }
 
   /**
@@ -329,7 +492,12 @@ export class KnowledgeBrowser {
       return {
         ...hit,
         id: hit.path,
-        title: hit.title || doc.title || hit.path,
+        title: doc.title || hit.title || hit.path,
+        originalTitle: doc.originalTitle || null,
+        authors: Array.isArray(doc.authors) ? doc.authors : [],
+        source: doc.source || null,
+        year: doc.year ?? null,
+        doi: doc.doi || null,
         collection: hit.collection || doc.collection || '',
         domain: doc.domain || '',
         tags: Array.isArray(doc.tags) ? doc.tags : [],
@@ -376,12 +544,16 @@ export class KnowledgeBrowser {
     if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) fail('文档路径无效', 400);
     let text;
     try { text = await fsp.readFile(absolute, 'utf8'); } catch { fail('读取文档失败，可能已被移动；请刷新目录', 404); }
+    let record = null;
+    try { record = (await readMetadataStore(this.stateDir)).records?.[entry.id] || null; } catch { /* optional overlay */ }
     return {
       id: entry.id, title: entry.title, collection: entry.collection, domain: entry.domain,
       tags: entry.tags, abstract: entry.abstract, abstractSource: entry.abstractSource,
       pages: entry.pages, chars: text.length, format: entry.format, sourcePath: entry.sourcePath,
       updatedAt: entry.updatedAt, indexed: entry.indexed, chunks: entry.chunks,
       text: text.slice(0, PREVIEW_CHARS), truncated: text.length > PREVIEW_CHARS, previewChars: PREVIEW_CHARS,
+      authors: entry.authors || [], source: entry.source || null, year: entry.year ?? null, doi: entry.doi || null,
+      originalTitle: entry.originalTitle || entry.title, metadata: bibliographicDetail(entry, record),
     };
   }
 
@@ -409,6 +581,71 @@ export class KnowledgeBrowser {
     const mode = body.mode === undefined ? 'files' : body.mode;
     if (mode !== 'files' && mode !== 'folder') fail('选择模式只能是 files 或 folder', 400);
     return this.picker.pick(mode, typeof body.initialPath === 'string' ? body.initialPath : this.workspaceRoot);
+  }
+
+  async metadataStatus() {
+    const cache = await this.ensureCache(false);
+    let records = {};
+    try { records = (await readMetadataStore(this.stateDir)).records || {}; } catch { /* optional overlay */ }
+    return this._metadataStatus(cache, records);
+  }
+
+  async metadataRun(body = {}) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) fail('请求必须是 JSON 对象', 400);
+    const id = typeof body.id === 'string' && body.id.trim() ? body.id : null;
+    if (body.id !== undefined && id === null) fail('文档 id 无效', 400);
+    const status = await this.runMetadata({ force: body.force === true, id });
+    return { ok: true, metadata: status };
+  }
+
+  async saveMetadata(body = {}) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) fail('请求必须是 JSON 对象', 400);
+    const id = body.id;
+    if (typeof id !== 'string' || !id.trim()) fail('缺少文档 id', 400);
+    const entry = this._entry(id);
+    if (entry.collection !== '文献') fail('当前仅支持文献集合的书目信息', 409);
+    const incoming = body.fields;
+    if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) fail('缺少要保存的字段', 400);
+    const keys = Object.keys(incoming);
+    if (keys.length === 0) fail('没有要保存的字段', 400);
+    for (const key of keys) if (!BIBLIOGRAPHIC_FIELDS.includes(key)) fail(`不支持的字段：${key}`, 400);
+    const values = Object.fromEntries(keys.map((key) => [key, normalizeManualField(key, incoming[key])]));
+    const store = await readMetadataStore(this.stateDir);
+    const previous = store.records[id] || null;
+    const now = new Date().toISOString();
+    const record = previous || {
+      docId: id, sourcePath: entry.sourcePath || null,
+      originalTitle: entry.originalTitle || entry.title || '',
+      originalAuthors: normalizeAuthors(entry.authors),
+      titlePolicy: entry.category ? 'suggest' : 'auto',
+      auto: {}, autoVersion: null, autoAt: null, manual: {},
+    };
+    record.manual = { ...(record.manual || {}) };
+    for (const key of keys) record.manual[key] = { value: values[key], updatedAt: now };
+    record.updatedAt = now;
+    store.records[id] = record;
+    await writeMetadataStore(this.stateDir, store);
+    await this.ensureCache(true);
+    return { ok: true, document: await this.document(id), overview: await this.overview(false) };
+  }
+
+  async resetMetadata(body = {}) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) fail('请求必须是 JSON 对象', 400);
+    const id = body.id;
+    if (typeof id !== 'string' || !id.trim()) fail('缺少文档 id', 400);
+    if (!this.cached?.docs?.[id]) fail('文档不存在或缓存已过期，请刷新', 404);
+    const requested = body.fields === undefined ? [...BIBLIOGRAPHIC_FIELDS] : body.fields;
+    if (!Array.isArray(requested) || requested.length === 0) fail('没有要恢复的字段', 400);
+    for (const key of requested) if (!BIBLIOGRAPHIC_FIELDS.includes(key)) fail(`不支持的字段：${key}`, 400);
+    const store = await readMetadataStore(this.stateDir);
+    const record = store.records[id];
+    if (record?.manual) {
+      for (const key of requested) delete record.manual[key];
+      record.updatedAt = new Date().toISOString();
+      await writeMetadataStore(this.stateDir, store);
+      await this.ensureCache(true);
+    }
+    return { ok: true, document: await this.document(id), overview: await this.overview(false) };
   }
 
   _importSnapshot(job) {
@@ -680,6 +917,40 @@ export function registerKnowledgeBrowser(webServer, browser, logger) {
       resource: async (request) => {
         const bad = methodAllowed(request, ['GET']); if (bad) return bad;
         return json({ job: browser.currentImport() });
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/metadata-status`, auth: 'required',
+      resource: async (request) => {
+        const bad = methodAllowed(request, ['GET']); if (bad) return bad;
+        return json(await browser.metadataStatus());
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/metadata-run`, auth: 'required',
+      handler: async (request, reply) => {
+        const bad = methodAllowed(request, ['POST']);
+        if (bad) { await sendHttpResponse(bad, reply); return; }
+        const body = await nodeJsonBody(request);
+        await sendHttpResponse(json(await browser.metadataRun(body)), reply);
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/metadata-save`, auth: 'required',
+      handler: async (request, reply) => {
+        const bad = methodAllowed(request, ['POST']);
+        if (bad) { await sendHttpResponse(bad, reply); return; }
+        const body = await nodeJsonBody(request);
+        await sendHttpResponse(json(await browser.saveMetadata(body)), reply);
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/metadata-reset`, auth: 'required',
+      handler: async (request, reply) => {
+        const bad = methodAllowed(request, ['POST']);
+        if (bad) { await sendHttpResponse(bad, reply); return; }
+        const body = await nodeJsonBody(request);
+        await sendHttpResponse(json(await browser.resetMetadata(body)), reply);
       },
     },
     {
