@@ -815,6 +815,297 @@ await check('a curated directory title is suggested, adopted only on request, an
   } finally { await rt.unmount(); }
 });
 
+await check('classification manager creates, renames, rejects duplicates, merges a category, and the detail editor assigns and undoes with cards and filters following', async () => {
+  const legacyId = '01_爆炸力学与冲击波';
+  const catAId = 'cat-a';
+  const newId = 'cat-ui-new';
+  const legacy = { id: legacyId, name: legacyId, shortName: '爆炸力学与冲击波', count: 1, custom: false, legacy: true };
+  const catA = { id: catAId, name: '反应材料与冲击引发', shortName: '反应材料与冲击引发', count: 1, custom: true, legacy: false };
+  let categories = [legacy, catA];
+  let archivedCount = 0;
+  let overviewVersion = 0;
+  let failAssignOnce = false;
+  const fixedDomain = '爆炸力学与冲击波';
+  const makeDoc = (id, title, state) => ({
+    id, path: id, title, authors: ['作者甲'], year: 2024, doi: '10.1234/ui.1', abstract: '', collection: '文献',
+    format: 'PDF', updatedAt: '2026-12-24T07:00:00Z', hasSource: true, category: null, categoryName: null, domain: '未分类', origin: 'none', ...state,
+  });
+  const rootDoc = makeDoc('文献/root.md', '未归类根目录文献', { origin: 'none' });
+  const legacyDoc = makeDoc('文献/01_爆炸力学与冲击波/legacy.md', '旧目录冲击波文献', { category: legacyId, categoryName: legacy.name, domain: fixedDomain, origin: 'directory' });
+  const manualDoc = makeDoc('文献/manual.md', '人工归架文献', { category: catAId, categoryName: catA.name, domain: catA.name, origin: 'manual' });
+  const docs = new Map([rootDoc, legacyDoc, manualDoc].map((doc) => [doc.id, doc]));
+  const defaults = new Map([
+    [rootDoc.id, { categoryId: null, categoryName: null, domain: '未分类', origin: 'none' }],
+    [legacyDoc.id, { categoryId: legacyId, categoryName: legacy.name, domain: fixedDomain, origin: 'directory' }],
+    [manualDoc.id, { categoryId: null, categoryName: null, domain: '未分类', origin: 'none' }],
+  ]);
+  const applyClass = (doc, { categoryId, categoryName, domain, origin }) => {
+    doc.category = categoryId || null; doc.categoryName = categoryName || null; doc.domain = domain || '未分类'; doc.origin = origin;
+  };
+  const categoryDomain = (item) => item.custom ? item.name : item.shortName;
+  const classificationView = (doc) => ({
+    categoryId: doc.category || null, categoryName: doc.categoryName || null,
+    origin: doc.origin, canUndo: doc.origin === 'manual',
+  });
+  const snapshot = () => {
+    const liveDocs = [...docs.values()];
+    for (const item of categories) item.count = liveDocs.filter((doc) => doc.category === item.id).length;
+    const rendered = liveDocs.map((doc) => {
+      const copy = {
+        ...doc, domain: doc.domain || '未分类', tags: [doc.domain || '未分类', 'PDF'],
+        classification: classificationView(doc), format: doc.format || 'PDF',
+      };
+      if (!copy.category) delete copy.category;
+      delete copy.categoryName; delete copy.origin;
+      return copy;
+    });
+    const base = overview(`v${overviewVersion}`, rendered);
+    return {
+      ...base,
+      classification: {
+        version: 1, categories: categories.map((item) => ({ ...item })),
+        archivedCount, manualCount: liveDocs.filter((doc) => doc.origin === 'manual').length,
+        unclassified: { count: liveDocs.filter((doc) => !doc.category).length, label: '未分类' },
+      },
+    };
+  };
+  const detailFor = (id) => {
+    const doc = docs.get(id);
+    if (!doc) return null;
+    const entry = snapshot().docs[id];
+    return { ...entry, metadata: bibliographicDetail(entry, null) };
+  };
+  const mutations = [];
+  const routes = {
+    '/overview': () => jsonResponse(200, snapshot()),
+    '/document': (entry) => {
+      const id = new URLSearchParams(entry.query).get('id');
+      const detail = detailFor(id);
+      return detail ? jsonResponse(200, detail) : jsonResponse(404, { error: '文档不存在' });
+    },
+    '/classification-create': (entry) => {
+      mutations.push({ path: entry.path, body: entry.body });
+      const name = String(entry.body.name || '').trim();
+      if (categories.some((item) => item.name === name || item.shortName === name)) {
+        return jsonResponse(409, { error: `已有同名或显示名相同的分类：${name}` });
+      }
+      const item = { id: newId, name, shortName: name, count: 0, custom: true, legacy: false };
+      categories = [...categories, item];
+      overviewVersion += 1;
+      return jsonResponse(200, { ok: true, categoryId: newId, overview: snapshot() });
+    },
+    '/classification-rename': (entry) => {
+      mutations.push({ path: entry.path, body: entry.body });
+      const item = categories.find((row) => row.id === entry.body.id);
+      if (!item) return jsonResponse(404, { error: '分类不存在，可能已被删除，请重新打开分类管理' });
+      const name = String(entry.body.name || '').trim();
+      if (categories.some((row) => row.id !== item.id && (row.name === name || row.shortName === name))) {
+        return jsonResponse(409, { error: `已有同名或显示名相同的分类：${name}` });
+      }
+      item.name = name; item.shortName = item.custom ? name : fixedDomain;
+      for (const doc of docs.values()) {
+        if (doc.category === item.id) { doc.categoryName = item.name; doc.domain = categoryDomain(item); }
+      }
+      overviewVersion += 1;
+      return jsonResponse(200, { ok: true, categoryId: item.id, name: item.name, overview: snapshot() });
+    },
+    '/classification-delete': (entry) => {
+      mutations.push({ path: entry.path, body: entry.body });
+      const index = categories.findIndex((row) => row.id === entry.body.id);
+      if (index < 0) return jsonResponse(404, { error: '分类不存在，可能已被删除，请重新打开分类管理' });
+      const [removed] = categories.splice(index, 1);
+      archivedCount += 1;
+      const moveTo = entry.body.moveTo || null;
+      const target = moveTo ? categories.find((row) => row.id === moveTo) : null;
+      let moved = 0;
+      for (const doc of docs.values()) {
+        if (doc.category !== removed.id) continue;
+        moved += 1;
+        const manual = doc.origin === 'manual';
+        if (target) {
+          applyClass(doc, {
+            categoryId: target.id, categoryName: target.name, domain: categoryDomain(target), origin: manual ? 'manual' : 'fallback',
+          });
+        } else {
+          applyClass(doc, { categoryId: null, categoryName: null, domain: '未分类', origin: manual ? 'manual' : 'fallback' });
+        }
+      }
+      overviewVersion += 1;
+      return jsonResponse(200, { ok: true, categoryId: removed.id, moved, moveTo, overview: snapshot() });
+    },
+    '/classification-assign': (entry) => {
+      mutations.push({ path: entry.path, body: entry.body });
+      if (failAssignOnce) {
+        failAssignOnce = false;
+        return jsonResponse(503, { error: '模拟分类服务不可用' });
+      }
+      const doc = docs.get(entry.body.id);
+      if (!doc) return jsonResponse(404, { error: '文档不存在或尚未进入本地知识库缓存' });
+      const target = entry.body.categoryId ? categories.find((row) => row.id === entry.body.categoryId) : null;
+      if (entry.body.categoryId && !target) return jsonResponse(400, { error: '目标分类不存在或已归档' });
+      applyClass(doc, target
+        ? { categoryId: target.id, categoryName: target.name, domain: categoryDomain(target), origin: 'manual' }
+        : { categoryId: null, categoryName: null, domain: '未分类', origin: 'manual' });
+      overviewVersion += 1;
+      return jsonResponse(200, { ok: true, document: detailFor(doc.id), overview: snapshot() });
+    },
+    '/classification-reset': (entry) => {
+      mutations.push({ path: entry.path, body: entry.body });
+      const doc = docs.get(entry.body.id);
+      if (!doc) return jsonResponse(404, { error: '文档不存在或尚未进入本地知识库缓存' });
+      const changed = doc.origin === 'manual';
+      if (changed) applyClass(doc, defaults.get(doc.id));
+      overviewVersion += 1;
+      return jsonResponse(200, { ok: true, changed, document: detailFor(doc.id), overview: snapshot() });
+    },
+  };
+  const rt = createHarness(snapshot(), routes);
+  const catRow = (id) => walk(rt.tree).find((node) => node.props && node.props['data-category-id'] === id);
+  const errAlert = () => walk(rt.tree).find((node) => String(node.props?.className || '').split(/\s+/).includes('err'));
+  const cardByTitle = (title) => allByClass(rt.tree, 'wl-card').find((card) => textOf(card).includes(title));
+  const closeDetails = () => walk(rt.tree).find((node) => node.type === 'button' && node.props && node.props['aria-label'] === '关闭详情');
+  const editInputFor = (name) => walk(rt.tree).find((node) => node.type === 'input' && node.props && node.props['aria-label'] === `分类新名称：${name}`);
+  try {
+    await rt.mount();
+    await rt.waitFor(() => byClass(rt.tree, 'wl-card'), 'classification fixture cards');
+    assert.equal(allByClass(rt.tree, 'wl-card').length, 3);
+
+    // The manager lists existing classes, creates one with auto-trimmed whitespace,
+    // and rejects a duplicate while preserving the pending edit.
+    button(rt.tree, '分类管理').props.onClick();
+    await rt.waitFor(() => byClass(rt.tree, 'wl-catmodal'), 'classification manager');
+    assert.equal(byClass(rt.tree, 'wl-catmodal').props['aria-label'], '文献分类管理');
+    assert.equal(allByClass(rt.tree, 'wl-cat-row').length, 2);
+    assert.ok(textOf(byClass(rt.tree, 'wl-catmodal')).includes('在用分类 2 个'));
+    assert.ok(textOf(byClass(rt.tree, 'wl-catmodal')).includes('未分类 1 篇'));
+    byId(rt.tree, 'wl-cat-new-name').props.onChange({ target: { value: '  终点毁伤与弹药  ' } });
+    await rt.advance(1);
+    assert.equal(button(rt.tree, '新建分类').props.disabled, false);
+    walk(rt.tree).find((node) => node.type === 'form' && String(node.props?.className || '').split(/\s+/).includes('wl-cat-create')).props.onSubmit({ preventDefault() {} });
+    await rt.waitFor(() => textOf(rt.tree).includes('已新建分类「终点毁伤与弹药」'), 'create confirmation');
+    assert.deepEqual(mutations[0], { path: '/classification-create', body: { name: '终点毁伤与弹药' } });
+    assert.equal(allByClass(rt.tree, 'wl-cat-row').length, 3);
+    assert.ok(catRow(newId));
+    assert.equal(byId(rt.tree, 'wl-cat-new-name').props.value, '');
+
+    button(catRow(newId), '改名').props.onClick();
+    await rt.advance(1);
+    assert.equal(editInputFor('终点毁伤与弹药').props.value, '终点毁伤与弹药');
+    editInputFor('终点毁伤与弹药').props.onChange({ target: { value: '终点毁伤效应' } });
+    await rt.advance(1);
+    button(rt.tree, '保存名称').props.onClick();
+    await rt.waitFor(() => textOf(rt.tree).includes('已把分类显示名改为「终点毁伤效应」'), 'rename confirmation');
+    assert.deepEqual(mutations.at(-1), { path: '/classification-rename', body: { id: newId, name: '终点毁伤效应' } });
+    assert.match(textOf(catRow(newId)), /终点毁伤效应.*0 篇/u);
+
+    button(catRow(newId), '改名').props.onClick();
+    await rt.advance(1);
+    editInputFor('终点毁伤效应').props.onChange({ target: { value: legacyId } });
+    await rt.advance(1);
+    button(rt.tree, '保存名称').props.onClick();
+    await rt.waitFor(() => {
+      const alert = errAlert();
+      return alert && textOf(alert).includes(`分类操作失败：已有同名或显示名相同的分类：${legacyId}`);
+    }, 'duplicate name alert');
+    assert.equal(mutations.at(-1).path, '/classification-rename');
+    assert.equal(editInputFor('终点毁伤效应').props.value, legacyId, 'the rejected name stays editable');
+    assert.match(textOf(catRow(newId)), /终点毁伤效应/u, 'the saved name is unchanged after the rejected rename');
+    button(catRow(newId), '取消').props.onClick();
+    await rt.advance(1);
+    assert.equal(editInputFor('终点毁伤效应'), undefined);
+    assert.equal(errAlert(), undefined);
+
+    // Deleting a category merges its manual member into the chosen custom class.
+    button(catRow(catAId), '删除 / 合并…').props.onClick();
+    await rt.advance(1);
+    const mergeSelect = walk(rt.tree).find((node) => node.type === 'select' && node.props && node.props['aria-label'] === '删除「反应材料与冲击引发」后文献的去向');
+    assert.ok(mergeSelect);
+    assert.ok(button(rt.tree, '确认删除并移到未分类'), 'the default destination is 未分类');
+    mergeSelect.props.onChange({ target: { value: newId } });
+    await rt.advance(1);
+    button(rt.tree, '确认删除并合并').props.onClick();
+    await rt.waitFor(() => textOf(rt.tree).includes('已删除分类「反应材料与冲击引发」，1 篇文献并入「终点毁伤效应」'), 'merge confirmation');
+    assert.deepEqual(mutations.at(-1), { path: '/classification-delete', body: { id: catAId, moveTo: newId } });
+    assert.equal(catRow(catAId), undefined);
+    assert.match(textOf(catRow(newId)), /1 篇/u);
+    assert.equal(allByClass(rt.tree, 'wl-cat-row').length, 2);
+    assert.equal(snapshot().docs[manualDoc.id].domain, '终点毁伤效应');
+    walk(rt.tree).find((node) => node.props && node.props['aria-label'] === '关闭分类管理').props.onClick();
+    await rt.advance(2);
+    assert.equal(byClass(rt.tree, 'wl-catmodal'), undefined);
+
+    // Local keyword filtering follows the migrated domain/tag without clearing the reader query.
+    searchInput(rt.tree).props.onChange({ target: { value: '终点毁伤效应' } });
+    await rt.advance(3);
+    assert.equal(allByClass(rt.tree, 'wl-card').length, 1);
+    assert.ok(textOf(byClass(rt.tree, 'wl-card')).includes('人工归架文献'));
+    searchInput(rt.tree).props.onChange({ target: { value: '反应材料与冲击引发' } });
+    await rt.advance(3);
+    assert.equal(allByClass(rt.tree, 'wl-card').length, 0, 'the deleted category name no longer matches its migrated member');
+    searchInput(rt.tree).props.onChange({ target: { value: '' } });
+    await rt.advance(2);
+
+    // Single-document assignment: a failed request keeps the chosen option for retry.
+    cardByTitle('旧目录冲击波文献').props.onClick();
+    await rt.waitFor(() => byId(rt.tree, 'wl-classify-target'), 'classification editor');
+    assert.equal(byId(rt.tree, 'wl-classify-target').props.value, legacyId);
+    assert.ok(textOf(byClass(rt.tree, 'wl-classify-panel')).includes('按原有人工目录归类 · 可调整'));
+    assert.equal(button(rt.tree, '撤销分类修改'), undefined);
+    assert.equal(button(rt.tree, '应用分类').props.disabled, true);
+    byId(rt.tree, 'wl-classify-target').props.onChange({ target: { value: newId } });
+    await rt.advance(1);
+    assert.equal(button(rt.tree, '应用分类').props.disabled, false);
+    failAssignOnce = true;
+    button(rt.tree, '应用分类').props.onClick();
+    await rt.waitFor(() => textOf(rt.tree).includes('分类修改失败：模拟分类服务不可用'), 'assign failure alert');
+    assert.equal(byId(rt.tree, 'wl-classify-target').props.value, newId, 'the failed choice remains selected');
+    assert.equal(button(rt.tree, '应用分类').props.disabled, false, 'the failed assignment can be retried');
+    assert.equal(snapshot().docs[legacyDoc.id].domain, fixedDomain, 'the failed request did not change the catalogue');
+    button(rt.tree, '应用分类').props.onClick();
+    await rt.waitFor(() => textOf(rt.tree).includes('已更新归类。领域标签、筛选、卡片和检索结果现在使用同一套显示值'), 'assign confirmation');
+    const assignCalls = mutations.filter((item) => item.path === '/classification-assign');
+    assert.equal(assignCalls.length, 2);
+    assert.deepEqual(assignCalls[0].body, { id: legacyDoc.id, categoryId: newId });
+    assert.deepEqual(assignCalls[1].body, { id: legacyDoc.id, categoryId: newId });
+    assert.equal(byId(rt.tree, 'wl-classify-target').props.value, newId);
+    assert.ok(textOf(byClass(rt.tree, 'wl-classify-panel')).includes('已人工归类 · 用于领域标签、筛选和卡片显示；可撤销'));
+    assert.ok(button(rt.tree, '撤销分类修改'));
+    closeDetails().props.onClick();
+    await rt.advance(2);
+    searchInput(rt.tree).props.onChange({ target: { value: '终点毁伤效应' } });
+    await rt.advance(3);
+    assert.equal(allByClass(rt.tree, 'wl-card').length, 2, 'both manually assigned cards now match the domain');
+    assert.ok(cardByTitle('人工归架文献'));
+    assert.ok(cardByTitle('旧目录冲击波文献'));
+    searchInput(rt.tree).props.onChange({ target: { value: '' } });
+    await rt.advance(2);
+
+    // Undo returns the directory-classified document to its original directory and
+    // leaves the other manual member in the custom category.
+    cardByTitle('旧目录冲击波文献').props.onClick();
+    await rt.waitFor(() => byId(rt.tree, 'wl-classify-target'), 'reopened classification editor');
+    assert.equal(byId(rt.tree, 'wl-classify-target').props.value, newId);
+    assert.ok(textOf(byClass(rt.tree, 'wl-classify-panel')).includes('已人工归类'));
+    button(rt.tree, '撤销分类修改').props.onClick();
+    await rt.waitFor(() => textOf(rt.tree).includes('已撤销本页人工归类，恢复为原有目录、迁移后的归类或未分类。'), 'reset confirmation');
+    assert.deepEqual(mutations.at(-1), { path: '/classification-reset', body: { id: legacyDoc.id } });
+    assert.equal(byId(rt.tree, 'wl-classify-target').props.value, legacyId);
+    assert.ok(textOf(byClass(rt.tree, 'wl-classify-panel')).includes('按原有人工目录归类 · 可调整'));
+    assert.equal(button(rt.tree, '撤销分类修改'), undefined);
+    closeDetails().props.onClick();
+    await rt.advance(2);
+    searchInput(rt.tree).props.onChange({ target: { value: '终点毁伤效应' } });
+    await rt.advance(3);
+    assert.equal(allByClass(rt.tree, 'wl-card').length, 1);
+    assert.ok(cardByTitle('人工归架文献'));
+    assert.equal(cardByTitle('旧目录冲击波文献'), undefined);
+    searchInput(rt.tree).props.onChange({ target: { value: '' } });
+    await rt.advance(2);
+    assert.equal(allByClass(rt.tree, 'wl-card').length, 3);
+    assert.equal(rt.error, null);
+  } finally { await rt.unmount(); }
+});
+
 const failed = results.filter((item) => !item.ok);
 console.log(`\n${results.length - failed.length} passed, ${failed.length} failed`);
 if (failed.length) process.exitCode = 1;

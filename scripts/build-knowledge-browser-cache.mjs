@@ -12,6 +12,10 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readMetadataStore, applyBibliographicRecord } from '../src/bibliographic-store.js';
+import {
+  CLASSIFICATION_STORE_VERSION, emptyClassificationStore, readClassificationStore,
+  materializeLegacyCategories, resolveEffectiveCategory, categoryShortName, UNCATEGORIZED_LABEL,
+} from '../src/classification-store.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WORKSPACE_DEFAULT = path.resolve(__dirname, '..', '..');
@@ -220,17 +224,31 @@ export async function buildBrowserCache(workspace = WORKSPACE_DEFAULT) {
   const indexed = embedding.docs || {};
   let bibliographic = { records: {} };
   try { bibliographic = await readMetadataStore(stateDir); } catch { /* a damaged optional overlay must not hide documents */ }
-
-  const humanCategories = (catalog.categories || []).map((c) => ({
-    key: c.name,
-    name: c.name,
-    shortName: stripNumericPrefix(c.name),
-    count: c.total,
-    legacy: c.legacy,
-    newDocuments: c.new,
-  }));
-  const allCategories = [...humanCategories];
-  const categoryNames = new Map(allCategories.map((c) => [c.name, c]));
+  let classificationStore = emptyClassificationStore();
+  try { classificationStore = await readClassificationStore(stateDir); } catch { /* optional overlay: fall back to legacy directories */ }
+  const legacyCatalog = new Map((catalog.categories || []).filter((c) => c && typeof c.name === 'string').map((c) => [c.name, c]));
+  classificationStore = materializeLegacyCategories(classificationStore, [...legacyCatalog.keys()]);
+  // Only active categories are offered to readers. Archived categories stay in
+  // the JSON store for audit, while their documents are explicitly carried to
+  // the chosen target (or 未分类) when they are deleted.
+  const activeCategories = classificationStore.categories
+    .filter((c) => c.status === 'active')
+    .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0) || a.name.localeCompare(b.name, 'zh-CN'));
+  const allCategories = activeCategories.map((c) => {
+    const source = c.legacyName ? legacyCatalog.get(c.legacyName) : null;
+    return {
+      key: c.id,
+      id: c.id,
+      name: c.name,
+      shortName: c.shortName || categoryShortName(c),
+      count: 0,
+      bytes: 0,
+      legacy: Boolean(c.legacyName),
+      custom: !c.legacyName,
+      newDocuments: Number(source?.new || 0),
+    };
+  });
+  const categoryById = new Map(allCategories.map((c) => [c.id, c]));
 
   const items = [];
   for (const doc of [...knowledge.docs.values()].sort((a, b) => a.rel.localeCompare(b.rel))) {
@@ -246,14 +264,30 @@ export async function buildBrowserCache(workspace = WORKSPACE_DEFAULT) {
     let domain = '';
     let tags = [];
     let category = null;
+    let classification = null;
     if (collection === '文献') {
       // 领域来自人工维护的二级目录。导入器会把新文献放在文献根目录，
       // 那里第二段是文件名，不是领域；未知目录同样不能伪装成新领域。
       const directory = pageParts.length > 2 ? pageParts[1] : '';
-      const known = directory ? categoryNames.get(directory) : null;
-      category = known ? known.key : null;
-      domain = known ? known.shortName : '未分类';
+      const legacyName = directory && legacyCatalog.has(directory) ? directory : null;
+      const legacyCategory = legacyName
+        ? classificationStore.categories.find((c) => c.legacyName === legacyName) || null
+        : null;
+      const legacyCategoryId = legacyCategory ? legacyCategory.id : null;
+      const effective = resolveEffectiveCategory(classificationStore, rel, legacyCategoryId);
+      const effectiveCategory = effective.categoryId ? categoryById.get(effective.categoryId) : null;
+      category = effectiveCategory ? effectiveCategory.id : null;
+      domain = effectiveCategory ? effectiveCategory.shortName : UNCATEGORIZED_LABEL;
       tags = [domain];
+      classification = {
+        categoryId: category,
+        categoryName: effectiveCategory ? effectiveCategory.name : null,
+        origin: effective.origin,
+        legacyCategoryId,
+        legacyCategoryName: legacyName,
+        canUndo: Boolean(classificationStore.assignments?.[rel]?.manual
+          && Object.prototype.hasOwnProperty.call(classificationStore.assignments[rel].manual, 'categoryId')),
+      };
     } else {
       const described = describeNonLiterature(collection, rel);
       domain = described.domain;
@@ -274,6 +308,7 @@ export async function buildBrowserCache(workspace = WORKSPACE_DEFAULT) {
       title: titleFromDoc(doc, rel),
       collection,
       ...(category ? { category } : {}),
+      ...(classification ? { classification } : {}),
       domain,
       tags: [...new Set(tags)],
       abstract: abstract.text,
@@ -307,6 +342,20 @@ export async function buildBrowserCache(workspace = WORKSPACE_DEFAULT) {
     category.count = docs.length;
     category.bytes = docs.reduce((sum, x) => sum + x.bytes, 0);
   }
+  const unclassifiedItems = literatureItems.filter((x) => !x.category);
+  const classificationSummary = {
+    version: CLASSIFICATION_STORE_VERSION,
+    updatedAt: classificationStore.updatedAt || null,
+    categories: allCategories,
+    legacyNames: [...legacyCatalog.keys()],
+    archivedCount: classificationStore.categories.filter((c) => c.status === 'archived').length,
+    manualCount: literatureItems.filter((x) => x.classification?.origin === 'manual').length,
+    unclassified: {
+      count: unclassifiedItems.length,
+      bytes: unclassifiedItems.reduce((sum, x) => sum + x.bytes, 0),
+      label: UNCATEGORIZED_LABEL,
+    },
+  };
   const byCollection = new Map();
   for (const item of items) {
     const c = byCollection.get(item.collection) || { name: item.collection, documents: 0, bytes: 0 };
@@ -347,6 +396,7 @@ export async function buildBrowserCache(workspace = WORKSPACE_DEFAULT) {
       indexMissing: drift,
     },
     collections,
+    classification: classificationSummary,
     index: {
       model: embedding.model?.id || 'Nemotron-3-Embed-1B-BF16',
       dimension: embedding.model?.dim || 2048,

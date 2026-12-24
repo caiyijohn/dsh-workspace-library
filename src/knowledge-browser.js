@@ -21,6 +21,10 @@ import {
   BIBLIOGRAPHIC_FIELDS, METADATA_STORE_VERSION, readMetadataStore, writeMetadataStore,
   normalizeManualField, bibliographicDetail, normalizeAuthors,
 } from './bibliographic-store.js';
+import {
+  readClassificationStore, writeClassificationStore, materializeLegacyCategories,
+  createCategory, renameCategory, deleteCategory, assignDocumentCategory, resetDocumentCategory,
+} from './classification-store.js';
 
 export const API_PREFIX = '/api/workspace-library';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -185,6 +189,7 @@ export class KnowledgeBrowser {
     this.metadataState = { running: false, processed: 0, total: 0, error: null, startedAt: null, finishedAt: null };
     this.metadataPromise = null;
     this.metadataRetryAfter = 0;
+    this.classificationQueue = Promise.resolve();
     this.knowledge = knowledge;
     this.ingest = ingest;
     this.cached = null;
@@ -499,7 +504,9 @@ export class KnowledgeBrowser {
         year: doc.year ?? null,
         doi: doc.doi || null,
         collection: hit.collection || doc.collection || '',
+        category: doc.category || null,
         domain: doc.domain || '',
+        classification: doc.classification || null,
         tags: Array.isArray(doc.tags) ? doc.tags : [],
         format: doc.format || '',
         hasSource: Boolean(doc.hasSource),
@@ -548,6 +555,7 @@ export class KnowledgeBrowser {
     try { record = (await readMetadataStore(this.stateDir)).records?.[entry.id] || null; } catch { /* optional overlay */ }
     return {
       id: entry.id, title: entry.title, collection: entry.collection, domain: entry.domain,
+      category: entry.category || null, classification: entry.classification || null,
       tags: entry.tags, abstract: entry.abstract, abstractSource: entry.abstractSource,
       pages: entry.pages, chars: text.length, format: entry.format, sourcePath: entry.sourcePath,
       updatedAt: entry.updatedAt, indexed: entry.indexed, chunks: entry.chunks,
@@ -646,6 +654,100 @@ export class KnowledgeBrowser {
       await this.ensureCache(true);
     }
     return { ok: true, document: await this.document(id), overview: await this.overview(false) };
+  }
+
+  _classificationDocuments(cache) {
+    return Object.values(cache?.docs || {}).filter((doc) => doc?.collection === '文献' && typeof doc.id === 'string')
+      .map((doc) => ({ id: doc.id, legacyCategoryId: doc.classification?.legacyCategoryId || null }));
+  }
+
+  /**
+   * Serialize classification mutations, write the independent overlay, then
+   * rebuild the browser cache so every view sees the same effective category.
+   */
+  async _mutateClassification(mutator) {
+    const previous = this.classificationQueue || Promise.resolve();
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    this.classificationQueue = previous.then(() => gate, () => gate);
+    await previous;
+    try {
+      const cache = await this.ensureCache(false);
+      let store = await readClassificationStore(this.stateDir);
+      store = materializeLegacyCategories(store, cache.classification?.legacyNames || []);
+      const result = await mutator(store, cache);
+      await writeClassificationStore(this.stateDir, store);
+      await this.ensureCache(true);
+      return result;
+    } finally {
+      release();
+    }
+  }
+
+  _requireObject(body) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) fail('请求必须是 JSON 对象', 400);
+  }
+
+  async createClassification(body = {}) {
+    this._requireObject(body);
+    let categoryId = null;
+    await this._mutateClassification((store) => {
+      const created = createCategory(store, body.name);
+      categoryId = created.id;
+    });
+    return { ok: true, categoryId, overview: await this.overview(false) };
+  }
+
+  async renameClassification(body = {}) {
+    this._requireObject(body);
+    if (typeof body.id !== 'string' || !body.id.trim()) fail('缺少分类 id', 400);
+    const id = body.id;
+    await this._mutateClassification((store) => { renameCategory(store, id, body.name); });
+    return { ok: true, categoryId: id, overview: await this.overview(false) };
+  }
+
+  async deleteClassification(body = {}) {
+    this._requireObject(body);
+    if (typeof body.id !== 'string' || !body.id.trim()) fail('缺少分类 id', 400);
+    const id = body.id;
+    let outcome = null;
+    await this._mutateClassification((store, cache) => {
+      outcome = deleteCategory(store, id, body.moveTo === undefined ? null : body.moveTo, this._classificationDocuments(cache));
+    });
+    return {
+      ok: true, categoryId: id, moved: outcome?.moved || 0, moveTo: outcome?.moveTo ?? null,
+      overview: await this.overview(false),
+    };
+  }
+
+  async assignClassification(body = {}) {
+    this._requireObject(body);
+    const id = body.id;
+    if (typeof id !== 'string' || !id.trim()) fail('缺少文档 id', 400);
+    if (!Object.prototype.hasOwnProperty.call(body, 'categoryId')) fail('缺少目标分类（未分类请传 null）', 400);
+    const target = body.categoryId === '' ? null : body.categoryId;
+    if (target !== null && typeof target !== 'string') fail('目标分类 id 无效', 400);
+    await this.ensureCache(false);
+    const entry = this._entry(id);
+    if (entry.collection !== '文献') fail('当前仅支持给文献集合分类', 409);
+    await this._mutateClassification((store) => {
+      assignDocumentCategory(store, id, entry.classification?.legacyCategoryId || null, target);
+    });
+    return { ok: true, document: await this.document(id), overview: await this.overview(false) };
+  }
+
+  async resetClassification(body = {}) {
+    this._requireObject(body);
+    const id = body.id;
+    if (typeof id !== 'string' || !id.trim()) fail('缺少文档 id', 400);
+    await this.ensureCache(false);
+    const entry = this._entry(id);
+    if (entry.collection !== '文献') fail('当前仅支持撤销文献集合的分类修改', 409);
+    let changed = false;
+    await this._mutateClassification((store) => {
+      changed = resetDocumentCategory(store, id);
+    });
+    return { ok: true, changed, document: await this.document(id), overview: await this.overview(false) };
   }
 
   _importSnapshot(job) {
@@ -951,6 +1053,51 @@ export function registerKnowledgeBrowser(webServer, browser, logger) {
         if (bad) { await sendHttpResponse(bad, reply); return; }
         const body = await nodeJsonBody(request);
         await sendHttpResponse(json(await browser.resetMetadata(body)), reply);
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/classification-create`, auth: 'required',
+      handler: async (request, reply) => {
+        const bad = methodAllowed(request, ['POST']);
+        if (bad) { await sendHttpResponse(bad, reply); return; }
+        const body = await nodeJsonBody(request);
+        await sendHttpResponse(json(await browser.createClassification(body)), reply);
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/classification-rename`, auth: 'required',
+      handler: async (request, reply) => {
+        const bad = methodAllowed(request, ['POST']);
+        if (bad) { await sendHttpResponse(bad, reply); return; }
+        const body = await nodeJsonBody(request);
+        await sendHttpResponse(json(await browser.renameClassification(body)), reply);
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/classification-delete`, auth: 'required',
+      handler: async (request, reply) => {
+        const bad = methodAllowed(request, ['POST']);
+        if (bad) { await sendHttpResponse(bad, reply); return; }
+        const body = await nodeJsonBody(request);
+        await sendHttpResponse(json(await browser.deleteClassification(body)), reply);
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/classification-assign`, auth: 'required',
+      handler: async (request, reply) => {
+        const bad = methodAllowed(request, ['POST']);
+        if (bad) { await sendHttpResponse(bad, reply); return; }
+        const body = await nodeJsonBody(request);
+        await sendHttpResponse(json(await browser.assignClassification(body)), reply);
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/classification-reset`, auth: 'required',
+      handler: async (request, reply) => {
+        const bad = methodAllowed(request, ['POST']);
+        if (bad) { await sendHttpResponse(bad, reply); return; }
+        const body = await nodeJsonBody(request);
+        await sendHttpResponse(json(await browser.resetClassification(body)), reply);
       },
     },
     {

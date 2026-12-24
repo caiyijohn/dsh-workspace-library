@@ -1,6 +1,6 @@
 {
   "name": "dsh-workspace-library",
-  "version": "2.2.3",
+  "version": "2.2.4",
   "private": false,
   "license": "MIT",
   "author": "CaiCai",
@@ -16,7 +16,7 @@
     "access": "public"
   },
   "type": "module",
-  "description": "v2.2.3 local candidate (fixes the bottom import task dock chevron to point up when collapsed and down when expanded; includes the v2.2.2 removal of the persistent post-recognition summary banner). Workspace-global skills and knowledge base with a native DSH browser and unified local bilingual hybrid chat search, reranked with RRF weight tuning and same-document supplementary evidence windows. Adds literal query highlighting and lexical/semantic match badges, evidence caveats, a package-backed version badge, clickable local citations, verifiable evidence snapshots, symmetric numeric conflict tolerance, arithmetic screening, read-only index diagnostics, non-blocking background imports, and local rule-based bibliographic fields (title, authors, year, DOI). Suggested fields live in a separate editable overlay: manual corrections take precedence and can be reset without changing original PDFs, Markdown or vector indexes; missing or uncertain fields stay blank rather than guessed. Heuristic checks only; no paid API is called.",
+  "description": "v2.2.4 local candidate (adds a local literature-classification overlay and manager: create, rename, delete or merge categories, assign or reset a single document, and undo manual assignments without moving source files or rewriting indexes; automatic classification is not enabled; includes the v2.2.3 task-dock chevron fix and earlier bibliographic fields). Workspace-global skills and knowledge base with a native DSH browser and unified local bilingual hybrid chat search, reranked with RRF weight tuning and same-document supplementary evidence windows. Adds literal query highlighting and lexical/semantic match badges, evidence caveats, a package-backed version badge, clickable local citations, verifiable evidence snapshots, symmetric numeric conflict tolerance, arithmetic screening, read-only index diagnostics, non-blocking background imports, and local rule-based bibliographic fields (title, authors, year, DOI). Suggested fields live in a separate editable overlay: manual corrections take precedence and can be reset without changing original PDFs, Markdown or vector indexes; missing or uncertain fields stay blank rather than guessed. Heuristic checks only; no paid API is called.",
   "keywords": [
     "deepseek-harness",
     "dsh",
@@ -55,7 +55,8 @@
   "scripts": {
     "test": "node test/run.mjs",
     "test:ingest": "node test/run-ingest.mjs",
-    "test:ui": "node test/run-ui.mjs"
+    "test:ui": "node test/run-ui.mjs",
+    "test:classification": "node test/run-classification.mjs"
   },
   "files": [
     "index.js",

@@ -151,6 +151,40 @@ window.__ModuleLoader__.load({
 .wl-metabanner .wl-spin{width:12px;height:12px}.wl-metabanner .wl-btn{padding:4px 9px;font-size:11px;border-radius:8px}
 .wl-metabanner.err{border-color:rgba(224,75,90,.3);background:rgba(224,75,90,.06);color:#c34253}
 @media(max-width:560px){.wl-biblio-grid{grid-template-columns:1fr}}
+.wl-catmodal{width:min(860px,100%)}.wl-catmodal .wl-modal-head{padding-bottom:17px}.wl-catmodal .wl-modal-body{padding-top:17px}
+.wl-cat-intro{margin:0 0 14px;font-size:12px;line-height:1.75;color:var(--wl-sub)}
+.wl-cat-summary{display:flex;align-items:center;flex-wrap:wrap;gap:6px 13px;margin:0 0 13px;font-size:12px;color:var(--wl-sub)}
+.wl-cat-summary strong{color:var(--wl-text);font-variant-numeric:tabular-nums}
+.wl-cat-create{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:11px 12px;margin-bottom:13px;border:1px solid var(--wl-line);border-radius:12px;background:var(--wl-card2)}
+.wl-cat-create label{flex:0 0 auto;font-size:12px;font-weight:650;color:var(--wl-text)}
+.wl-cat-input{min-width:0;height:36px;border:1px solid var(--wl-line);border-radius:9px;background:var(--wl-card);color:var(--wl-text);padding:0 10px;font:inherit;font-size:12px;outline:none}
+.wl-cat-input:focus{border-color:var(--wl-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--wl-accent) 18%,transparent)}
+.wl-cat-create .wl-cat-input{flex:1 1 200px}.wl-cat-hint{flex-basis:100%;margin:0;font-size:10.5px;line-height:1.6;color:var(--wl-sub)}
+.wl-cat-list{display:flex;flex-direction:column;gap:8px}
+.wl-cat-row{border:1px solid var(--wl-line);border-radius:12px;padding:10px 12px;background:var(--wl-card)}
+.wl-cat-row-main{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.wl-cat-name{font-size:13px;font-weight:660;color:var(--wl-text);overflow-wrap:anywhere;min-width:0;flex:1 1 190px}
+.wl-cat-meta{font-size:11px;color:var(--wl-sub);white-space:nowrap;font-variant-numeric:tabular-nums}
+.wl-cat-kind{border-radius:6px;padding:2px 6px;font-size:10px;line-height:1.45;background:var(--wl-card2);color:var(--wl-sub);border:0;font-weight:600;white-space:nowrap}
+.wl-cat-kind.custom{color:var(--wl-accent);background:color-mix(in srgb,var(--wl-accent) 9%,transparent)}
+.wl-cat-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:auto}
+.wl-cat-actions .wl-btn{padding:5px 9px;font-size:11px;border-radius:8px}
+.wl-cat-edit{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px dashed var(--wl-line)}
+.wl-cat-edit .wl-cat-input{flex:1 1 220px}
+.wl-cat-merge{margin-top:9px;padding:10px 11px;border:1px solid rgba(224,75,90,.25);border-radius:10px;background:rgba(224,75,90,.05)}
+.wl-cat-merge p{margin:0 0 8px;font-size:11.5px;line-height:1.7;color:var(--wl-text);overflow-wrap:anywhere}
+.wl-cat-merge-row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.wl-cat-merge-row label{font-size:11.5px;color:var(--wl-sub);font-weight:600}
+.wl-cat-merge-row .wl-select{height:34px;min-width:170px;flex:1 1 180px;max-width:none}
+.wl-cat-merge .wl-btn{padding:6px 10px;font-size:11.5px;border-radius:9px}
+.wl-cat-note{margin:11px 0 0;font-size:10.8px;line-height:1.65;color:var(--wl-sub)}
+.wl-cat-empty{padding:18px 14px;border:1px dashed var(--wl-line);border-radius:12px;text-align:center;font-size:12px;color:var(--wl-sub)}
+.wl-classify-panel{border:1px solid color-mix(in srgb,var(--wl-accent2) 24%,var(--wl-line));border-radius:14px;padding:14px 15px;margin:0 0 16px;background:color-mix(in srgb,var(--wl-accent2) 4%,var(--wl-card))}
+.wl-classify-panel h3{margin:0 0 5px;font-size:13px;color:var(--wl-text)}
+.wl-classify-panel .wl-manage-note{margin-bottom:9px}
+.wl-classify-status{font-size:10.8px;line-height:1.6;color:var(--wl-sub)}
+.wl-classify-status.manual{color:#1c9b6c;font-weight:650}
+.wl-classify-panel .wl-msg{margin:9px 0 0}
 `;
 
     function ensureStyle() {
@@ -738,7 +772,207 @@ window.__ModuleLoader__.load({
         message ? h('div', { className: 'wl-biblio-msg', role: 'status' }, message) : null);
     }
 
-    function DocumentModal({ id, onClose, collections = [], onManaged, onMetadataUpdated }) {
+    function ClassificationEditor({ detail, categories = [], onChanged }) {
+      const current = detail?.category || '';
+      const [target, setTarget] = useState(current);
+      const [saving, setSaving] = useState(false);
+      const [resetting, setResetting] = useState(false);
+      const [error, setError] = useState('');
+      const [message, setMessage] = useState('');
+      if (!detail || detail.collection !== '文献') return null;
+      const classification = detail.classification || {};
+      const busy = saving || resetting;
+      const dirty = (target || '') !== current;
+      const apply = async () => {
+        if (busy || !dirty) return;
+        setSaving(true); setError(''); setMessage('');
+        try {
+          const result = await request('/classification-assign', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ id: detail.id, categoryId: target || null }),
+          });
+          if (!result?.document || !result?.overview) throw new Error('服务未返回更新后的分类');
+          setTarget(result.document.category || '');
+          setMessage('已更新归类。领域标签、筛选、卡片和检索结果现在使用同一套显示值；原始文件、Markdown 和向量索引没有改写。');
+          if (typeof onChanged === 'function') onChanged(result.document, result.overview);
+        } catch (err) { setError(err.message || String(err)); }
+        finally { setSaving(false); }
+      };
+      const reset = async () => {
+        if (busy) return;
+        setResetting(true); setError(''); setMessage('');
+        try {
+          const result = await request('/classification-reset', {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: detail.id }),
+          });
+          if (!result?.document || !result?.overview) throw new Error('服务未返回更新后的分类');
+          setTarget(result.document.category || '');
+          setMessage('已撤销本页人工归类，恢复为原有目录、迁移后的归类或未分类。');
+          if (typeof onChanged === 'function') onChanged(result.document, result.overview);
+        } catch (err) { setError(err.message || String(err)); }
+        finally { setResetting(false); }
+      };
+      let statusText = '尚未归类 · 显示为未分类';
+      let statusClass = 'wl-classify-status';
+      if (classification.origin === 'manual') { statusText = '已人工归类 · 用于领域标签、筛选和卡片显示；可撤销'; statusClass += ' manual'; }
+      else if (classification.origin === 'directory') statusText = '按原有人工目录归类 · 可调整';
+      else if (classification.origin === 'fallback') statusText = '原分类已删除，保留迁移后的归类 · 可重新选择';
+      return h('section', { className: 'wl-classify-panel', 'aria-label': '文献分类（人工归架）' },
+        h('h3', null, '文献分类（人工归架）'),
+        h('p', { className: 'wl-manage-note' }, '选择分类后点“应用分类”；只改变知识库里的分类、领域标签、筛选和卡片显示，不改原始 PDF、Markdown、向量索引或磁盘目录。'),
+        h('div', { className: 'wl-manage-row' },
+          h('label', { htmlFor: 'wl-classify-target' }, '归入分类'),
+          h('select', {
+            id: 'wl-classify-target', className: 'wl-select', value: target, disabled: busy,
+            'aria-label': '归入分类', onChange: (event) => { setTarget(event.target.value); setError(''); setMessage(''); },
+          },
+          h('option', { value: '' }, '未分类（仅保留在文献集合）'),
+          categories.map((item) => h('option', { key: item.id, value: item.id }, `${item.name}（${Number(item.count || 0)} 篇）`))),
+          h('button', { type: 'button', className: 'wl-btn primary', onClick: apply, disabled: busy || !dirty },
+            saving ? h('span', { className: 'wl-spin' }) : null, saving ? '正在应用…' : '应用分类'),
+          classification.origin === 'manual' ? h('button', { type: 'button', className: 'wl-btn ghost', onClick: reset, disabled: busy },
+            resetting ? h('span', { className: 'wl-spin' }) : null, resetting ? '正在撤销…' : '撤销分类修改') : null),
+        h('div', { className: statusClass }, statusText),
+        error ? h('div', { className: 'wl-msg err', role: 'alert' }, `分类修改失败：${error}`) : null,
+        message ? h('div', { className: 'wl-msg ok', role: 'status' }, message) : null);
+    }
+
+    function ClassificationManager({ data, onClose, onChanged }) {
+      const categories = Array.isArray(data?.classification?.categories) ? data.classification.categories : [];
+      const unclassifiedCount = data?.classification?.unclassified?.count
+        ?? Object.values(data?.docs || {}).filter((doc) => doc?.collection === '文献' && !doc.category).length;
+      const [newName, setNewName] = useState('');
+      const [editingId, setEditingId] = useState(null);
+      const [editName, setEditName] = useState('');
+      const [deletingId, setDeletingId] = useState(null);
+      const [mergeTarget, setMergeTarget] = useState('');
+      const [busy, setBusy] = useState('');
+      const [error, setError] = useState('');
+      const [message, setMessage] = useState('');
+      useEffect(() => {
+        const onKey = (event) => { if (event.key === 'Escape' && !busy) onClose(); };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+      }, [busy, onClose]);
+      const run = async (kind, path, body, success) => {
+        if (busy) return null;
+        setBusy(kind); setError(''); setMessage('');
+        try {
+          const result = await request(path, {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+          });
+          if (!result?.overview) throw new Error('服务未返回更新后的分类');
+          if (typeof onChanged === 'function') onChanged(result.overview);
+          setMessage(typeof success === 'function' ? success(result) : success);
+          return result;
+        } catch (err) { setError(err.message || String(err)); return null; }
+        finally { setBusy(''); }
+      };
+      const create = async (event) => {
+        if (event?.preventDefault) event.preventDefault();
+        const name = newName.trim();
+        if (!name) { setError('请先填写新分类名称'); return; }
+        const result = await run('create', '/classification-create', { name }, `已新建分类「${name}」。可在文献详情里把文献归入该分类，或把已有分类合并过来。`);
+        if (result) setNewName('');
+      };
+      const startEdit = (category) => {
+        setEditingId(category.id); setEditName(category.name); setDeletingId(null); setMergeTarget('');
+        setError(''); setMessage('');
+      };
+      const saveRename = async (category) => {
+        const name = editName.trim();
+        if (!name) { setError('分类名不能为空'); return; }
+        const result = await run('rename', '/classification-rename', { id: category.id, name }, `已把分类显示名改为「${name}」。原有归类、磁盘目录、原始文件和向量索引没有改动。`);
+        if (result) setEditingId(null);
+      };
+      const startDelete = (category) => {
+        setDeletingId(category.id); setMergeTarget(''); setEditingId(null); setError(''); setMessage('');
+      };
+      const confirmDelete = async (category) => {
+        const targetCategory = mergeTarget ? categories.find((item) => item.id === mergeTarget) : null;
+        const result = await run('delete', '/classification-delete', { id: category.id, moveTo: mergeTarget || null }, (payload) => {
+          const moved = Number(payload.moved || 0);
+          const movedText = moved > 0 ? `${moved} 篇文献${targetCategory ? `并入「${targetCategory.name}」` : '移到未分类'}` : '没有文献受影响';
+          return `已删除分类「${category.name}」，${movedText}。原始 PDF、Markdown、向量索引和磁盘目录没有改动。`;
+        });
+        if (result) { setDeletingId(null); setMergeTarget(''); }
+      };
+      const row = (category) => {
+        const deleting = deletingId === category.id;
+        const editing = editingId === category.id;
+        const others = categories.filter((item) => item.id !== category.id);
+        return h('div', { key: category.id, className: 'wl-cat-row', 'data-category-id': category.id },
+          h('div', { className: 'wl-cat-row-main' },
+            h('div', { className: 'wl-cat-name' }, category.name),
+            h('button', { type: 'button', className: `wl-cat-kind${category.custom ? ' custom' : ''}`, title: category.custom ? '在知识库中新建的分类' : '来自原有人工维护的文献目录', onClick: () => { setError(''); setMessage(''); } }, category.custom ? '自定义' : '原目录'),
+            h('span', { className: 'wl-cat-meta' }, `${formatNumber(category.count || 0)} 篇`),
+            h('div', { className: 'wl-cat-actions' },
+              h('button', { type: 'button', className: 'wl-btn ghost', disabled: !!busy, onClick: () => startEdit(category) }, editing ? '正在改名' : '改名'),
+              h('button', { type: 'button', className: 'wl-btn ghost', disabled: !!busy, onClick: () => startDelete(category), title: '删除分类，可把这批文献移到未分类或合并到其他分类' }, deleting ? '正在删除' : '删除 / 合并…'))),
+          editing ? h('div', { className: 'wl-cat-edit' },
+            h('input', {
+              className: 'wl-cat-input', value: editName, disabled: !!busy, 'aria-label': `分类新名称：${category.name}`,
+              placeholder: '输入新的分类显示名（1–40 字）', onChange: (event) => { setEditName(event.target.value); setError(''); setMessage(''); },
+              onKeyDown: (event) => { if (event.key === 'Enter') { event.preventDefault(); saveRename(category); } if (event.key === 'Escape') { event.stopPropagation(); setEditingId(null); setError(''); } },
+            }),
+            h('button', { type: 'button', className: 'wl-btn primary', disabled: !!busy, onClick: () => saveRename(category) }, busy === 'rename' ? h('span', { className: 'wl-spin' }) : null, busy === 'rename' ? '正在保存…' : '保存名称'),
+            h('button', { type: 'button', className: 'wl-btn ghost', disabled: !!busy, onClick: () => { setEditingId(null); setError(''); } }, '取消')) : null,
+          deleting ? h('div', { className: 'wl-cat-merge' },
+            h('p', null, category.custom
+              ? `将归档并删除这个自定义分类。${Number(category.count || 0)} 篇文献当前归在这里，请选择如何处理它们；删除分类与迁移归属本身不移动磁盘文件。`
+              : `将归档原目录分类「${category.name}」并迁移知识库里的归类；不改磁盘目录、原始文件或向量索引。${Number(category.count || 0)} 篇文献当前归在这里，请选择如何处理它们。`),
+            h('div', { className: 'wl-cat-merge-row' },
+              h('label', { htmlFor: `wl-cat-merge-${category.id}` }, '这些文献的去向'),
+              h('select', {
+                id: `wl-cat-merge-${category.id}`, className: 'wl-select', value: mergeTarget, disabled: !!busy,
+                'aria-label': `删除「${category.name}」后文献的去向`,
+                onChange: (event) => { setMergeTarget(event.target.value); setError(''); },
+              },
+              h('option', { value: '' }, `移到未分类（${formatNumber(unclassifiedCount)} 篇已有）`),
+              others.map((item) => h('option', { key: item.id, value: item.id }, `合并并入：${item.name}`))),
+              h('button', { type: 'button', className: 'wl-btn danger', disabled: !!busy, onClick: () => confirmDelete(category) },
+                busy === 'delete' ? h('span', { className: 'wl-spin' }) : h(TrashIcon, { size: 13 }),
+                busy === 'delete' ? '正在处理…' : (mergeTarget ? '确认删除并合并' : '确认删除并移到未分类')),
+              h('button', { type: 'button', className: 'wl-btn ghost', disabled: !!busy, onClick: () => { setDeletingId(null); setMergeTarget(''); setError(''); } }, '取消'))) : null);
+      };
+      return h('div', {
+        className: 'wl-overlay', role: 'presentation',
+        onMouseDown: (event) => { if (event.target === event.currentTarget && !busy) onClose(); },
+      }, h('section', { className: 'wl-modal wl-catmodal', role: 'dialog', 'aria-modal': 'true', 'aria-label': '文献分类管理' },
+        h('header', { className: 'wl-modal-head' },
+          h('div', { className: 'wl-modal-badges' },
+            h('span', { className: 'wl-badge' }, '人工分类'),
+            h('span', { className: 'wl-badge neutral' }, `${categories.length} 个在用分类`),
+            unclassifiedCount ? h('span', { className: 'wl-badge neutral' }, `${formatNumber(unclassifiedCount)} 篇未分类`) : null),
+          h('h2', null, '文献分类管理'),
+          h('button', { type: 'button', className: 'wl-close', 'aria-label': '关闭分类管理', title: '关闭 (Esc)', onClick: onClose, disabled: !!busy }, h(CloseIcon, { size: 16 }))),
+        h('div', { className: 'wl-modal-body' },
+          h('p', { className: 'wl-cat-intro' }, '这里是知识库的分类覆盖层：可以新建自己的研究方向、改显示名、删除分类，并把受影响的文献移到未分类或合并到另一个分类。它不改原始 PDF、Markdown、向量索引，也不会重排磁盘文件夹；每篇文献原来的目录归类仍作为默认值保留。'),
+          h('div', { className: 'wl-cat-summary' },
+            h('span', null, '在用分类 ', h('strong', null, categories.length), ' 个'),
+            h('span', null, '已归入分类 ', h('strong', null, formatNumber(categories.reduce((sum, item) => sum + Number(item.count || 0), 0))), ' 篇'),
+            h('span', null, '未分类 ', h('strong', null, formatNumber(unclassifiedCount)), ' 篇')),
+          h('form', { className: 'wl-cat-create', onSubmit: create },
+            h('label', { htmlFor: 'wl-cat-new-name' }, '新建分类'),
+            h('input', {
+              id: 'wl-cat-new-name', className: 'wl-cat-input', value: newName, disabled: !!busy,
+              'aria-label': '新分类名称', placeholder: '例如：06_反应材料与冲击引发', autoComplete: 'off',
+              onChange: (event) => { setNewName(event.target.value); setError(''); setMessage(''); },
+            }),
+            h('button', { type: 'submit', className: 'wl-btn primary', disabled: !!busy || !newName.trim() },
+              busy === 'create' ? h('span', { className: 'wl-spin' }) : h(PlusIcon, { size: 13 }), busy === 'create' ? '正在新建…' : '新建分类'),
+            h('p', { className: 'wl-cat-hint' }, '名称 1–40 字；不能含斜杠 \ 或使用保留名；新分类不要以“数字_”开头，以免和已有目录混淆。')),
+          error ? h('div', { className: 'wl-msg err', role: 'alert' }, `分类操作失败：${error}`) : null,
+          message ? h('div', { className: 'wl-msg ok', role: 'status' }, message) : null,
+          categories.length ? h('div', { className: 'wl-cat-list', 'aria-label': '分类列表' }, categories.map(row))
+            : h('div', { className: 'wl-cat-empty' }, '还没有分类。可以在上方新建一个研究方向，再在文献详情里人工归类。'),
+          h('p', { className: 'wl-cat-note' }, '提示：改名只改变知识库显示名，原目录的自动归类继续生效；删除分类是归档而不是物理删除。若以后重新导入新文件到已删除的原目录，它们不会自动回到已删除分类，可在文献详情中重新归类或新建分类。')),
+        h('footer', { className: 'wl-modal-foot' },
+          h('span', { className: 'wl-foot-hint' }, '可随时撤销单篇人工归类；分类与书目信息、原始资料分开保存。'),
+          h('button', { type: 'button', className: 'wl-btn ghost', onClick: onClose, disabled: !!busy }, '关闭'))));
+    }
+
+    function DocumentModal({ id, onClose, collections = [], categories = [], onManaged, onMetadataUpdated }) {
       const [detail, setDetail] = useState(null);
       const [error, setError] = useState('');
       const [opening, setOpening] = useState(false);
@@ -857,6 +1091,13 @@ window.__ModuleLoader__.load({
           h(BibliographicEditor, {
             key: `biblio-${detail.id}`, detail,
             onSaved: (nextDetail, overview) => {
+              if (nextDetail) setDetail(nextDetail);
+              if (overview && typeof onMetadataUpdated === 'function') onMetadataUpdated(overview);
+            },
+          }),
+          h(ClassificationEditor, {
+            key: `classify-${detail.id}`, detail, categories,
+            onChanged: (nextDetail, overview) => {
               if (nextDetail) setDetail(nextDetail);
               if (overview && typeof onMetadataUpdated === 'function') onMetadataUpdated(overview);
             },
@@ -1193,6 +1434,7 @@ window.__ModuleLoader__.load({
       const [importRefresh, setImportRefresh] = useState('idle');
       const [importRefreshError, setImportRefreshError] = useState('');
       const [detailsOpen, setDetailsOpen] = useState(false);
+      const [classificationOpen, setClassificationOpen] = useState(false);
       const [searchMode, setSearchMode] = useState('keyword');
       const [searchResult, setSearchResult] = useState(null);
       const [searching, setSearching] = useState(false);
@@ -1702,17 +1944,23 @@ window.__ModuleLoader__.load({
       const docsById = useMemo(() => new Map(docs.map((doc) => [doc.id, doc])), [docs]);
       const remoteRows = useMemo(() => {
         if (searchMode === 'keyword' || !searchResult) return [];
-        const rows = (searchResult.results || []).map((hit) => {
+        const rows = (searchResult.results || []).flatMap((hit) => {
           const local = docsById.get(hit.id);
+          if (!local) return [];
+          if (collection !== 'all' && local.collection !== collection) return [];
+          if (domain !== 'all' && (local.domain || '未分类') !== domain) return [];
+          if (format !== 'all' && local.format !== format) return [];
           const row = {
             ...hit,
-            ...(local ? {
-              title: local.title, originalTitle: local.originalTitle, authors: local.authors,
-              year: local.year, doi: local.doi, metadata: local.metadata,
-            } : {}),
+            title: local.title, originalTitle: local.originalTitle, authors: local.authors,
+            year: local.year, doi: local.doi, metadata: local.metadata,
+            collection: local.collection, category: local.category, domain: local.domain,
+            classification: local.classification, tags: local.tags, format: local.format,
+            pages: local.pages, updatedAt: local.updatedAt, hasSource: local.hasSource,
+            sourcePath: local.sourcePath, ocr: local.ocr,
             abstract: String(hit.snippet || '').trim() || hit.abstract || '',
           };
-          return { ...row, _match_kind: matchKindForDoc(row, remoteHighlightTerms) };
+          return [{ ...row, _match_kind: matchKindForDoc(row, remoteHighlightTerms) }];
         });
         if (sort === 'relevance') return rows;
         const compareText = (a, b) => String(a || '').localeCompare(String(b || ''), 'zh-CN');
@@ -1726,7 +1974,7 @@ window.__ModuleLoader__.load({
         return [...rows].sort((a, b) => sort === 'title' ? compareText(a.title, b.title)
           : sort === 'title_desc' ? compareText(b.title, a.title)
             : sort === 'newest' ? compareDate(a, b, true) : compareDate(a, b, false));
-      }, [searchMode, searchResult, sort, remoteHighlightTerms, docsById]);
+      }, [searchMode, searchResult, sort, remoteHighlightTerms, docsById, collection, domain, format]);
       const isRemoteMode = searchMode !== 'keyword';
       const shown = isRemoteMode ? remoteRows : filtered.slice(0, limit);
       const highlightTerms = isRemoteMode ? remoteHighlightTerms : keywordHighlightTerms;
@@ -1830,6 +2078,11 @@ window.__ModuleLoader__.load({
                 title: importJob?.state === 'running' ? '后台导入正在进行，点击展开任务卡片' : '从本地文件或文件夹新增知识',
               },
                 h(PlusIcon, { size: 15 }), '新增知识'),
+              h('button', {
+                type: 'button', className: 'wl-btn ghost wl-classification-manage',
+                title: '新建、改名、删除或合并文献分类；归类只写知识库覆盖层，不改原始文件和磁盘目录',
+                onClick: () => setClassificationOpen(true),
+              }, h(FolderIcon, { size: 15 }), '分类管理'),
               h('button', {
                 type: 'button', className: 'wl-btn ghost wl-detailstoggle', 'aria-label': '知识详情',
                 'aria-expanded': detailsOpen, 'aria-controls': 'wl-knowledge-details',
@@ -1960,8 +2213,12 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', className: 'wl-btn wl-loadmore', onClick: () => setLimit((value) => value + PAGE_SIZE) }, `再显示 ${Math.min(PAGE_SIZE, filtered.length - shown.length)} 篇`, h('span', { className: 'wl-count' }, `${shown.length} / ${filtered.length}`))) : null,
         h('footer', { className: 'wl-footer' }, `工作区 Markdown 知识库 · 本地优先 · ${formatNumber(totals.documents)} 篇文档 · ${formatNumber(index.indexedChunks)} 个向量片段`),
         selectedId ? h(DocumentModal, {
-          id: selectedId, collections: collectionTabs, onClose: () => setSelectedId(null),
+          id: selectedId, collections: collectionTabs, categories: data?.classification?.categories || [],
+          onClose: () => setSelectedId(null),
           onManaged: handleManaged, onMetadataUpdated: applyMetadataOverview,
+        }) : null,
+        classificationOpen ? h(ClassificationManager, {
+          data, onClose: () => setClassificationOpen(false), onChanged: applyMetadataOverview,
         }) : null,
         importOpen ? h(ImportDialog, { collections: collectionTabs, onClose: () => setImportOpen(false), onStart: beginImport }) : null,
         renderImportDock(),
