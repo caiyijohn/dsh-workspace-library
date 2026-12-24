@@ -1712,6 +1712,29 @@ await check('trust guards: recompute explicit percentages and flag cross-source 
   const area = await checkCitations({ answer: '该催化剂的比表面积为 120 m2/g。[1]', query: '该催化剂比表面积', results: [{ path: '测试/面积.md', line: 3, snippet: '该催化剂的比表面积为 120 平方米/克。' }], requestedMode: 'lexical' });
   assert.equal(area.citations[0].evidence_match.numeric_consistent, true);
   assert.deepEqual(area.citations[0].evidence_match.claimed_numbers, ['120']);
+
+  const densityResult = await checkCitations({
+    answer: '该材料的密度为 2.81 g/cm³。[1]', query: '该材料的密度', requestedMode: 'lexical',
+    results: [
+      { path: '测试/密度甲.md', line: 1, snippet: '该材料的密度为 2.81 g/cm³。' },
+      { path: '测试/密度乙.md', line: 2, snippet: '另一报告测得该材料的密度为 2.95 g/cm³。' },
+    ],
+  });
+  assert.equal(densityResult.trust_checks.numeric_source_conflicts[0].unit, 'g/cm3');
+  const thermalResult = await checkCitations({
+    answer: '该材料的热导率为 120 W/(m·K)。[1]', query: '该材料的热导率', requestedMode: 'lexical',
+    results: [
+      { path: '测试/导热甲.md', line: 1, snippet: '该材料的热导率为 120 W/(m·K)。' },
+      { path: '测试/导热乙.md', line: 2, snippet: '另一报告测得该材料的热导率为 85 W/(m·K)。' },
+    ],
+  });
+  assert.equal(thermalResult.trust_checks.numeric_source_conflicts[0].unit, 'W/(m·K)');
+  const positiveWord = await checkCitations({
+    answer: '该涂层的耐磨性不错，磨损量仅为 0.2 mg。[1]', query: '涂层耐磨性 磨损量', requestedMode: 'lexical',
+    results: [{ path: '测试/耐磨.md', line: 4, snippet: '该涂层的耐磨性良好，磨损量仅为 0.2 mg。' }],
+  });
+  assert.equal(positiveWord.citations[0].assessment, 'strong_overlap');
+  assert.equal(positiveWord.citations[0].evidence_match.negation_conflict, null);
 });
 
 await check('index diagnostics: validates vectors and detects stale and duplicate chunks without mutation', async () => {
