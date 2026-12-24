@@ -98,7 +98,7 @@ window.__ModuleLoader__.load({
     .wl-taskpill.attention{border-color:rgba(218,158,53,.6)}
 .wl-taskpill:active{transform:none}.wl-taskpill:focus-visible,.wl-task-x:focus-visible{outline:2px solid var(--wl-accent);outline-offset:2px}
 .wl-task-pill-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wl-task-pill-chevron{flex:none;opacity:.55;transition:transform .18s ease}.wl-taskdock.expanded .wl-task-pill-chevron{transform:rotate(180deg)}
+.wl-task-pill-chevron{flex:none;opacity:.55;transition:transform .18s ease}
 .wl-taskpill .wl-spin{flex:none;color:var(--wl-accent)}
 .wl-task-status-icon{width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex:none;background:color-mix(in srgb,var(--wl-accent) 10%,transparent);color:var(--wl-accent)}
 .wl-task-status-icon.done{background:rgba(47,191,133,.12);color:#1c9b6c}.wl-task-status-icon.warning{background:rgba(218,158,53,.15);color:#c1861f}.wl-task-status-icon.error{background:rgba(224,75,90,.12);color:#cf4254}
@@ -1125,7 +1125,8 @@ window.__ModuleLoader__.load({
         },
         running ? h('span', { className: 'wl-spin' }) : statusIcon,
         h('span', { className: 'wl-task-pill-label' }, pillLabel),
-        h(ChevronDownIcon, { size: 15, className: 'wl-task-pill-chevron' })),
+        // A dock anchored at the bottom opens upward (up arrow) and collapses downward (down arrow).
+        h(ChevronDownIcon, { size: 15, className: 'wl-task-pill-chevron', style: { transform: open ? 'rotate(0deg)' : 'rotate(180deg)' } })),
         open ? h('section', { id: 'wl-taskpanel', className: 'wl-taskpanel', role: 'status', 'aria-live': 'polite' },
           h('div', { className: 'wl-task-head' },
             running ? h('span', { className: 'wl-task-status-icon' }, h('span', { className: 'wl-spin' })) : statusIcon,

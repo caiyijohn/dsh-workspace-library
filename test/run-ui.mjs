@@ -329,6 +329,7 @@ await check('background import closes the dialog on acceptance, survives remount
     assert.ok(byClass(rt.tree, 'wl-taskpanel'), 'accepted task shows its dock, not a modal');
     assert.ok(!byClass(rt.tree, 'wl-overlay'), 'no blocking overlay while the job runs');
     assert.ok(textOf(byClass(rt.tree, 'wl-taskpill')).includes('后台处理中'));
+    assert.equal(byClass(rt.tree, 'wl-task-pill-chevron').props.style.transform, 'rotate(0deg)', 'expanded bottom dock points down to collapse');
 
     // The reader can keep searching while processing is underway.
     searchInput(rt.tree).props.onChange({ target: { value: 'Blueberry garden' } });
@@ -353,6 +354,7 @@ await check('background import closes the dialog on acceptance, survives remount
     await rt.mount();
     await rt.waitFor(() => byClass(rt.tree, 'wl-taskpill') && textOf(byClass(rt.tree, 'wl-taskpill')).includes('2/2'), 'recovered background task');
     assert.equal(byClass(rt.tree, 'wl-taskpanel'), undefined, 'recovered running task starts collapsed');
+    assert.equal(byClass(rt.tree, 'wl-task-pill-chevron').props.style.transform, 'rotate(180deg)', 'collapsed bottom dock points up to expand');
     assert.equal(byClass(rt.tree, 'wl-overlay'), undefined);
     assert.equal(rt.storage.get('dsh-workspace-library.import.active'), 'job-1');
     searchInput(rt.tree).props.onChange({ target: { value: 'Blueberry garden' } });
@@ -368,6 +370,7 @@ await check('background import closes the dialog on acceptance, survives remount
     byClass(rt.tree, 'wl-taskpill').props.onClick();
     await rt.advance(1);
     assert.ok(byClass(rt.tree, 'wl-taskpanel'));
+    assert.equal(byClass(rt.tree, 'wl-task-pill-chevron').props.style.transform, 'rotate(0deg)', 're-expanded dock returns to the down chevron');
     assert.equal(button(rt.tree, '正在更新知识库…').props.disabled, true);
     assert.equal(button(rt.tree, '关闭').props.disabled, undefined);
     assert.equal(byClass(rt.tree, 'wl-task-x').props.disabled, undefined);
