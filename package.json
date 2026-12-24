@@ -1,6 +1,6 @@
 {
   "name": "dsh-workspace-library",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "private": false,
   "license": "MIT",
   "author": "CaiCai",
@@ -16,7 +16,7 @@
     "access": "public"
   },
   "type": "module",
-  "description": "v2.2.1 local candidate. Workspace-global skills and knowledge base with a native DSH browser and unified local bilingual hybrid chat search, reranked with RRF weight tuning and same-document supplementary evidence windows. Adds literal query highlighting and lexical/semantic match badges, evidence caveats, a package-backed version badge, clickable local citations, verifiable evidence snapshots, symmetric numeric conflict tolerance, arithmetic screening, read-only index diagnostics, non-blocking background imports, and local rule-based bibliographic fields (title, authors, year, DOI). Suggested fields live in a separate editable overlay: manual corrections take precedence and can be reset without changing original PDFs, Markdown or vector indexes; missing or uncertain fields stay blank rather than guessed. Heuristic checks only; no paid API is called.",
+  "description": "v2.2.2 local candidate (removes the persistent post-recognition summary banner; progress, pending and error notices remain). Workspace-global skills and knowledge base with a native DSH browser and unified local bilingual hybrid chat search, reranked with RRF weight tuning and same-document supplementary evidence windows. Adds literal query highlighting and lexical/semantic match badges, evidence caveats, a package-backed version badge, clickable local citations, verifiable evidence snapshots, symmetric numeric conflict tolerance, arithmetic screening, read-only index diagnostics, non-blocking background imports, and local rule-based bibliographic fields (title, authors, year, DOI). Suggested fields live in a separate editable overlay: manual corrections take precedence and can be reset without changing original PDFs, Markdown or vector indexes; missing or uncertain fields stay blank rather than guessed. Heuristic checks only; no paid API is called.",
   "keywords": [
     "deepseek-harness",
     "dsh",

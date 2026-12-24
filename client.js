@@ -1791,24 +1791,27 @@ window.__ModuleLoader__.load({
       let metadataBar = null;
       if (metadataState && Number(metadataState.total || 0) > 0) {
         const pending = Number(metadataState.pending || 0);
-        const canRetry = Boolean(metadataState.error) || pending > 0;
-        let text = `本地书目信息已覆盖 ${formatNumber(metadataState.total)} 篇文献；识别有误可在文献详情中核对、修正或撤销。`;
-        if (metadataState.running) text = `正在本地识别书目信息：${formatNumber(metadataState.processed)} / ${formatNumber(metadataState.total)} 篇。只读取 PDF 印刷页，可继续浏览、搜索和切换页面。`;
-        else if (metadataState.error) text = `书目信息识别失败：${metadataState.error}。已保存的显示值和原始资料未受影响，可继续使用知识库。`;
-        else if (pending > 0) text = `还有 ${formatNumber(pending)} 篇文献等待本地书目识别。`;
-        const icon = metadataState.running ? h('span', { className: 'wl-spin' })
-          : metadataState.error ? h(InfoIcon, { size: 14 }) : h(CheckIcon, { size: 14 });
-        let action = null;
-        if (canRetry && !metadataState.running) {
-          action = h('button', {
-            type: 'button', className: 'wl-btn ghost', disabled: metadataStarting,
-            onClick: () => retryMetadata(Boolean(metadataState.error)),
-          }, metadataStarting ? h('span', { className: 'wl-spin' }) : null,
-            metadataStarting ? '正在识别…' : metadataState.error ? '重试识别' : '开始识别');
+        // A finished run needs no chrome: the recognised values are already in the
+        // cards, detail view and search. Keep a notice only while it is running,
+        // waiting to start, or reporting a failure that the reader can retry.
+        const hasNotice = Boolean(metadataState.running || metadataState.error || pending > 0);
+        if (hasNotice) {
+          let text = `还有 ${formatNumber(pending)} 篇文献等待本地书目识别。`;
+          if (metadataState.running) text = `正在本地识别书目信息：${formatNumber(metadataState.processed)} / ${formatNumber(metadataState.total)} 篇。只读取 PDF 印刷页，可继续浏览、搜索和切换页面。`;
+          else if (metadataState.error) text = `书目信息识别失败：${metadataState.error}。已保存的显示值和原始资料未受影响，可继续使用知识库。`;
+          const icon = metadataState.running ? h('span', { className: 'wl-spin' }) : h(InfoIcon, { size: 14 });
+          let action = null;
+          if (!metadataState.running) {
+            action = h('button', {
+              type: 'button', className: 'wl-btn ghost', disabled: metadataStarting,
+              onClick: () => retryMetadata(Boolean(metadataState.error)),
+            }, metadataStarting ? h('span', { className: 'wl-spin' }) : null,
+              metadataStarting ? '正在识别…' : metadataState.error ? '重试识别' : '开始识别');
+          }
+          metadataBar = h('div', {
+            className: `wl-metabanner${metadataState.error ? ' err' : ''}`, role: 'status', 'aria-live': 'polite',
+          }, icon, h('span', null, text), action);
         }
-        metadataBar = h('div', {
-          className: `wl-metabanner${metadataState.error ? ' err' : ''}`, role: 'status', 'aria-live': 'polite',
-        }, icon, h('span', null, text), action);
       }
 
       return h('div', { className: 'wl-root' }, h('div', { className: 'wl-shell' },

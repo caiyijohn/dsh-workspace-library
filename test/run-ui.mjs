@@ -522,7 +522,7 @@ await check('a hung start request times out, restores the dialog, and clears the
   } finally { await rt.unmount(); }
 });
 
-await check('bibliographic banner polls to completion without clearing the reader query, and a failed run retries explicitly', async () => {
+await check('bibliographic banner polls to completion without clearing the reader query, disappears on completion, and a failed run retries explicitly', async () => {
   let overviewCalls = 0;
   let statusCalls = 0;
   const before = {
@@ -559,8 +559,8 @@ await check('bibliographic banner polls to completion without clearing the reade
     await rt.waitFor(() => textOf(rt.tree).includes('识别后题名'), 'catalogue refresh after recognition');
     assert.ok(statusCalls >= 1);
     assert.equal(searchInput(rt.tree).props.value, '识别', 'poll completion does not clear the reader query');
-    assert.match(textOf(byClass(rt.tree, 'wl-metabanner')), /本地书目信息已覆盖 2 篇文献/u);
-    assert.ok(!byClass(rt.tree, 'wl-metabanner').props.className.includes('err'));
+    assert.equal(byClass(rt.tree, 'wl-metabanner'), undefined, 'the completion notice leaves no banner behind');
+    assert.ok(!textOf(rt.tree).includes('本地书目信息已覆盖'), 'the old completion sentence is not rendered in any other element');
     assert.equal(rt.error, null);
   } finally { await rt.unmount(); }
 
@@ -590,7 +590,8 @@ await check('bibliographic banner polls to completion without clearing the reade
     await retry.waitFor(() => textOf(retry.tree).includes('识别后题名'), 'retry completion');
     assert.equal(retried, 1);
     assert.deepEqual(runBody, { force: true }, 'an error retry asks the backend to rerun unresolved PDFs');
-    assert.match(textOf(byClass(retry.tree, 'wl-metabanner')), /本地书目信息已覆盖 2 篇文献/u);
+    assert.equal(byClass(retry.tree, 'wl-metabanner'), undefined, 'the success notice is removed after a retry succeeds');
+    assert.ok(!textOf(retry.tree).includes('本地书目信息已覆盖'));
     assert.equal(retry.error, null);
   } finally { await retry.unmount(); }
 });
