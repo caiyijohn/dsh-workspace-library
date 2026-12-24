@@ -360,14 +360,37 @@ await check('chat search: workspace_knowledge defaults to unified bilingual hybr
 
 await check('plugin entry: injects provider, tools and policy against a temp workspace root', async () => {
   const root = tempDir('plugin');
+  let injectedDependencies = null;
+  let installBrowserRoutes = null;
   const ctx = {
     skills: { registerProvider(create) { this.create = create; } },
     systemPrompt: { section(section) { this.section = section; } },
     tools: { list: [], register(tool) { this.list.push(tool); } },
+    inject(dependencies, callback) { injectedDependencies = dependencies; installBrowserRoutes = callback; },
   };
   plugin.apply(ctx, { root });
   assert.equal(plugin.name, 'workspace-library');
   assert.deepEqual(plugin.inject, ['tools', 'skills', 'systemPrompt']);
+  // Cold start: `apply` runs before webServer is published. Registration must
+  // be deferred through inject instead of silently seeing ctx.get=>undefined.
+  assert.deepEqual(injectedDependencies, ['webServer']);
+  assert.equal(typeof installBrowserRoutes, 'function');
+  const registeredRoutes = [];
+  const routeDisposers = [];
+  const effectDisposers = [];
+  installBrowserRoutes({
+    logger: console,
+    webServer: { register(route) { registeredRoutes.push(route); return () => { routeDisposers.push(route.path); }; } },
+    effect(starter) { const dispose = starter(); effectDisposers.push(dispose); return dispose; },
+  });
+  const routePaths = registeredRoutes.map((route) => route.path);
+  for (const path of ['/api/workspace-library/overview', '/api/workspace-library/runtime', '/api/workspace-library/search', '/api/workspace-library/document']) {
+    assert.equal(routePaths.includes(path), true, `deferred route missing: ${path}`);
+  }
+  assert.equal(effectDisposers.length, 1);
+  assert.equal(typeof effectDisposers[0], 'function');
+  effectDisposers[0]();
+  assert.equal(routeDisposers.length, registeredRoutes.length);
   assert.equal(typeof ctx.skills.create, 'function');
   assert.equal(ctx.tools.list.map((tool) => tool.name).sort().join(','), 'workspace_ingest,workspace_knowledge,workspace_skill');
   const ingestTool = ctx.tools.list.find((tool) => tool.name === 'workspace_ingest');

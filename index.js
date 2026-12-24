@@ -95,9 +95,24 @@ export function apply(ctx, config = {}) {
       return () => ingest.modelRuntime.dispose();
     }, 'workspace-library: local model lifecycles');
   }
-  const webServer = typeof ctx.get === 'function' ? ctx.get('webServer') : undefined;
-  if (webServer && typeof webServer.register === 'function') {
-    ctx.effect(() => registerKnowledgeBrowser(webServer, browser, ctx.logger), 'workspace-library: browser routes');
+  // `apply` can run before the optional webServer is published during a cold
+  // DSH start. Look it up once with ctx.get and the routes are lost forever:
+  // the client renders, but /api/workspace-library/* returns 404 until the
+  // plugin is manually reloaded. Let Cordis inject webServer when it becomes
+  // available (and re-run if the service is replaced), keeping tools usable
+  // in contexts without an HTTP server.
+  const attachBrowserRoutes = (scope) => {
+    scope.effect(() => registerKnowledgeBrowser(scope.webServer, browser, scope.logger ?? ctx.logger), 'workspace-library: browser routes');
+  };
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['webServer'], attachBrowserRoutes);
+  } else {
+    // Compatibility for lightweight test/embedding contexts predating
+    // ctx.inject which already provide an eager webServer.
+    const webServer = typeof ctx.get === 'function' ? ctx.get('webServer') : undefined;
+    if (webServer && typeof webServer.register === 'function' && typeof ctx.effect === 'function') {
+      ctx.effect(() => registerKnowledgeBrowser(webServer, browser, ctx.logger), 'workspace-library: browser routes');
+    }
   }
 
   // Host-global layer: visible to every preset and every session. The profile's

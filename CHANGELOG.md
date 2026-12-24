@@ -1,3 +1,14 @@
+## [2.0.1] - 2026-12-24 — 本地发布候选补丁（尚未公开推送、打标签或发布）
+
+### Fixed
+
+- 修复 DSH 冷启动后知识库无法自动加载：`index.js` 不再在 `apply` 时用 `ctx.get('webServer')` 抢跑注册一次；改用 `ctx.inject(['webServer'], scope => scope.effect(() => registerKnowledgeBrowser(...)))`，在 WebServer 服务发布后注册并在服务替换时重注册。此前冷启动时插件先于 WebServer 加载，拿到 `undefined` 后路由永久缺失，客户端可渲染但 `/api/workspace-library/*` 返回 404，只有手动禁用/启用插件重新加载才恢复。
+- 新增「插件先于 webServer 加载」的延迟注入回归：模拟 `ctx.inject` 保存回调、之后才提供服务，确认 overview/runtime/search/document 等路由全部注册且 disposer 清理完整。
+
+### Unchanged
+
+- 未改知识文档、缓存、证据 schema、索引、检索排序或配置；`workspace_knowledge` / `workspace_ingest` / `workspace_skill` 等非 HTTP 能力不依赖 WebServer，仍可先行注册。2.0.0 的高亮、徽标、证据提示与版本徽章保持。
+
 ## 1.19.0-rc.5 — 合金系别标识不误报缺数字
 
 - `matchEvidenceSpans` 不再把“7 系铝合金”里的系列编号当作待核对的独立数量；对照证据“7075 铝合金”不再误报缺数字或降级为 weak。
