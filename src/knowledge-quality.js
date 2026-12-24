@@ -388,6 +388,10 @@ export async function checkCitations({ answer, query = '', results, requestedMod
   const uniqueSources = new Set(citations.map((c) => c.source)).size;
   const arithmeticChecks = citations.flatMap((c) => c.arithmetic_check?.checks ?? []);
   const arithmeticWarnings = arithmeticChecks.filter((check) => check.status === 'mismatch');
+  // A missing number or a possibly reversed polarity is a match warning, not a
+  // harmless detail. Do not let a citation be downgraded to weak while the
+  // aggregate report still says that no review rule was triggered.
+  const matchWarnings = citations.filter((c) => c.match_warning);
   // cite_check normally audits claims that already carry [n] markers. A confident
   // answer with no markers at all would otherwise receive a zero-warning report,
   // which looks like a pass even though none of its statements was checked.
@@ -400,7 +404,7 @@ export async function checkCitations({ answer, query = '', results, requestedMod
   const uncitedWarning = noCitations && !abstentionDetected
     ? '回答没有可核对的 [n] 引用；cite_check 未审查任何陈述，因此不能视为通过。请补充可定位的引用，或若证据不足则明确说明缺项并弃答/请求限定。'
     : '';
-  const reviewNeeded = arithmeticWarnings.length > 0 || allConflicts.length > 0 || Boolean(uncitedWarning);
+  const reviewNeeded = arithmeticWarnings.length > 0 || allConflicts.length > 0 || matchWarnings.length > 0 || Boolean(uncitedWarning);
   return {
     action: 'cited', query, query_length: query.length, answer_chars: answer.length,
     requested_mode: requestedMode, returned_evidence: results.length,
@@ -421,7 +425,7 @@ export async function checkCitations({ answer, query = '', results, requestedMod
       guidance: uncitedWarning
         ? uncitedWarning
         : reviewNeeded
-        ? '规则触发只表示不能直接给出无条件结论：请核对原始来源/条件；对算术错误同时写出原文数值与正确复算或明确说明源文不自洽；对来源数值冲突并列来源，不擅自择一。证据仍不足时只说明缺项，不编造理由。'
+        ? '规则触发只表示不能直接给出无条件结论：请核对原始来源/条件；对数字缺失或肯定/否定方向不一致的警告，请对照匹配原句并补足限定，不能把相似当成已核实；对算术错误同时写出原文数值与正确复算或明确说明源文不自洽；对来源数值冲突并列来源，不擅自择一。证据仍不足时只说明缺项，不编造理由。'
         : '未触发算术/跨来源数值规则不等于事实已核实；仍需对照原文，关键证据缺失时明确拒答或请求限定。',
     },
     citations,

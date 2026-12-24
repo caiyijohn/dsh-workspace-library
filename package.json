@@ -1,89 +1,89 @@
 {
-    "name":  "dsh-workspace-library",
-    "version":  "1.19.0-rc.2",
-    "private":  false,
-    "license":  "MIT",
-    "author":  "CaiCai",
-    "repository":  {
-                       "type":  "git",
-                       "url":  "https://github.com/caiyijohn/dsh-workspace-library.git"
-                   },
-    "homepage":  "https://github.com/caiyijohn/dsh-workspace-library#readme",
-    "bugs":  {
-                 "url":  "https://github.com/caiyijohn/dsh-workspace-library/issues"
-             },
-    "publishConfig":  {
-                          "access":  "public"
-                      },
-    "type":  "module",
-    "description":  "Release candidate v1.19.0-rc.2. Workspace-global skills and knowledge base with a native DSH browser and unified local bilingual hybrid chat search, reranked with RRF weight tuning, same-document supplementary evidence windows, clickable local citations, verifiable evidence snapshots and arithmetic and cross-source numeric conflict screening. Includes import/document management, optional local read-only API, on-demand workers and import-only MinerU OCR. Heuristic checks only.",
-    "keywords":  [
-                     "deepseek-harness",
-                     "dsh",
-                     "dsh-bundle",
-                     "dsh-plugin",
-                     "knowledge-base",
-                     "agent-skills",
-                     "markdown",
-                     "local-first",
-                     "local-rag",
-                     "hybrid-search",
-                     "semantic-search",
-                     "reranking",
-                     "knowledge-management",
-                     "citation-check",
-                     "evidence-verification",
-                     "local-api",
-                     "index-diagnostics",
-                     "ocr",
-                     "citation-verification",
-                     "quality-guardrails"
-                 ],
-    "os":  [
-               "win32"
-           ],
-    "engines":  {
-                    "dsh":  "^0.3.0-rc.4"
-                },
-    "exports":  {
-                    ".":  "./index.js",
-                    "./client":  "./client.js",
-                    "./icon":  "./icon.svg",
-                    "./locale/*.json":  "./locale/*.json"
-                },
-    "scripts":  {
-                    "test":  "node test/run.mjs",
-                    "test:ingest":  "node test/run-ingest.mjs"
-                },
-    "files":  [
-                  "index.js",
-                  "client.js",
-                  "src",
-                  "scripts",
-                  "test",
-                  "py/*.py",
-                  "requirements.txt",
-                  "requirements-dml.txt",
-                  "requirements-nemotron.txt",
-                  "icon.svg",
-                  "locale",
-                  "cordis.patch.yml",
-                  "README.md",
-                  "CHANGELOG.md",
-                  "SECURITY.md",
-                  "THIRD_PARTY_NOTICES.md",
-                  "docs"
-              ],
-    "dsh":  {
-                "bundle":  {
-                               "patch":  "./cordis.patch.yml"
-                           },
-                "client":  {
-                               "platform":  "web",
-                               "immediately":  true,
-                               "inject":  [
-                                              "@deepseek-ai/dsh-client-ui-renderer"
-                                          ]
-                           }
-            }
+  "name": "dsh-workspace-library",
+  "version": "1.19.0-rc.3",
+  "private": false,
+  "license": "MIT",
+  "author": "CaiCai",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/caiyijohn/dsh-workspace-library.git"
+  },
+  "homepage": "https://github.com/caiyijohn/dsh-workspace-library#readme",
+  "bugs": {
+    "url": "https://github.com/caiyijohn/dsh-workspace-library/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "description": "Release candidate v1.19.0-rc.2. Workspace-global skills and knowledge base with a native DSH browser and unified local bilingual hybrid chat search, reranked with RRF weight tuning, same-document supplementary evidence windows, clickable local citations, verifiable evidence snapshots and arithmetic and cross-source numeric conflict screening. Includes import/document management, optional local read-only API, on-demand workers and import-only MinerU OCR. Heuristic checks only.",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-bundle",
+    "dsh-plugin",
+    "knowledge-base",
+    "agent-skills",
+    "markdown",
+    "local-first",
+    "local-rag",
+    "hybrid-search",
+    "semantic-search",
+    "reranking",
+    "knowledge-management",
+    "citation-check",
+    "evidence-verification",
+    "local-api",
+    "index-diagnostics",
+    "ocr",
+    "citation-verification",
+    "quality-guardrails"
+  ],
+  "os": [
+    "win32"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.4"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "scripts": {
+    "test": "node test/run.mjs",
+    "test:ingest": "node test/run-ingest.mjs"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "src",
+    "scripts",
+    "test",
+    "py/*.py",
+    "requirements.txt",
+    "requirements-dml.txt",
+    "requirements-nemotron.txt",
+    "icon.svg",
+    "locale",
+    "cordis.patch.yml",
+    "README.md",
+    "CHANGELOG.md",
+    "SECURITY.md",
+    "THIRD_PARTY_NOTICES.md",
+    "docs"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-renderer"
+      ]
+    }
+  }
 }

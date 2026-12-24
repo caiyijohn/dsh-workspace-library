@@ -1621,12 +1621,15 @@ await check('evidence sentence locator: exact quotes and line offsets, context s
   assert.deepEqual(wrongNumber.citations[0].evidence_match.missing_numbers, ['3500']);
   assert.equal(wrongNumber.citations[0].assessment, 'weak_or_unsupported');
   assert.match(wrongNumber.citations[0].match_warning, /3500/);
+  assert.equal(wrongNumber.trust_checks.status, 'manual_review_required');
+  assert.match(wrongNumber.trust_checks.guidance, /数字缺失/);
   const rightNumber = await checkCitations({
     answer: '活性破片的射速可调节至每分钟1200发。[1]', query: '活性破片的射速可调节至每分钟1200发', requestedMode: 'lexical', results: [result],
   });
   assert.equal(rightNumber.citations[0].evidence_match.numeric_consistent, true);
   assert.equal(rightNumber.citations[0].evidence_match.quote.includes('1200'), true);
   assert.equal(rightNumber.citations[0].assessment, 'strong_overlap');
+  assert.equal(rightNumber.trust_checks.status, 'no_rule_triggered');
   const fallback = await checkCitations({
     answer: '结论一[1]。', query: '结论一', requestedMode: 'lexical',
     results: [{ path: '测试/旧证据.md', snippet: '结论一' }],

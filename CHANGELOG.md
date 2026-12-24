@@ -1,3 +1,8 @@
+## 1.19.0-rc.3 — 数字与极性警告升级复核
+
+- `cite_check.trust_checks.status` 现在会把逐条引用的 `match_warning` 升级为 `manual_review_required`：匹配证据缺少陈述中的数字，或可能反转肯定/否定方向时，不再出现“单条降级为 weak、总状态仍为 no_rule_triggered”的矛盾。
+- 指导语增加数字缺失、条件或极性不一致时的人工核对要求；仍只作启发式筛查，不是事实或蕴含判断。
+- 核心回归 31 passed / 0 failed；独立 54 例审计 48 通过、6 个规则边界、0 个疑似缺陷。
 # Changelog
 
 本项目遵循 [Semantic Versioning](https://semver.org/)。1.8.0–1.14.0 是本地发布候选；1.15.0 起通过 [GitHub](https://github.com/caiyijohn/dsh-workspace-library) 公开发布源码和 Release 包。尚未发布到 npm registry 或 DSH 插件市场索引；更早版本仅用于追溯。
