@@ -163,7 +163,7 @@ export function checkArithmeticClaims(text) {
   };
 }
 
-const QUANTITY_UNITS = '(?:m\\/s|km\\/s|mm|cm|m|μm|µm|°C|℃|GPa|MPa|kPa|HRC|%|kg)';
+const QUANTITY_UNITS = '(?:m\\/s|km\\/s|g\\/cm(?:3|³)?|W\\/\\(?m[·・.]K\\)?|mm|cm|m|μm|µm|°C|℃|GPa|MPa|kPa|HRC|%|kg)';
 function quantities(text) {
   const s = String(text ?? '').normalize('NFKC');
   const found = [];
@@ -220,7 +220,7 @@ export function numericEvidenceConflicts(claim, source, results) {
 /** A deliberately small polarity screen, not a grammar or an entailment model. */
 function hasNegation(text) {
   const cleaned = norm(text)
-    .replace(/是否|能否|可否|有无|与否|否则|不仅|不但|不论|无论|不断|不久|不同|不少|不锈|不定形|无定形|无疑|无需质疑|非常/g, ' ');
+    .replace(/是否|能否|可否|有无|与否|否则|不错|不仅|不但|不论|无论|不断|不久|不同|不少|不锈|不定形|无定形|无疑|无需质疑|非常/g, ' ');
   return /(?:不会|不能|无法|未能|尚未|没有|没发现|未见|未发现|未检测到|未观察到|不存在|并非|不是|不具有|不具备|不得|不应|禁止|排除|避免|缺乏|缺少|不包含|不包括|不受|未受|[不未没无否勿非])/u.test(cleaned)
     || /\b(?:no|not|never|neither|nor|without|cannot|unable|fail(?:s|ed)?\s+to)\b|\b(?:can|do|does|did|is|are|was|were|will|would|could|should|has|have|had)n['’]?t\b/i.test(String(text ?? ''));
 }
