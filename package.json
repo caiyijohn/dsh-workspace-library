@@ -1,6 +1,6 @@
 {
     "name":  "dsh-workspace-library",
-    "version":  "1.19.0-rc.1",
+    "version":  "1.19.0-rc.2",
     "private":  false,
     "license":  "MIT",
     "author":  "CaiCai",
@@ -16,7 +16,7 @@
                           "access":  "public"
                       },
     "type":  "module",
-    "description":  "Release candidate v1.19.0-rc.1. Workspace-global skills and knowledge base with a native DSH browser and unified local bilingual hybrid chat search, reranked with RRF weight tuning, same-document supplementary evidence windows, clickable local citations, verifiable evidence snapshots and arithmetic and cross-source numeric conflict screening. Includes import/document management, optional local read-only API, on-demand workers and import-only MinerU OCR. Heuristic checks only.",
+    "description":  "Release candidate v1.19.0-rc.2. Workspace-global skills and knowledge base with a native DSH browser and unified local bilingual hybrid chat search, reranked with RRF weight tuning, same-document supplementary evidence windows, clickable local citations, verifiable evidence snapshots and arithmetic and cross-source numeric conflict screening. Includes import/document management, optional local read-only API, on-demand workers and import-only MinerU OCR. Heuristic checks only.",
     "keywords":  [
                      "deepseek-harness",
                      "dsh",

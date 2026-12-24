@@ -2,6 +2,12 @@
 
 本项目遵循 [Semantic Versioning](https://semver.org/)。1.8.0–1.14.0 是本地发布候选；1.15.0 起通过 [GitHub](https://github.com/caiyijohn/dsh-workspace-library) 公开发布源码和 Release 包。尚未发布到 npm registry 或 DSH 插件市场索引；更早版本仅用于追溯。
 
+## [1.19.0-rc.2] - 2026-12-24 — 发布候选，非正式发布
+
+### Fixed
+
+- `cite_check.trust_checks` 新增 `abstention_check`：当回答完全没有 `[n]` 可核对引用时，显式写有证据不足/无法确认/请求限定的弃答句仍不误报；看似确定的断言则标为 `manual_review_required` 并给出“未审查任何陈述”的警告，避免零引用被误读成通过。该判断仅基于措辞，不判断答案真伪或弃答是否必要。
+- 独立设计的 54 个质量守卫用例复跑 47 通过、7 未达预期、0 个疑似缺陷；余下 7 个为已记录规则边界/命名期望差异。核心测试扩展为 **31 passed / 0 failed**。
 ## [1.19.0-rc.1] - 2026-12-24 — 发布候选，非正式发布
 
 ### Added

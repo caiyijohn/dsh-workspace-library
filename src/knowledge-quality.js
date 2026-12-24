@@ -388,7 +388,19 @@ export async function checkCitations({ answer, query = '', results, requestedMod
   const uniqueSources = new Set(citations.map((c) => c.source)).size;
   const arithmeticChecks = citations.flatMap((c) => c.arithmetic_check?.checks ?? []);
   const arithmeticWarnings = arithmeticChecks.filter((check) => check.status === 'mismatch');
-  const reviewNeeded = arithmeticWarnings.length > 0 || allConflicts.length > 0;
+  // cite_check normally audits claims that already carry [n] markers. A confident
+  // answer with no markers at all would otherwise receive a zero-warning report,
+  // which looks like a pass even though none of its statements was checked.
+  // This is deliberately only a wording heuristic: it distinguishes an explicit
+  // evidence-gap/refusal statement from an apparently confident uncited answer;
+  // it cannot decide whether a refusal was warranted or whether a claim is true.
+  const noCitations = citations.length === 0;
+  const abstentionPattern = /(?:证据|资料|信息).{0,8}(?:不足|不够|有限)|(?:无法|不能).{0,4}(?:确认|确定|判断|核实|断言|回答)|不足以|缺少.{0,8}(?:证据|资料|信息)|(?:不知道|无法回答|不能回答)|请.{0,8}(?:补充|限定|明确|提供).{0,8}(?:信息|资料|范围|条件|问题)/u;
+  const abstentionDetected = noCitations && abstentionPattern.test(answer);
+  const uncitedWarning = noCitations && !abstentionDetected
+    ? '回答没有可核对的 [n] 引用；cite_check 未审查任何陈述，因此不能视为通过。请补充可定位的引用，或若证据不足则明确说明缺项并弃答/请求限定。'
+    : '';
+  const reviewNeeded = arithmeticWarnings.length > 0 || allConflicts.length > 0 || Boolean(uncitedWarning);
   return {
     action: 'cited', query, query_length: query.length, answer_chars: answer.length,
     requested_mode: requestedMode, returned_evidence: results.length,
@@ -399,8 +411,16 @@ export async function checkCitations({ answer, query = '', results, requestedMod
       schema: 'workspace-citation-trust-checks-v1',
       arithmetic: { checked: arithmeticChecks.length, mismatches: arithmeticWarnings.length, items: arithmeticChecks },
       numeric_source_conflicts: allConflicts,
+      abstention_check: {
+        citations_found: citations.length,
+        abstention_detected: abstentionDetected,
+        warning: uncitedWarning,
+        note: '仅用措辞区分显式弃答与无引用断言，不判断弃答是否必要或答案是否事实正确。',
+      },
       status: reviewNeeded ? 'manual_review_required' : 'no_rule_triggered',
-      guidance: reviewNeeded
+      guidance: uncitedWarning
+        ? uncitedWarning
+        : reviewNeeded
         ? '规则触发只表示不能直接给出无条件结论：请核对原始来源/条件；对算术错误同时写出原文数值与正确复算或明确说明源文不自洽；对来源数值冲突并列来源，不擅自择一。证据仍不足时只说明缺项，不编造理由。'
         : '未触发算术/跨来源数值规则不等于事实已核实；仍需对照原文，关键证据缺失时明确拒答或请求限定。',
     },
@@ -410,6 +430,7 @@ export async function checkCitations({ answer, query = '', results, requestedMod
       '优先在 evidence、evidence_context 与同文档补充证据的原始句中定位最匹配句段；返回 quote、行号及字符偏移，数字缺失或肯定/否定方向可能相反时会降级。',
       'strong/partial/weak 只是关键词重合与向量相似度的筛查，不是事实核验、蕴含判断或引用正确性的证明。',
       'citation_out_of_range 表示编号没有对应证据；被标为 weak 仍可能成立，请读取原文核对。',
+      '没有 [n] 引用的答案不会被判为通过：显式说明证据不足/请补充限定时可被识别为弃答；看似确定的无引用断言会触发人工复核。此判断仅基于措辞。',
       'trust_checks 仅复算显式百分比并提示同单位跨来源数值差异；可能误报，不能替代原文核对、统计判断或事实裁决。',
     ],
   };

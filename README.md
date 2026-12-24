@@ -2,7 +2,7 @@
 
 一个面向 **DeepSeek Harness（DSH）** 的本地优先插件：把全局技能、Markdown 知识库、文献导入和本地检索放在可配置的工作区中，并提供原生知识库浏览器。
 
-> 当前候选版本：**1.19.0-rc.1**（发布候选，非正式版；Windows / DSH `0.3.0-rc.4` 基线已验证，候选在 `0.3.0-rc.5` 的工具加载已检查，真实界面走查仍待完成）。源码与下载见 [GitHub 仓库](https://github.com/caiyijohn/dsh-workspace-library) 和 [Releases](https://github.com/caiyijohn/dsh-workspace-library/releases)。
+> 当前候选版本：**1.19.0-rc.2**（发布候选，非正式版；Windows / DSH `0.3.0-rc.4` 基线已验证，候选在 `0.3.0-rc.5` 的工具加载与可访问性级界面交互已验证，像素截图与完整鼠标走查仍待补）。源码与下载见 [GitHub 仓库](https://github.com/caiyijohn/dsh-workspace-library) 和 [Releases](https://github.com/caiyijohn/dsh-workspace-library/releases)。
 > 可选模型、Python 环境和用户知识库**不包含**在发布包中。本版本通过 GitHub 公开分享，尚未发布到 npm registry 或 DSH 插件市场索引。
 
 ## 它能做什么
@@ -15,7 +15,7 @@
 - **多种检索入口**：浏览器支持本地关键词、真实语义与混合检索；聊天工具默认共用中英双语的混合检索栈，并根据索引状态如实提示结果或降级。
 - **可点击本地引用**：`workspace_knowledge search` 与 `workspace_ingest search` 的每个命中直接附带 `点击定位原文` 的 DSH 本地 Markdown 链接（带 `#L行号`），在回答中复制它即可点击并在 DSH 右侧预览原文；裸 `[n]` 不会自动变成链接。
 - **引用核验与索引诊断**：`cite_check` 把回答里的数字引用重新映射到当前检索证据并显示关键词覆盖、语义相似度和越界编号；`diagnose` 只读检查向量索引一致性、陈旧或未索引文档、索引缺失与重复文本块。
-- **v1.19.0-rc.1 质量守卫（启发式，不是事实裁决）**：`cite_check.trust_checks` 复算同一句中可明确解析的“前值→后值，增大/降低百分比”，并提示同单位的跨来源数字差异。命中后必须人工核对：算术错误写明原文数值和正确复算或源文不自洽；来源差异并列归属；证据不足时说明缺项、请求限定或弃答，不得编造。规则可能误报或漏报，不能代替原文与条件核查。
+- **v1.19.0-rc.2 质量守卫（启发式，不是事实裁决）**：`cite_check.trust_checks` 复算同一句中可明确解析的“前值→后值，增大/降低百分比”，并提示同单位的跨来源数字差异。命中后必须人工核对：算术错误写明原文数值和正确复算或源文不自洽；来源差异并列归属；证据不足时说明缺项、请求限定或弃答，不得编造。规则可能误报或漏报，不能代替原文与条件核查。
 - **可校验证据快照（v1.18.0）**：检索引擎的有效命中附 `evidence`（`schema: "workspace-evidence-v1"`），保存稳定文档 ID、相对路径、原文与片段 SHA-256、块序号、起止行号及完整片段文本。核验可区分原件未变、文档改名或移动、原文已更新、证据片段已变、已删除和无效快照；不会拿当前正文悄悄替换旧证据。DSH 聊天工具仍返回摘要和可点击引用，完整证据对象供浏览器核验面板和独立本地接口使用。
 - **相邻上下文（v1.18.0）**：在保留主命中 `evidence` 不变的前提下，附同文档相邻的前后片段 `evidence_context`，每片都是独立可校验的快照。只追加结果上下文，不改变检索排序、分数、知识文档或向量索引。
 - **可选只读本地检索 MVP（v1.18.0）**：`scripts/standalone-search.mjs` 复用现有知识库与检索栈，只为本地客户端提供显式启动的只读接口，不是默认常驻服务，不提供写入或 LLM 问答。
@@ -197,3 +197,5 @@ npm run test:ingest
 - 安全模型与报告方式：[SECURITY.md](SECURITY.md)
 - 可选运行时：[docs/OPTIONAL_RUNTIME.md](docs/OPTIONAL_RUNTIME.md)
 - 发布检查表：[docs/PUBLISHING.md](docs/PUBLISHING.md)
+
+**v1.19.0-rc.2 弃答/无引用质量守卫（2026-12-24，Asia/Shanghai）：** `cite_check` 在 `citations_found=0` 时不再简单等同于“未触发规则”：显式证据不足、无法确认或请求补充限定的弃答句记录 `abstention_detected=true` 且不误报；看似确定的完全无引用断言会 `manual_review_required`，警告“cite_check 未审查任何陈述”。这只是措辞启发式，不证明答案正确、弃答必要或事实蕴含。独立 54 用例复跑 47 通过、7 边界、0 疑似缺陷；`test/run.mjs` **31 passed / 0 failed**。未推送、未打标签、未正式发布。

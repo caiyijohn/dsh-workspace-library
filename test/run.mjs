@@ -1635,6 +1635,26 @@ await check('evidence sentence locator: exact quotes and line offsets, context s
   assert.equal(fallback.citations[0].evidence_match.quote, '结论一');
 });
 
+await check('citation quality: distinguish explicit abstention from an apparently confident uncited answer', async () => {
+  const evidence = [{ path: '测试/材料.md', title: '测试', line: 2, snippet: '本报告仅统计了实验室耗材采购清单。' }];
+  const abstained = await checkCitations({
+    answer: '现有证据不足，无法确认该指标。', query: '该指标 数据', requestedMode: 'lexical', results: evidence,
+  });
+  assert.equal(abstained.citations_found, 0);
+  assert.equal(abstained.trust_checks.status, 'no_rule_triggered');
+  assert.equal(abstained.trust_checks.abstention_check.abstention_detected, true);
+  assert.equal(abstained.trust_checks.abstention_check.warning, '');
+  assert.match(abstained.trust_checks.guidance, /拒答/);
+  const uncited = await checkCitations({
+    answer: '该合金在 600℃ 下仍保持 900 MPa 的屈服强度。', query: '合金高温屈服强度', requestedMode: 'lexical', results: evidence,
+  });
+  assert.equal(uncited.citations_found, 0);
+  assert.equal(uncited.trust_checks.status, 'manual_review_required');
+  assert.equal(uncited.trust_checks.abstention_check.abstention_detected, false);
+  assert.match(uncited.trust_checks.abstention_check.warning, /未审查任何陈述/);
+  assert.match(uncited.trust_checks.guidance, /没有可核对/);
+});
+
 await check('trust guards: recompute explicit percentages and flag cross-source numeric disagreement', async () => {
   const wrong = checkArithmeticClaims('原文称孔径由 30.73 mm 增至 36.89 mm，增大 28.0%。');
   assert.equal(wrong.checked, 1);
