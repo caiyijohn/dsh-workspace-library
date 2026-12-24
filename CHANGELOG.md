@@ -1,3 +1,19 @@
+## [2.3.1] - 2026-12-24 — 本地修复候选：Windows 文件选择器中文乱码与文件列表为空
+
+在 v2.3.0 正式版基础上修复用户报告的一个导入入口问题：在「新增知识」点「选择文件…」时，原生对话框标题和筛选栏乱码，目标文件夹中的文件也看不到。本版是**本地修复候选，尚未推送、打标签或公开发布**；最新公开版本仍是 v2.3.0。不改知识库内容、覆盖层、缓存、向量索引或原始文件。
+
+### Fixed
+
+- **文件选择器中文与筛选器失效**：`scripts/pick-sources.ps1` 原为无 BOM 的 UTF-8，Windows PowerShell 5.1 按系统代码页（本机 GBK/ACP）读取，导致标题、提示和筛选标签乱码；筛选字符串的 `|` 分隔符被多字节字符吞掉，WinForms 文件类型筛选异常，列表为空且没有可用的「所有文件」。脚本现在带 UTF-8 BOM（`EF BB BF`）、正文与筛选类型不变，PowerShell 5.1 正确解析四个筛选段：`支持的文献`（pdf/docx/pptx/xlsx/xlsm/html/htm/csv/tsv/txt/md）与 `所有文件`（`*.*`）。脚本每次点选都会重新读取，修复对当前运行中的 DSH 会话即时生效，无需重启。
+- **选择器错误输出乱码**：`src/source-picker.js` 新增 `decodePickerStderr`，按 UTF-16LE BOM → 严格 UTF-8 → GB18030 → Windows-1252 回退解码 PowerShell 5.1 的 stderr；失败提示（例如用户取消或选择器未完成）不再表现为乱码。仅影响错误提示，不改变选择器结果、起始目录、取消行为或导入流程。
+
+### Verification
+
+- 回归测试新增：读取脚本原始字节断言 UTF-8 BOM；PowerShell 5.1 解析 0 错误；标题/说明/筛选中文精确；筛选字符串真实 `split('|')` 为四段且覆盖全部支持扩展名；GBK stderr 正确解码且无替换字符。
+- Windows PowerShell 5.1 实测：WinForms 接受修复后的标题与筛选器；`D:\文献\安安文献` 中匹配支持类型的目标文件为 60 个。修复前复现了乱码标题、失效筛选与 WinForms 无效 Filter 报错。
+- 活动源码：核心 `test/run.mjs` **42 passed / 0 failed**、UI 真实 client 状态机 `test/run-ui.mjs` **8 passed / 0 failed**、分类 `test/run-classification.mjs` **3 passed / 0 failed**、真实 Python worker `test/run-ingest.mjs` **8 passed / 0 failed / 0 skipped**。release 镜像与解包 tarball 复测结果、大小、SHA-256 和本地提交见 `_evidence/candidate-v2.3.1/validation.md`。
+- **验证边界**：修复后的原生选择器由脚本解析、字节和枚举测试验证；未完成修复后真实窗口的逐步鼠标/截图目视验收，需要用户在界面点一次确认显示与选文件。未做干净安装/冷启动验收。不把本候选称为已公开发布。
+
 ## [2.3.0] - 2026-12-24 — 正式发布：后台导入、本地书目信息与文献分类管理
 
 用户实测本地 2.2.4 未发现问题后，批准升级为 **2.3.0 正式版**并公开发布。这是 2.1.0 之后的首个 MINOR 正式版，汇总全部 2.2.x 已交付改进；不发布到 npm registry 或 DSH 插件市场索引，不调用付费 API。

@@ -1,4 +1,4 @@
-param(
+﻿param(
   [ValidateSet('Files', 'Folder')]
   [string]$Mode = 'Files',
   [Parameter(Mandatory = $true)]

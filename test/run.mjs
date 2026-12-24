@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,6 +25,7 @@ const { KnowledgeBrowser, registerKnowledgeBrowser, runtimeFromStatus, failedRun
 const { DocumentManager } = await import(pathToFileURL(path.join(pluginDir, 'src', 'document-manager.js')).href);
 const { EmbeddingIndex, selectBalancedShortlist, chunkMarkdown } = await import(pathToFileURL(path.join(pluginDir, 'src', 'embedding-index.js')).href);
 const { IngestService } = await import(pathToFileURL(path.join(pluginDir, 'src', 'ingest-service.js')).href);
+const { SourcePicker, decodePickerStderr } = await import(pathToFileURL(path.join(pluginDir, 'src', 'source-picker.js')).href);
 const { pythonWorkerEnv } = await import(pathToFileURL(path.join(pluginDir, 'src', 'worker-env.js')).href);
 const { expandQuery } = await import(pathToFileURL(path.join(pluginDir, 'src', 'query-expansion.js')).href);
 const { buildBrowserCache } = await import(pathToFileURL(path.join(pluginDir, 'scripts', 'build-knowledge-browser-cache.mjs')).href);
@@ -1309,6 +1311,63 @@ await check('embedding index: supporting evidence adds dense same-document windo
   assert.equal(service.embedding.supportingEvidenceWindows, 2);
   assert.equal(service.embedding.supportingEvidenceScope, 3);
   assert.throws(() => new IngestService(knowledge, { workspaceRoot: root, packageDir: pluginDir, reranker: { supportingWindows: 4 } }), /supportingWindows/);
+});
+
+await check('source picker: dialog script keeps UTF-8 BOM, readable labels, and valid file filters under Windows PowerShell 5.1', async () => {
+  const scriptPath = path.join(pluginDir, 'scripts', 'pick-sources.ps1');
+  const bytes = fs.readFileSync(scriptPath);
+  // Windows PowerShell 5.1 treats a BOM-less .ps1 as the ANSI code page (GBK
+  // on Chinese Windows). That garbled the dialog title AND swallowed `|`
+  // separators in Filter, leaving a pattern that matched no files.
+  assert.deepEqual([...bytes.subarray(0, 3)], [0xef, 0xbb, 0xbf]);
+  const script = bytes.toString('utf8').replace(/^\uFEFF/, '');
+  assert.ok(script.includes("$dialog.Title = '选择要加入知识库的文献（可多选）'"));
+  assert.ok(script.includes("$dialog.Description = '选择要加入知识库的文献文件夹（会递归读取其中支持的文档）'"));
+  const filter = script.match(/\$dialog\.Filter = '([^']+)'/)?.[1];
+  assert.ok(filter);
+  const parts = filter.split('|');
+  assert.equal(parts.length, 4);
+  assert.equal(parts[0], '支持的文献');
+  assert.equal(parts[2], '所有文件');
+  assert.equal(parts[3], '*.*');
+  for (const extension of ['pdf', 'docx', 'pptx', 'xlsx', 'xlsm', 'html', 'htm', 'csv', 'tsv', 'txt', 'md']) {
+    assert.ok(parts[1].split(';').includes(`*.${extension}`), `missing *.${extension}`);
+  }
+});
+
+await check('source picker: PowerShell stderr decodes to readable Chinese and failed picks keep the reason', async () => {
+  const gbk = Buffer.from([0xca, 0xb9, 0xd3, 0xc3]); // “使用” in GBK
+  assert.equal(decodePickerStderr(gbk), '使用');
+  assert.equal(decodePickerStderr(Buffer.from('测试错误', 'utf8')), '测试错误');
+  assert.equal(decodePickerStderr(Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('测试错误', 'utf16le')])), '测试错误');
+  const root = tempDir('picker');
+  fs.mkdirSync(path.join(root, 'DSHKnowledge', 'knowledge'), { recursive: true });
+  const seen = [];
+  const picker = new SourcePicker({
+    workspaceRoot: root,
+    runner(command, args, options) {
+      seen.push({ command, args, options });
+      const child = new EventEmitter();
+      const dataHandlers = [];
+      child.stderr = { on(event, handler) { if (event === 'data') dataHandlers.push(handler); } };
+      child.kill = () => {};
+      process.nextTick(() => {
+        // GBK bytes for “文件选择器失败”: Windows PowerShell 5.1's native
+        // stderr encoding. A UTF-8-only decode used to show replacement glyphs.
+        for (const handler of dataHandlers) handler(Buffer.from([0xce, 0xc4, 0xbc, 0xfe, 0xd1, 0xa1, 0xd4, 0xf1, 0xc6, 0xf7, 0xca, 0xa7, 0xb0, 0xdc]));
+        child.emit('close', 1);
+      });
+      return child;
+    },
+  });
+  await assert.rejects(() => picker.pick('files'), (error) => {
+    assert.match(error.message, /^文件选择器未正常完成：文件选择器失败/);
+    assert.equal(error.message.includes('\uFFFD'), false);
+    return true;
+  });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].command, 'powershell.exe');
+  assert.deepEqual(seen[0].args.slice(seen[0].args.indexOf('-Mode'), seen[0].args.indexOf('-Mode') + 2), ['-Mode', 'Files']);
 });
 
 await check('knowledge browser: local import job reports progress and indexes only when documents changed', async () => {
