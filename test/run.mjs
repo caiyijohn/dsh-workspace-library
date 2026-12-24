@@ -1528,6 +1528,16 @@ await check('citation quality: numeric citations are mapped to claims, ignore co
   const linkedClaims = extractCitedClaims(linked);
   assert.deepEqual(linkedClaims.map((item) => item.source), [1, 2, 3, 1, 2]);
   assert.deepEqual(linkedClaims.map((item) => item.claim), ['结论一', '结论二', '结论二', '引用范围', '引用范围']);
+  const attribution = extractCitedClaims('文献[1]表明，抗拉强度由 100 MPa 增至 300 MPa，增长了 300%。');
+  assert.equal(attribution.length, 1);
+  assert.equal(attribution[0].claim, '文献表明,抗拉强度由 100 MPa 增至 300 MPa,增长了 300%。');
+  const attributionCheck = await checkCitations({
+    answer: '文献[1]表明，抗拉强度由 100 MPa 增至 300 MPa，增长了 300%。', query: '抗拉强度', requestedMode: 'lexical',
+    results: [{ path: 'a.md', title: '甲', line: 5, snippet: '文献表明，抗拉强度由 100 MPa 增至 300 MPa，增长了 200%。' }],
+  });
+  assert.equal(attributionCheck.citations[0].arithmetic_check.checks.length, 1);
+  assert.equal(attributionCheck.citations[0].arithmetic_check.checks[0].status, 'mismatch');
+  assert.equal(attributionCheck.trust_checks.status, 'manual_review_required');
   const results = [
     { path: '测试/证据一.md', title: '证据一', line: 3, snippet: '结论一 说明对象的主要性能与实验结果。' },
     { path: '测试/证据二.md', title: '证据二', line: 8, snippet: '无关的天气记录。' },

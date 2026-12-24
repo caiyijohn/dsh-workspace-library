@@ -35,7 +35,13 @@ export function extractCitedClaims(answer) {
     // citation-only line or adjacent [1][2] attached to the same claim.
     const before = visible.slice(cursor, match.index).replace(/^[\s。！？!?;；，,、:：>*#+–—-]+/u, '').trim();
     cursor = match.index + match[0].length;
-    const claim = /[\p{L}\p{N}]/u.test(before) ? before : previousClaim;
+    let claim = /[\p{L}\p{N}]/u.test(before) ? before : previousClaim;
+    // “文献[1]表明，……” is an inline attribution, not a claim that the
+    // source is merely called “文献”. Keep the clause that follows the
+    // citation so numbers and arithmetic in that clause are actually checked.
+    const attributionTail = visible.slice(match.index + match[0].length)
+      .match(/^\s*(?:等)?(?:研究|结果|数据|报道|报告)?\s*(?:表明|显示|指出|说明|认为|发现|报告|称|提出|证明|证实|强调|提醒|介绍)(?:[，,、：:]|\s)[^\n。！？!?]*[。！？!?]?/u);
+    if (attributionTail) claim = `${before}${attributionTail[0]}`;
     if (!/[\p{L}\p{N}]/u.test(claim)) continue;
     previousClaim = claim;
     const matches = [match];

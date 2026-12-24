@@ -1,3 +1,7 @@
+## 1.19.0-rc.4 — 行内引用句式覆盖
+
+- 修复 `extractCitedClaims`：`文献[1]表明，…` 这类常见行内归属句，会把引用后的整句纳入待核陈述，不再只抽取“文献”二字而漏掉后续数字、比例与结论。
+- 核心回归 31 passed / 0 failed；独立54例审计 49 通过、5 个规则边界、0 个疑似缺陷。
 ## 1.19.0-rc.3 — 数字与极性警告升级复核
 
 - `cite_check.trust_checks.status` 现在会把逐条引用的 `match_warning` 升级为 `manual_review_required`：匹配证据缺少陈述中的数字，或可能反转肯定/否定方向时，不再出现“单条降级为 weak、总状态仍为 no_rule_triggered”的矛盾。
