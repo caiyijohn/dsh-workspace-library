@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-安全修复只保证应用于最新发布版本；当前最新公开版本为 **2.3.1**。
+安全修复只保证应用于最新发布版本；当前最新公开版本为 **2.4.0**。
 
 ## Reporting a vulnerability
 
