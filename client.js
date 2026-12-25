@@ -192,6 +192,12 @@ window.__ModuleLoader__.load({
 .wl-auto-reasons ul{margin:0;padding-left:18px}
 .wl-auto-reasons p{margin:5px 0 0;word-break:break-word}
 .wl-auto-suggest{margin:10px 0 0;padding:10px 12px;border-radius:10px;border:1px dashed color-mix(in srgb,var(--wl-accent2) 45%,var(--wl-line));font-size:11.5px;line-height:1.7;color:var(--wl-text);display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.wl-auto-suggest-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-left:auto}
+.wl-auto-suggest-actions .wl-btn{height:32px;padding:0 11px;font-size:11.5px;line-height:1;border-radius:9px}
+.wl-classify-panel .wl-manage-row{gap:8px}
+.wl-classify-panel .wl-manage-row .wl-select{flex:1 1 320px;min-width:0;max-width:none;height:36px}
+.wl-classify-panel .wl-manage-row .wl-btn{flex:none;height:36px;min-height:36px;padding:0 12px;font-size:12px;line-height:1;border-radius:10px}
+.wl-classify-panel .wl-manage-row .wl-btn.primary{box-shadow:0 3px 9px rgba(59,80,215,.18)}
 .wl-classify-panel .wl-msg{margin:9px 0 0}
 `;
 
@@ -797,21 +803,33 @@ window.__ModuleLoader__.load({
         ? auto.signals.keyword.top[0].matched : (Array.isArray(auto?.signals?.keyword?.terms) ? auto.signals.keyword.terms : []);
       const busy = saving || resetting;
       const dirty = (target || '') !== current;
-      const apply = async () => {
-        if (busy || !dirty) return;
+      const canConfirmAuto = classification.origin === 'auto' && !dirty;
+      const assign = async (nextTarget, mode = 'apply') => {
+        if (busy) return;
+        const desired = nextTarget === undefined ? target : nextTarget;
+        const confirmingAuto = mode === 'confirm-auto';
+        const confirmingSuggestion = mode === 'confirm-suggestion';
+        if (mode === 'apply' && !dirty) return;
+        if (confirmingSuggestion && !suggestedCategory) return;
         setSaving(true); setError(''); setMessage('');
         try {
           const result = await request('/classification-assign', {
             method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ id: detail.id, categoryId: target || null }),
+            body: JSON.stringify({ id: detail.id, categoryId: desired || null }),
           });
           if (!result?.document || !result?.overview) throw new Error('服务未返回更新后的分类');
           setTarget(result.document.category || '');
-          setMessage('已更新归类。领域标签、筛选、卡片和检索结果现在使用同一套显示值；原始文件、Markdown 和向量索引没有改写。');
+          setMessage(confirmingAuto
+            ? '已核对并确认此分类为人工确认归类。之后重新运行自动识别也会保留你的确认；如改变主意，可点“撤销分类修改”恢复自动结果。'
+            : confirmingSuggestion
+            ? '已确认采用本地建议分类，并作为人工确认归类保存；如改变主意，可点“撤销分类修改”恢复识别建议。'
+            : '已更新归类。领域标签、筛选、卡片和检索结果现在使用同一套显示值；原始文件、Markdown 和向量索引没有改写。');
           if (typeof onChanged === 'function') onChanged(result.document, result.overview);
         } catch (err) { setError(err.message || String(err)); }
         finally { setSaving(false); }
       };
+      const apply = () => assign(target, canConfirmAuto ? 'confirm-auto' : 'apply');
+      const confirmSuggestion = () => assign(suggestedId, 'confirm-suggestion');
       const reset = async () => {
         if (busy) return;
         setResetting(true); setError(''); setMessage('');
@@ -851,14 +869,18 @@ window.__ModuleLoader__.load({
           },
           h('option', { value: '' }, '未分类（仅保留在文献集合）'),
           categories.map((item) => h('option', { key: item.id, value: item.id }, `${item.name}（${Number(item.count || 0)} 篇）`))),
-          h('button', { type: 'button', className: 'wl-btn primary', onClick: apply, disabled: busy || !dirty },
-            saving ? h('span', { className: 'wl-spin' }) : null, saving ? '正在应用…' : '应用分类'),
+          h('button', { type: 'button', className: 'wl-btn primary wl-classify-apply', onClick: apply, disabled: busy || (!dirty && !canConfirmAuto) },
+            saving ? h('span', { className: 'wl-spin' }) : null,
+            saving ? (canConfirmAuto ? '正在确认…' : '正在应用…') : (canConfirmAuto ? '核对无误，确认分类' : '应用分类')),
           classification.origin === 'manual' || classification.origin === 'auto' ? h('button', { type: 'button', className: 'wl-btn ghost', onClick: reset, disabled: busy },
             resetting ? h('span', { className: 'wl-spin' }) : null, resetting ? '正在撤销…' : (classification.origin === 'auto' ? '撤销自动归类' : '撤销分类修改')) : null),
         h('div', { className: statusClass }, statusText),
         showSuggestion ? h('div', { className: 'wl-auto-suggest' },
           h('span', null, `本地识别建议归入「${suggestedCategory.name}」。这只是候选，尚未作为确定分类显示；请核对后再确认。`),
-          target !== suggestedId ? h('button', { type: 'button', className: 'wl-btn ghost', onClick: () => { setTarget(suggestedId); setError(''); setMessage('已填入识别建议，请核对后点“应用分类”人工确认。'); } }, '填入建议分类') : null) : null,
+          h('div', { className: 'wl-auto-suggest-actions' },
+            target !== suggestedId ? h('button', { type: 'button', className: 'wl-btn ghost', onClick: () => { setTarget(suggestedId); setError(''); setMessage('已填入识别建议，请核对后点“应用分类”人工确认。'); } }, '填入建议分类') : null,
+            h('button', { type: 'button', className: 'wl-btn primary wl-confirm-suggestion', onClick: confirmSuggestion, disabled: busy },
+              saving ? h('span', { className: 'wl-spin' }) : null, saving ? '正在确认…' : '确认采用建议'))) : null,
         autoReasons.length || autoMatched.length ? h('div', { className: 'wl-auto-reasons' },
           h('strong', null, auto?.dismissed ? '上次本地自动识别的依据（已撤销，不再自动采用）' : '最近一次本地自动识别依据'),
           autoReasons.length ? h('ul', null, autoReasons.map((reason, index) => h('li', { key: index }, reason))) : null,

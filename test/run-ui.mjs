@@ -1106,7 +1106,23 @@ await check('classification manager creates, renames, rejects duplicates, merges
   } finally { await rt.unmount(); }
 });
 
-await check('automatic classification shows accepted and suggested badges, lets a human revoke an automatic decision, and adopts a suggestion only through manual confirmation', async () => {
+await check('classification editor sizing keeps full category titles visible and the action buttons at the select control height', async () => {
+  const rule = (selector) => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const match = code.match(new RegExp(escaped + '\\{([^}]*)\\}'));
+    assert.ok(match, `missing CSS rule: ${selector}`);
+    return match[1];
+  };
+  const select = rule('.wl-classify-panel .wl-manage-row .wl-select');
+  assert.ok(select.includes('max-width:none'), 'classification select is no longer capped at the narrow global max-width');
+  assert.ok(/flex:1 1 \d+px/.test(select), 'classification select shares the available row width so long category names fit');
+  assert.ok(select.includes('height:36px'), 'classification select has an explicit shared control height');
+  const button = rule('.wl-classify-panel .wl-manage-row .wl-btn');
+  assert.ok(button.includes('height:36px') && button.includes('line-height:1'), 'action buttons match the select height instead of inheriting tall padding');
+  assert.ok(button.includes('flex:none'), 'the buttons keep their intrinsic width while the select expands');
+});
+
+await check('automatic classification shows accepted and suggested badges, lets a human confirm or revoke an automatic decision, and adopts a suggestion only through manual confirmation', async () => {
   const catA = { id: 'cat-auto-a', name: '反应材料与冲击引发', shortName: '反应材料与冲击引发', count: 0, custom: true, legacy: false };
   const catB = { id: 'cat-auto-b', name: '02_弹药与战斗部', shortName: '弹药与战斗部', count: 0, custom: false, legacy: true };
   const categories = [catA, catB];
@@ -1241,6 +1257,24 @@ await check('automatic classification shows accepted and suggested badges, lets 
     assert.ok(textOf(panel()).includes('全文内容向量复核达到门槛'));
     assert.ok(button(rt.tree, '撤销自动归类'));
     assert.equal(button(rt.tree, '撤销分类修改'), undefined);
+    // The accepted result is marked 待核对. The detail panel must offer a
+    // prominent explicit confirmation, not only a disabled 应用分类 button.
+    assert.ok(button(rt.tree, '核对无误，确认分类'), 'an automatic accepted result has a visible confirmation button');
+    assert.equal(button(rt.tree, '应用分类'), undefined);
+    button(rt.tree, '核对无误，确认分类').props.onClick();
+    await rt.waitFor(() => textOf(panel()).includes('已核对并确认此分类为人工确认归类'), 'explicit confirmation of an automatic category');
+    assert.deepEqual(mutations.at(-1), { path: '/classification-assign', body: { id: '文献/auto-accepted.md', categoryId: catA.id } });
+    assert.ok(textOf(panel()).includes('已人工归类 · 用于领域标签、筛选和卡片显示；可撤销'));
+    assert.ok(button(rt.tree, '撤销分类修改'));
+    assert.equal(button(rt.tree, '核对无误，确认分类'), undefined);
+    assert.equal(button(rt.tree, '撤销自动归类'), undefined);
+    assert.equal(allByClass(cardByTitle('自动接受文献'), 'wl-auto-badge').length, 0, 'confirmed classification no longer asks for review');
+    button(rt.tree, '撤销分类修改').props.onClick();
+    await rt.waitFor(() => textOf(panel()).includes('已撤销本页人工归类，恢复为本地自动识别结果'), 'restore the automatic result after undoing confirmation');
+    assert.ok(button(rt.tree, '核对无误，确认分类'), 'the restored automatic result can be confirmed again');
+    assert.ok(button(rt.tree, '撤销自动归类'));
+    assert.equal(button(rt.tree, '撤销分类修改'), undefined);
+    assert.ok(textOf(cardByTitle('自动接受文献')).includes('自动归类 · 待核对'));
     button(rt.tree, '撤销自动归类').props.onClick();
     await rt.waitFor(() => textOf(panel()).includes('已撤销自动归类，保留为未分类；没有改动原文、目录或向量'), 'automatic classification revocation');
     assert.deepEqual(mutations.at(-1), { path: '/classification-reset', body: { id: '文献/auto-accepted.md' } });
@@ -1269,7 +1303,10 @@ await check('automatic classification shows accepted and suggested badges, lets 
     assert.equal(byId(rt.tree, 'wl-classify-target').props.value, catB.id);
     assert.ok(textOf(panel()).includes('已填入识别建议，请核对后点“应用分类”人工确认。'));
     assert.equal(button(rt.tree, '应用分类').props.disabled, false);
-    assert.equal(mutations.filter((item) => item.path === '/classification-assign').length, 0, 'filling a suggestion must not save or auto-apply it');
+    const assignsBeforeSuggestion = mutations.filter((item) => item.path === '/classification-assign').length;
+    assert.equal(assignsBeforeSuggestion, 1, 'only the earlier automatic-confirmation click has written an assignment');
+    assert.ok(button(rt.tree, '确认采用建议'), 'a suggestion also has a direct confirmation action');
+    assert.equal(mutations.filter((item) => item.path === '/classification-assign').length, assignsBeforeSuggestion, 'filling a suggestion must not save or auto-apply it');
     assert.ok(textOf(cardByTitle('仅有建议文献')).includes('建议：弹药与战斗部 · 待确认'));
     button(rt.tree, '应用分类').props.onClick();
     await rt.waitFor(() => textOf(panel()).includes('已更新归类。'), 'manual confirmation of suggestion');
@@ -1288,6 +1325,19 @@ await check('automatic classification shows accepted and suggested badges, lets 
     assert.equal(byId(rt.tree, 'wl-classify-target').props.value, '');
     assert.ok(textOf(panel()).includes('未自动归类 · 两条信号未同时过门槛，只保留候选，等待人工确认'));
     assert.ok(button(rt.tree, '填入建议分类'));
+    assert.ok(textOf(cardByTitle('仅有建议文献')).includes('建议：弹药与战斗部 · 待确认'));
+    // A reader who does not want to edit first can confirm the suggestion in
+    // one click. It is still a manual assignment, never an implicit adoption.
+    assert.ok(button(rt.tree, '确认采用建议').props.disabled === false);
+    button(rt.tree, '确认采用建议').props.onClick();
+    await rt.waitFor(() => textOf(panel()).includes('已确认采用本地建议分类，并作为人工确认归类保存'), 'one-click manual confirmation of a suggestion');
+    assert.deepEqual(mutations.at(-1), { path: '/classification-assign', body: { id: '文献/root-suggested.md', categoryId: catB.id } });
+    assert.ok(textOf(panel()).includes('已人工归类 · 用于领域标签、筛选和卡片显示；可撤销'));
+    assert.ok(button(rt.tree, '撤销分类修改'));
+    assert.ok(!textOf(cardByTitle('仅有建议文献')).includes('建议：'));
+    button(rt.tree, '撤销分类修改').props.onClick();
+    await rt.waitFor(() => textOf(panel()).includes('已撤销本页人工归类，恢复为原有目录、迁移后的归类或未分类。'), 'undo one-click suggestion confirmation');
+    assert.ok(button(rt.tree, '确认采用建议'), 'the suggestion is available again after undo');
     assert.ok(textOf(cardByTitle('仅有建议文献')).includes('建议：弹药与战斗部 · 待确认'));
     assert.equal(rt.error, null);
   } finally { await rt.unmount(); }
