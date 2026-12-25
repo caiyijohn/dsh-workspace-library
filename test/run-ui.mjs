@@ -947,7 +947,7 @@ await check('classification manager creates, renames, rejects duplicates, merges
         ? { categoryId: target.id, categoryName: target.name, domain: categoryDomain(target), origin: 'manual' }
         : { categoryId: null, categoryName: null, domain: '未分类', origin: 'manual' });
       overviewVersion += 1;
-      return jsonResponse(200, { ok: true, document: detailFor(doc.id), overview: snapshot() });
+      return jsonResponse(200, { ok: true, document: detailFor(entry.body.id), overview: snapshot() });
     },
     '/classification-reset': (entry) => {
       mutations.push({ path: entry.path, body: entry.body });
@@ -1104,6 +1104,264 @@ await check('classification manager creates, renames, rejects duplicates, merges
     assert.equal(allByClass(rt.tree, 'wl-card').length, 3);
     assert.equal(rt.error, null);
   } finally { await rt.unmount(); }
+});
+
+await check('automatic classification shows accepted and suggested badges, lets a human revoke an automatic decision, and adopts a suggestion only through manual confirmation', async () => {
+  const catA = { id: 'cat-auto-a', name: '反应材料与冲击引发', shortName: '反应材料与冲击引发', count: 0, custom: true, legacy: false };
+  const catB = { id: 'cat-auto-b', name: '02_弹药与战斗部', shortName: '弹药与战斗部', count: 0, custom: false, legacy: true };
+  const categories = [catA, catB];
+  const autoEvidence = (status, targetId, suggestedId, confidence, keywordGap, contentConfidence) => ({
+    status, categoryId: targetId, suggestedCategoryId: suggestedId,
+    confidence, margin: 0.31, tier: status === 'accepted' ? 'strong' : 'weak',
+    top: [{ categoryId: suggestedId, name: suggestedId === catA.id ? catA.name : catB.name, probability: confidence }],
+    signals: {
+      keyword: {
+        available: true, gap: keywordGap, source: 'author',
+        top: [{ categoryId: suggestedId, name: suggestedId === catA.id ? catA.name : catB.name, score: 0.9, matched: ['冲击波', '爆轰'] }],
+        terms: ['冲击波', '爆轰'],
+      },
+      content: { available: true, confidence: contentConfidence, margin: 0.22 },
+    },
+    reasons: ['作者关键词首选「' + (suggestedId === catA.id ? catA.name : catB.name) + '」', '全文内容向量复核达到门槛'],
+    ruleVersion: 'local-auto-0.1', modelVersion: 'test-dual-signal-1.0', autoAt: '2026-12-25T04:10:00Z',
+  });
+  const acceptedAuto = autoEvidence('accepted', catA.id, catA.id, 0.96, 0.71, 0.97);
+  const suggestedAuto = autoEvidence('abstained', null, catB.id, 0.72, 0.21, 0.74);
+  const docs = new Map([
+    ['文献/auto-accepted.md', {
+      title: '自动接受文献', category: catA.id, origin: 'auto', domain: catA.shortName, auto: acceptedAuto,
+    }],
+    ['文献/root-suggested.md', {
+      title: '仅有建议文献', category: null, origin: 'none', domain: '未分类', auto: suggestedAuto,
+    }],
+  ]);
+  let version = 0;
+  const mutations = [];
+  const clone = (value) => JSON.parse(JSON.stringify(value));
+  const categoryFor = (id) => categories.find((item) => item.id === id) || null;
+  const snapshot = () => {
+    for (const item of categories) item.count = [...docs.values()].filter((doc) => doc.category === item.id).length;
+    const rendered = [...docs.entries()].map(([id, doc]) => {
+      const category = categoryFor(doc.category);
+      const entry = {
+        id, path: id, title: doc.title, authors: ['作者甲'], year: 2024, doi: '10.1234/ui.auto', abstract: '',
+        collection: '文献', format: 'PDF', updatedAt: '2026-12-25T04:00:00Z', hasSource: true, domain: doc.domain,
+        tags: [doc.domain, 'PDF'],
+        classification: {
+          categoryId: doc.category || null, categoryName: category ? category.name : null, origin: doc.origin,
+          canUndo: doc.origin === 'manual', auto: doc.auto ? clone(doc.auto) : null,
+          automatic: doc.origin === 'auto' && doc.auto?.status === 'accepted' ? clone(doc.auto) : null,
+        },
+      };
+      if (doc.category) entry.category = doc.category;
+      return entry;
+    });
+    return {
+      ...overview(`auto-${version}`, rendered),
+      classification: {
+        version: 1, categories: categories.map((item) => ({ ...item })), archivedCount: 0,
+        manualCount: [...docs.values()].filter((doc) => doc.origin === 'manual').length,
+        unclassified: { count: [...docs.values()].filter((doc) => !doc.category).length, label: '未分类' },
+      },
+    };
+  };
+  const detailFor = (id) => {
+    const entry = snapshot().docs[id];
+    return entry ? { ...entry, metadata: bibliographicDetail(entry, null) } : null;
+  };
+  const routes = {
+    '/overview': () => jsonResponse(200, snapshot()),
+    '/document': (entry) => {
+      const detail = detailFor(new URLSearchParams(entry.query).get('id'));
+      return detail ? jsonResponse(200, detail) : jsonResponse(404, { error: '文档不存在' });
+    },
+    '/classification-assign': (entry) => {
+      mutations.push({ path: entry.path, body: entry.body });
+      const doc = docs.get(entry.body.id);
+      if (!doc) return jsonResponse(404, { error: '文档不存在' });
+      if (!doc.manualBaseline) doc.manualBaseline = { category: doc.category, origin: doc.origin, domain: doc.domain, auto: clone(doc.auto) };
+      const target = entry.body.categoryId ? categoryFor(entry.body.categoryId) : null;
+      if (entry.body.categoryId && !target) return jsonResponse(400, { error: '目标分类不存在或已归档' });
+      doc.category = target ? target.id : null;
+      doc.origin = 'manual';
+      doc.domain = target ? target.shortName : '未分类';
+      version += 1;
+      return jsonResponse(200, { ok: true, document: detailFor(entry.body.id), overview: snapshot() });
+    },
+    '/classification-reset': (entry) => {
+      mutations.push({ path: entry.path, body: entry.body });
+      const doc = docs.get(entry.body.id);
+      if (!doc) return jsonResponse(404, { error: '文档不存在' });
+      let changed = false;
+      if (doc.origin === 'manual' && doc.manualBaseline) {
+        Object.assign(doc, doc.manualBaseline);
+        delete doc.manualBaseline;
+        changed = true;
+      } else if (doc.origin === 'auto') {
+        // Mirror the production store: revocation is not a manual decision; it
+        // clears the applied category and the suggestion and records dismissal.
+        doc.origin = 'none';
+        doc.category = null;
+        doc.domain = '未分类';
+        doc.auto = { ...doc.auto, status: 'abstained', categoryId: null, suggestedCategoryId: null, dismissed: true };
+        changed = true;
+      }
+      version += 1;
+      return jsonResponse(200, { ok: true, changed, document: detailFor(entry.body.id), overview: snapshot() });
+    },
+  };
+  const rt = createHarness(snapshot(), routes);
+  const cardByTitle = (title) => allByClass(rt.tree, 'wl-card').find((card) => textOf(card).includes(title));
+  const panel = () => byClass(rt.tree, 'wl-classify-panel');
+  const closeDetails = () => walk(rt.tree).find((node) => node.type === 'button' && node.props && node.props['aria-label'] === '关闭详情');
+  try {
+    await rt.mount();
+    await rt.waitFor(() => allByClass(rt.tree, 'wl-card').length === 2, 'automatic classification cards');
+    assert.ok(textOf(cardByTitle('自动接受文献')).includes('自动归类 · 待核对'));
+    assert.ok(textOf(cardByTitle('仅有建议文献')).includes('建议：弹药与战斗部 · 待确认'));
+    assert.equal(allByClass(rt.tree, 'wl-auto-badge').length, 2);
+
+    // Local filtering follows the accepted automatic category; a pending
+    // suggestion is not an assigned category and does not match its tag.
+    searchInput(rt.tree).props.onChange({ target: { value: '反应材料与冲击引发' } });
+    await rt.advance(3);
+    assert.equal(allByClass(rt.tree, 'wl-card').length, 1);
+    assert.ok(cardByTitle('自动接受文献'));
+    searchInput(rt.tree).props.onChange({ target: { value: '弹药与战斗部' } });
+    await rt.advance(3);
+    assert.equal(allByClass(rt.tree, 'wl-card').length, 0, 'an abstained suggestion does not masquerade as a classification');
+    searchInput(rt.tree).props.onChange({ target: { value: '' } });
+    await rt.advance(2);
+
+    cardByTitle('自动接受文献').props.onClick();
+    await rt.waitFor(() => byId(rt.tree, 'wl-classify-target'), 'automatic document detail');
+    assert.equal(byId(rt.tree, 'wl-classify-target').props.value, catA.id);
+    assert.ok(textOf(panel()).includes('本地自动归类 · 两条独立信号一致且达到门槛，自动采用；如不正确可改选或撤销'));
+    assert.ok(textOf(panel()).includes('命中的作者关键词：冲击波、爆轰'));
+    assert.ok(textOf(panel()).includes('全文内容向量复核达到门槛'));
+    assert.ok(button(rt.tree, '撤销自动归类'));
+    assert.equal(button(rt.tree, '撤销分类修改'), undefined);
+    button(rt.tree, '撤销自动归类').props.onClick();
+    await rt.waitFor(() => textOf(panel()).includes('已撤销自动归类，保留为未分类；没有改动原文、目录或向量'), 'automatic classification revocation');
+    assert.deepEqual(mutations.at(-1), { path: '/classification-reset', body: { id: '文献/auto-accepted.md' } });
+    assert.equal(byId(rt.tree, 'wl-classify-target').props.value, '');
+    assert.ok(textOf(panel()).includes('已撤销自动归类 · 保留未分类，上次识别结果不再作为分类或建议显示'));
+    assert.ok(textOf(panel()).includes('上次本地自动识别的依据（已撤销，不再自动采用）'));
+    assert.equal(button(rt.tree, '撤销自动归类'), undefined, 'a revoked result cannot be revoked a second time');
+    assert.equal(button(rt.tree, '填入建议分类'), undefined, 'revocation does not leave the rejected suggestion active');
+    assert.equal(allByClass(cardByTitle('自动接受文献'), 'wl-auto-badge').length, 0, 'the revoked automatic badge no longer appears on the card');
+    assert.equal(allByClass(rt.tree, 'wl-auto-badge').length, 1, 'the unrelated suggestion badge remains visible for its own document');
+    assert.ok(cardByTitle('自动接受文献'));
+    closeDetails().props.onClick();
+    await rt.advance(2);
+
+    // A suggestion is filled into the draft, but nothing changes until the
+    // reader presses 应用分类; only then does it become a manual assignment.
+    cardByTitle('仅有建议文献').props.onClick();
+    await rt.waitFor(() => byId(rt.tree, 'wl-classify-target'), 'suggested document detail');
+    assert.equal(byId(rt.tree, 'wl-classify-target').props.value, '');
+    assert.ok(textOf(panel()).includes('未自动归类 · 两条信号未同时过门槛，只保留候选，等待人工确认'));
+    assert.ok(textOf(panel()).includes('本地识别建议归入「02_弹药与战斗部」。这只是候选，尚未作为确定分类显示'));
+    assert.equal(button(rt.tree, '撤销自动归类'), undefined);
+    assert.ok(button(rt.tree, '填入建议分类'));
+    button(rt.tree, '填入建议分类').props.onClick();
+    await rt.advance(2);
+    assert.equal(byId(rt.tree, 'wl-classify-target').props.value, catB.id);
+    assert.ok(textOf(panel()).includes('已填入识别建议，请核对后点“应用分类”人工确认。'));
+    assert.equal(button(rt.tree, '应用分类').props.disabled, false);
+    assert.equal(mutations.filter((item) => item.path === '/classification-assign').length, 0, 'filling a suggestion must not save or auto-apply it');
+    assert.ok(textOf(cardByTitle('仅有建议文献')).includes('建议：弹药与战斗部 · 待确认'));
+    button(rt.tree, '应用分类').props.onClick();
+    await rt.waitFor(() => textOf(panel()).includes('已更新归类。'), 'manual confirmation of suggestion');
+    assert.deepEqual(mutations.at(-1), { path: '/classification-assign', body: { id: '文献/root-suggested.md', categoryId: catB.id } });
+    assert.ok(textOf(panel()).includes('已人工归类 · 用于领域标签、筛选和卡片显示；可撤销'));
+    assert.ok(button(rt.tree, '撤销分类修改'));
+    assert.equal(button(rt.tree, '撤销自动归类'), undefined);
+    assert.ok(textOf(cardByTitle('仅有建议文献')).includes('弹药与战斗部'));
+    assert.ok(!textOf(cardByTitle('仅有建议文献')).includes('建议：'));
+    assert.equal(allByClass(rt.tree, 'wl-auto-badge').length, 0);
+
+    // Undoing the human confirmation restores the earlier non-binding suggestion,
+    // not an automatically assigned category.
+    button(rt.tree, '撤销分类修改').props.onClick();
+    await rt.waitFor(() => textOf(panel()).includes('已撤销本页人工归类，恢复为原有目录、迁移后的归类或未分类。'), 'manual confirmation undo');
+    assert.equal(byId(rt.tree, 'wl-classify-target').props.value, '');
+    assert.ok(textOf(panel()).includes('未自动归类 · 两条信号未同时过门槛，只保留候选，等待人工确认'));
+    assert.ok(button(rt.tree, '填入建议分类'));
+    assert.ok(textOf(cardByTitle('仅有建议文献')).includes('建议：弹药与战斗部 · 待确认'));
+    assert.equal(rt.error, null);
+  } finally { await rt.unmount(); }
+});
+
+await check('automatic classification progress polls to completion without clearing the reader query, and a failed run retries explicitly', async () => {
+  let overviewCalls = 0;
+  let statusCalls = 0;
+  const running = { version: 1, rulesVersion: 'local-auto-0.1', available: true, running: true, processed: 1, total: 3, pending: 2, accepted: 1, abstained: 0, dismissed: 0, error: null };
+  const halfway = { ...running, processed: 2, pending: 1, abstained: 1 };
+  const terminal = { ...running, running: false, processed: 3, total: 3, pending: 0, accepted: 1, abstained: 2 };
+  const before = { ...overview('v1', [{ ...oldDoc, title: '自动分类前旧卡' }]), autoClassification: running };
+  const after = { ...overview('v2', [{ ...oldDoc, title: '自动分类后新卡' }]), autoClassification: terminal };
+  const routes = {
+    '/overview': () => jsonResponse(200, ++overviewCalls === 1 ? before : after),
+    '/auto-classification-status': () => {
+      statusCalls += 1;
+      return jsonResponse(200, statusCalls === 1 ? halfway : terminal);
+    },
+  };
+  const rt = createHarness(before, routes);
+  try {
+    await rt.mount();
+    await rt.waitFor(() => byClass(rt.tree, 'wl-autobanner'), 'automatic classification progress banner');
+    assert.ok(textOf(byClass(rt.tree, 'wl-autobanner')).includes('正在本地自动分类未归类文献：已处理 1 / 3 篇'));
+    assert.ok(textOf(byClass(rt.tree, 'wl-autobanner')).includes('目前自动采用 1 篇，把握不够的只保留建议'));
+    assert.ok(textOf(byClass(rt.tree, 'wl-autobanner')).includes('可继续浏览、搜索和切换页面'));
+    assert.equal(button(rt.tree, '开始自动分类'), undefined, 'a running classification does not offer a misleading start button');
+    assert.equal(statusCalls, 0, 'the first poll waits for its timer');
+
+    searchInput(rt.tree).props.onChange({ target: { value: '自动分类' } });
+    await rt.advance(10);
+    assert.ok(textOf(rt.tree).includes('自动分类前旧卡'));
+    await rt.advance(800);
+    assert.ok(statusCalls >= 1);
+    await rt.waitFor(() => textOf(byClass(rt.tree, 'wl-autobanner') || rt.tree).includes('已处理 2 / 3 篇'), 'mid-run automatic classification progress');
+    await rt.advance(1200);
+    await rt.waitFor(() => textOf(rt.tree).includes('自动分类后新卡'), 'catalogue refresh after automatic classification');
+    assert.equal(searchInput(rt.tree).props.value, '自动分类', 'poll completion does not clear the reader query');
+    assert.equal(byClass(rt.tree, 'wl-autobanner'), undefined, 'the completed automatic classification leaves no banner behind');
+    assert.equal(rt.error, null);
+  } finally { await rt.unmount(); }
+
+  const failure = {
+    ...overview('v1', [{ ...oldDoc, title: '自动分类前旧卡' }]),
+    autoClassification: { ...running, running: false, processed: 1, pending: 2, accepted: 0, error: '本地分类进程异常' },
+  };
+  let retried = 0;
+  let runBody = null;
+  let failOverviewCalls = 0;
+  const failRoutes = {
+    '/overview': () => jsonResponse(200, ++failOverviewCalls === 1 ? failure : after),
+    '/auto-classification-status': () => jsonResponse(200, failure.autoClassification),
+    '/auto-classification-run': (entry) => {
+      runBody = entry.body;
+      retried += 1;
+      return jsonResponse(200, { ok: true, autoClassification: terminal });
+    },
+  };
+  const retry = createHarness(failure, failRoutes);
+  try {
+    await retry.mount();
+    await retry.waitFor(() => byClass(retry.tree, 'wl-autobanner'), 'automatic classification failure banner');
+    assert.ok(byClass(retry.tree, 'wl-autobanner').props.className.includes('err'));
+    assert.ok(textOf(retry.tree).includes('本地自动分类暂未完成：本地分类进程异常'));
+    assert.ok(textOf(retry.tree).includes('已保存的归类、原文和检索不受影响'));
+    assert.ok(button(retry.tree, '重试自动分类'));
+    button(retry.tree, '重试自动分类').props.onClick();
+    await retry.waitFor(() => textOf(retry.tree).includes('自动分类后新卡'), 'automatic classification retry completion');
+    assert.equal(retried, 1);
+    assert.deepEqual(runBody, { force: true }, 'an error retry explicitly asks to rerun unresolved documents');
+    assert.equal(byClass(retry.tree, 'wl-autobanner'), undefined, 'the success banner is removed after a retry succeeds');
+    assert.equal(retry.error, null);
+  } finally { await retry.unmount(); }
 });
 
 const failed = results.filter((item) => !item.ok);

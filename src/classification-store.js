@@ -14,6 +14,10 @@ import crypto from 'node:crypto';
 export const CLASSIFICATION_FILE = 'literature-classifications.json';
 export const CLASSIFICATION_STORE_VERSION = 1;
 export const UNCATEGORIZED_LABEL = '未分类';
+// Must match the `version` emitted by py/auto_classification.py and frozen in
+// the local model artifact. Older automatic results stay in the overlay for
+// audit but are not displayed once the rules change; they become pending.
+export const AUTO_CLASSIFICATION_RULES_VERSION = 'local-auto-0.1';
 
 export function emptyClassificationStore() {
   return { version: CLASSIFICATION_STORE_VERSION, updatedAt: null, categories: [], assignments: {} };
@@ -135,7 +139,10 @@ function activeCategory(store, id) {
 
 /**
  * Resolve the effective category for one literature item.
- * Priority: explicit human assignment > migration fallback > legacy directory.
+ * Priority: explicit human assignment > migration fallback > legacy directory
+ * > accepted automatic suggestion. Manual assignments (including "leave in
+ * 未分类") always win; low-confidence automatic results have no categoryId and
+ * therefore never change the displayed category.
  */
 export function resolveEffectiveCategory(store, docId, legacyCategoryId = null) {
   const assignment = store.assignments?.[docId] || null;
@@ -156,7 +163,82 @@ export function resolveEffectiveCategory(store, docId, legacyCategoryId = null) 
   if (legacyCategoryId && activeCategory(store, legacyCategoryId)) {
     return { categoryId: legacyCategoryId, origin: 'directory' };
   }
+  const auto = assignment?.auto;
+  if (auto && auto.ruleVersion === AUTO_CLASSIFICATION_RULES_VERSION
+    && auto.status === 'accepted' && typeof auto.categoryId === 'string'
+    && activeCategory(store, auto.categoryId)) {
+    return { categoryId: auto.categoryId, origin: 'auto' };
+  }
   return { categoryId: null, origin: 'none' };
+}
+
+/**
+ * Store one bounded automatic-classification result on a document. It only
+ * writes to the overlay; it never touches manual/fallback assignments, source
+ * files, Markdown or vectors. A result for an archived category is kept as an
+ * abstention with no categoryId so it cannot display as an active category.
+ */
+export function recordAutomaticClassification(store, docId, raw) {
+  if (typeof docId !== 'string' || !docId.trim()) throw bad('缺少文档 id', 400);
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw bad('自动分类结果格式无效', 400);
+  const ruleVersion = typeof raw.ruleVersion === 'string' && raw.ruleVersion.trim()
+    ? raw.ruleVersion.trim().slice(0, 80) : AUTO_CLASSIFICATION_RULES_VERSION;
+  let categoryId = typeof raw.categoryId === 'string' && raw.categoryId ? raw.categoryId : null;
+  if (categoryId && !activeCategory(store, categoryId)) categoryId = null;
+  const top = Array.isArray(raw.top)
+    ? raw.top.slice(0, 3).map((item) => ({
+      categoryId: typeof item?.categoryId === 'string' ? item.categoryId : null,
+      name: String(item?.name || '').slice(0, 80),
+      probability: Number.isFinite(Number(item?.probability)) ? Math.round(Number(item.probability) * 10000) / 10000 : null,
+    })).filter((item) => item.categoryId)
+    : [];
+  const accepted = raw.status === 'accepted' && Boolean(categoryId);
+  const now = new Date().toISOString();
+  const auto = {
+    categoryId: accepted ? categoryId : null,
+    suggestedCategoryId: categoryId,
+    status: accepted ? 'accepted' : 'abstained',
+    confidence: Number.isFinite(Number(raw.confidence)) ? Math.round(Number(raw.confidence) * 10000) / 10000 : null,
+    margin: Number.isFinite(Number(raw.margin)) ? Math.round(Number(raw.margin) * 10000) / 10000 : null,
+    tier: ['strong', 'maybe', 'weak', 'none', 'no_keywords'].includes(raw.tier) ? raw.tier : 'none',
+    top,
+    signals: raw.signals && typeof raw.signals === 'object' ? raw.signals : null,
+    reasons: Array.isArray(raw.reasons) ? raw.reasons.slice(0, 8).map((x) => String(x).slice(0, 160)) : [],
+    ruleVersion,
+    modelVersion: typeof raw.modelVersion === 'string' ? raw.modelVersion.slice(0, 80) : null,
+    autoAt: now,
+  };
+  // The signals object comes from our own worker; keep only bounded, known
+  // shapes so an invalid worker cannot bloat or pollute the overlay.
+  if (auto.signals) {
+    const source = auto.signals;
+    auto.signals = {
+      keyword: source.keyword && typeof source.keyword === 'object' ? {
+        available: Boolean(source.keyword.available),
+        top: Array.isArray(source.keyword.top) ? source.keyword.top.slice(0, 3).map((x) => ({
+          categoryId: typeof x?.categoryId === 'string' ? x.categoryId : null,
+          name: String(x?.name || '').slice(0, 80), score: Number.isFinite(Number(x?.score)) ? Number(x.score) : null,
+          matched: Array.isArray(x?.matched) ? x.matched.slice(0, 8).map((t) => String(t).slice(0, 80)) : [],
+        })) : [],
+        gap: Number.isFinite(Number(source.keyword.gap)) ? Math.round(Number(source.keyword.gap) * 10000) / 10000 : null,
+        terms: Array.isArray(source.keyword.terms) ? source.keyword.terms.slice(0, 16).map((t) => String(t).slice(0, 80)) : [],
+        source: typeof source.keyword.source === 'string' ? source.keyword.source.slice(0, 40) : null,
+      } : null,
+      content: source.content && typeof source.content === 'object' ? {
+        available: Boolean(source.content.available),
+        top: Array.isArray(source.content.top) ? source.content.top.slice(0, 3).map((x) => ({
+          categoryId: typeof x?.categoryId === 'string' ? x.categoryId : null,
+          name: String(x?.name || '').slice(0, 80), score: Number.isFinite(Number(x?.score)) ? Number(x.score) : null,
+        })) : [],
+        confidence: Number.isFinite(Number(source.content.confidence)) ? Math.round(Number(source.content.confidence) * 10000) / 10000 : null,
+        margin: Number.isFinite(Number(source.content.margin)) ? Math.round(Number(source.content.margin) * 10000) / 10000 : null,
+      } : null,
+    };
+  }
+  const assignment = store.assignments[docId] || {};
+  assignment.auto = auto;
+  store.assignments[docId] = assignment;
+  return auto;
 }
 
 /** Create a new active category with a stable opaque id. Mutates `store`. */
@@ -224,6 +306,11 @@ export function deleteCategory(store, id, moveTo = null, documents = []) {
     const assignment = store.assignments[docId] || {};
     if (assignment.manual && hasOwn(assignment.manual, 'categoryId')) {
       assignment.manual = { ...assignment.manual, categoryId: targetId, updatedAt: now };
+    } else if (assignment.auto && assignment.auto.categoryId === id) {
+      // Automatic suggestions are not human moves: drop the stale suggestion
+      // so the document becomes eligible for a fresh classification instead of
+      // silently inheriting a fallback that would outrank future suggestions.
+      delete assignment.auto;
     } else {
       assignment.fallback = { categoryId: targetId, updatedAt: now, fromCategoryId: id };
     }
@@ -239,7 +326,8 @@ export function deleteCategory(store, id, moveTo = null, documents = []) {
     if (assignment?.fallback && hasOwn(assignment.fallback, 'categoryId') && assignment.fallback.categoryId === id) {
       assignment.fallback = { categoryId: targetId, updatedAt: now, fromCategoryId: id };
     }
-    if (!assignment?.manual && !assignment?.fallback) delete store.assignments[docId];
+    if (assignment?.auto && assignment.auto.categoryId === id) delete assignment.auto;
+    if (!assignment?.manual && !assignment?.fallback && !assignment?.auto) delete store.assignments[docId];
   }
   return { category, moved: affected.length, moveTo: targetId };
 }
@@ -258,11 +346,29 @@ export function assignDocumentCategory(store, docId, legacyCategoryId, rawCatego
   return { categoryId: targetId, legacyCategoryId: legacyCategoryId || null, origin: 'manual' };
 }
 
-/** Undo only the human override; fallback or legacy directory comes back. */
+/**
+ * Undo the human override first; fallback or legacy directory comes back.
+ * With no human override, an accepted automatic decision can be explicitly
+ * dismissed: it returns to 未分类, keeps no active suggestion, and stays a
+ * processed decision until the user runs automatic classification again.
+ */
 export function resetDocumentCategory(store, docId) {
   const assignment = store.assignments?.[docId];
-  if (!assignment?.manual) return false;
-  delete assignment.manual;
-  if (!assignment.fallback) delete store.assignments[docId];
-  return true;
+  if (assignment?.manual) {
+    delete assignment.manual;
+    if (!assignment.fallback && !assignment.auto) delete store.assignments[docId];
+    return true;
+  }
+  if (assignment?.auto?.status === 'accepted' && assignment.auto.ruleVersion === AUTO_CLASSIFICATION_RULES_VERSION) {
+    assignment.auto = {
+      ...assignment.auto,
+      categoryId: null,
+      suggestedCategoryId: null,
+      status: 'abstained',
+      dismissed: true,
+      dismissedAt: new Date().toISOString(),
+    };
+    return true;
+  }
+  return false;
 }

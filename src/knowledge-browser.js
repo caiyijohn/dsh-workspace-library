@@ -24,6 +24,7 @@ import {
 import {
   readClassificationStore, writeClassificationStore, materializeLegacyCategories,
   createCategory, renameCategory, deleteCategory, assignDocumentCategory, resetDocumentCategory,
+  recordAutomaticClassification, AUTO_CLASSIFICATION_RULES_VERSION,
 } from './classification-store.js';
 
 export const API_PREFIX = '/api/workspace-library';
@@ -189,6 +190,9 @@ export class KnowledgeBrowser {
     this.metadataState = { running: false, processed: 0, total: 0, error: null, startedAt: null, finishedAt: null };
     this.metadataPromise = null;
     this.metadataRetryAfter = 0;
+    this.autoClassificationState = { running: false, error: null, startedAt: null, finishedAt: null };
+    this.autoClassificationPromise = null;
+    this.autoClassificationRetryAfter = 0;
     this.classificationQueue = Promise.resolve();
     this.knowledge = knowledge;
     this.ingest = ingest;
@@ -364,6 +368,132 @@ export class KnowledgeBrowser {
     }
   }
 
+  _autoClassificationPending(cache, force = false) {
+    const docs = Object.values(cache?.docs || {}).filter((doc) =>
+      doc?.collection === '文献' && typeof doc.id === 'string' && doc.indexed !== false);
+    if (force) return docs.filter((doc) => ['none', 'auto'].includes(doc.classification?.origin));
+    // Only unclassified documents without a current automatic decision are
+    // pending. Manual decisions (including an explicit "未分类") never enter
+    // this queue; legacy directories and migration fallbacks are left alone.
+    return docs.filter((doc) => doc.classification?.origin === 'none'
+      && doc.classification?.auto?.ruleVersion !== AUTO_CLASSIFICATION_RULES_VERSION);
+  }
+
+  _autoClassificationStatus(cache) {
+    const docs = Object.values(cache?.docs || {}).filter((doc) =>
+      doc?.collection === '文献' && typeof doc.id === 'string' && (doc.indexed !== false || doc.classification?.origin === 'auto'));
+    const universe = docs.filter((doc) => ['none', 'auto'].includes(doc.classification?.origin));
+    const pending = this._autoClassificationPending(cache, false).length;
+    return {
+      version: 1,
+      rulesVersion: AUTO_CLASSIFICATION_RULES_VERSION,
+      available: typeof this.ingest?.runWorker === 'function',
+      running: Boolean(this.autoClassificationState.running),
+      processed: Math.max(0, universe.length - pending),
+      total: universe.length,
+      pending,
+      accepted: docs.filter((doc) => doc.classification?.origin === 'auto').length,
+      abstained: docs.filter((doc) => doc.classification?.origin === 'none'
+        && doc.classification?.auto?.ruleVersion === AUTO_CLASSIFICATION_RULES_VERSION
+        && !doc.classification?.auto?.dismissed).length,
+      dismissed: docs.filter((doc) => doc.classification?.origin === 'none'
+        && doc.classification?.auto?.ruleVersion === AUTO_CLASSIFICATION_RULES_VERSION
+        && doc.classification?.auto?.dismissed).length,
+      error: this.autoClassificationState.error || null,
+      startedAt: this.autoClassificationState.startedAt || null,
+      finishedAt: this.autoClassificationState.finishedAt || null,
+    };
+  }
+
+  /**
+   * Classify unclassified literature with two local, independent signals.
+   * The worker only reads the PDF/Markdown and the resident local content
+   * embedding; the backend writes an automatic overlay and never overwrites a
+   * manual choice, original file, Markdown body or vector. Work is processed
+   * in batches so progress is visible and an interrupted run keeps the
+   * decisions already written.
+   */
+  async runAutoClassification({ force = false, background = false, cache = null } = {}) {
+    if (this.autoClassificationPromise) return this.autoClassificationPromise;
+    if (typeof this.ingest?.runWorker !== 'function') {
+      if (background) return null;
+      fail('本地自动分类运行时不可用（缺少本地关键词与内容模型）', 503);
+    }
+    // A background opportunity (overview refresh, window focus, etc.) must not
+    // hammer a classifier that just failed. Explicit user/import runs bypass
+    // this cooldown; only background callers are suppressed.
+    if (background && Date.now() < this.autoClassificationRetryAfter) {
+      return this._autoClassificationStatus(cache || await this.ensureCache(false));
+    }
+    if (this.autoClassificationState.running) return this._autoClassificationStatus(this.cached);
+    const run = async () => {
+      const currentCache = cache || await this.ensureCache(false);
+      const targets = this._autoClassificationPending(currentCache, force);
+      if (targets.length === 0) {
+        this.autoClassificationState = { running: false, error: null, startedAt: this.autoClassificationState.startedAt || null, finishedAt: new Date().toISOString() };
+        return this._autoClassificationStatus(currentCache);
+      }
+      this.autoClassificationState = { running: true, error: null, startedAt: new Date().toISOString(), finishedAt: null };
+      const tmpDir = path.join(this.stateDir, 'tmp');
+      const token = `${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+      const jobsPath = path.join(tmpDir, `auto-classification-jobs-${token}.json`);
+      const outPath = path.join(tmpDir, `auto-classification-out-${token}.json`);
+      const embeddingDir = path.join(this.stateDir, 'embedding-nemotron');
+      try {
+        await fsp.mkdir(tmpDir, { recursive: true });
+        // The worker loads the content model per call. A modest batch size
+        // keeps progress responsive while avoiding dozens of cold starts.
+        const BATCH_SIZE = 32;
+        for (let offset = 0; offset < targets.length; offset += BATCH_SIZE) {
+          const batch = targets.slice(offset, offset + BATCH_SIZE);
+          const jobs = batch.map((doc) => ({
+            id: doc.id,
+            markdownPath: path.join(this.knowledgeRoot, ...doc.id.split('/')),
+            sourcePath: doc.sourcePath || null,
+          }));
+          await fsp.writeFile(jobsPath, JSON.stringify({ jobs }), 'utf8');
+          await this.ingest.runWorker('auto_classification_worker.py',
+            ['--jobs', jobsPath, '--out', outPath, '--embedding-dir', embeddingDir], 30 * 60 * 1000);
+          let output;
+          try { output = JSON.parse(await fsp.readFile(outPath, 'utf8')); } catch { fail('本地自动分类器没有返回有效结果', 500); }
+          if (!output || typeof output.results !== 'object' || Array.isArray(output.results)) fail('本地自动分类结果格式无效', 500);
+          await this._mutateClassification((store) => {
+            for (const doc of batch) {
+              const raw = output.results[doc.id];
+              // recordAutomaticClassification keeps only bounded known fields,
+              // preserves manual/fallback, and rejects an archived category.
+              if (raw && typeof raw === 'object' && !Array.isArray(raw)) recordAutomaticClassification(store, doc.id, raw);
+            }
+          });
+        }
+        this.autoClassificationState = { ...this.autoClassificationState, running: false, error: null, finishedAt: new Date().toISOString() };
+        return this._autoClassificationStatus(this.cached);
+      } catch (error) {
+        this.autoClassificationState = { ...this.autoClassificationState, running: false, error: String(error?.message || error), finishedAt: new Date().toISOString() };
+        this.autoClassificationRetryAfter = Date.now() + 60000;
+        // Earlier batches may already be stored; publish them even when a
+        // later batch failed so the reader is never left with stale display.
+        try { await this.ensureCache(true); } catch { /* keep the classifier error as the primary status */ }
+        if (background) return this._autoClassificationStatus(this.cached);
+        throw error;
+      } finally {
+        await fsp.rm(jobsPath, { force: true }).catch(() => {});
+        await fsp.rm(outPath, { force: true }).catch(() => {});
+      }
+    };
+    this.autoClassificationPromise = run().finally(() => { this.autoClassificationPromise = null; });
+    return this.autoClassificationPromise;
+  }
+
+  _maybeAutoClassification(cache) {
+    if (!this.autoClassificationPromise && typeof this.ingest?.runWorker === 'function'
+      && Date.now() >= this.autoClassificationRetryAfter
+      && this._autoClassificationPending(cache, false).length > 0) {
+      // Start in the background; overview stays fast and the UI polls status.
+      void this.runAutoClassification({ background: true, cache }).catch(() => {});
+    }
+  }
+
   async _readDiskCache() {
     try {
       const text = await fsp.readFile(this.cachePath, 'utf8');
@@ -417,9 +547,11 @@ export class KnowledgeBrowser {
     let metadataRecords = {};
     try { metadataRecords = (await readMetadataStore(this.stateDir)).records || {}; } catch { /* optional overlay */ }
     this._maybeAutoMetadata(cache, metadataRecords);
+    this._maybeAutoClassification(cache);
     return {
       ...cache, version: PLUGIN_VERSION, runtime, preferences: await this.getPreferences(),
       metadata: this._metadataStatus(cache, metadataRecords),
+      autoClassification: this._autoClassificationStatus(cache),
     };
   }
 
@@ -606,6 +738,17 @@ export class KnowledgeBrowser {
     return { ok: true, metadata: status };
   }
 
+  async autoClassificationStatus() {
+    const cache = await this.ensureCache(false);
+    return this._autoClassificationStatus(cache);
+  }
+
+  async autoClassificationRun(body = {}) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) fail('请求必须是 JSON 对象', 400);
+    const status = await this.runAutoClassification({ force: body.force === true });
+    return { ok: true, autoClassification: status };
+  }
+
   async saveMetadata(body = {}) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) fail('请求必须是 JSON 对象', 400);
     const id = body.id;
@@ -757,6 +900,7 @@ export class KnowledgeBrowser {
       totalPaths: job.totalPaths, totals: { ...job.totals },
       items: job.items.slice(-120), index: job.index ? { ...job.index } : null,
       embeddingError: job.embeddingError || null, ocrError: job.ocrError || null,
+      classificationError: job.classificationError || null, classification: job.classification ? { ...job.classification } : null,
       error: job.error || null, message: job.message,
     };
   }
@@ -801,6 +945,7 @@ export class KnowledgeBrowser {
       startedAt: new Date().toISOString(), finishedAt: null, current: null, totalPaths: paths.length,
       totals: { scanned: 0, processed: 0, imported: 0, updated: 0, unchanged: 0, duplicates: 0, conflicts: 0, failed: 0 },
       items: [], index: null, embeddingError: null, ocrError: null, error: null,
+      classificationError: null, classification: null,
       message: `准备处理 ${paths.length} 项选择…`,
     };
     const details = { paths };
@@ -861,10 +1006,38 @@ export class KnowledgeBrowser {
           job.embeddingError = String(error?.message || error);
         }
       }
+      if (job.collection === '文献' && job.totals.imported + job.totals.updated > 0 && !job.embeddingError) {
+        job.phase = 'classifying';
+        job.message = '文献已写入，正在本地识别分类…';
+        try {
+          // Rebuild once so the freshly imported documents have effective
+          // classification states and cached source paths before queueing.
+          await this.ensureCache(true);
+          let status = null;
+          for (let attempt = 0; attempt < 2; attempt++) {
+            if (this._autoClassificationPending(this.cached, false).length === 0) break;
+            status = await this.runAutoClassification({ cache: this.cached });
+            if (status?.error) break;
+          }
+          const finalStatus = status || this._autoClassificationStatus(this.cached);
+          if (finalStatus?.error) job.classificationError = finalStatus.error;
+          job.classification = {
+            processed: Number(finalStatus?.processed || 0), total: Number(finalStatus?.total || 0),
+            pending: Number(finalStatus?.pending || 0), accepted: Number(finalStatus?.accepted || 0),
+            abstained: Number(finalStatus?.abstained || 0),
+          };
+        } catch (error) {
+          // Classification is an assistive overlay, never a reason to mark a
+          // successfully written document as a failed import.
+          job.classificationError = String(error?.message || error);
+        }
+      }
       job.phase = 'done';
       job.state = 'done';
       job.finishedAt = new Date().toISOString();
-      job.message = job.embeddingError ? '文献已写入知识库，但语义索引更新失败（仍可关键词检索）' : '新增知识处理完成';
+      job.message = job.embeddingError ? '文献已写入知识库，但语义索引更新失败（仍可关键词检索）'
+        : job.classificationError ? '文献已写入知识库，但本地自动分类暂未完成（不影响原文和检索）'
+          : '新增知识处理完成';
     } catch (error) {
       job.state = 'error';
       job.phase = 'error';
@@ -1019,6 +1192,22 @@ export function registerKnowledgeBrowser(webServer, browser, logger) {
       resource: async (request) => {
         const bad = methodAllowed(request, ['GET']); if (bad) return bad;
         return json({ job: browser.currentImport() });
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/auto-classification-status`, auth: 'required',
+      resource: async (request) => {
+        const bad = methodAllowed(request, ['GET']); if (bad) return bad;
+        return json(await browser.autoClassificationStatus());
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/auto-classification-run`, auth: 'required',
+      handler: async (request, reply) => {
+        const bad = methodAllowed(request, ['POST']);
+        if (bad) { await sendHttpResponse(bad, reply); return; }
+        const body = await nodeJsonBody(request);
+        await sendHttpResponse(json(await browser.autoClassificationRun(body)), reply);
       },
     },
     {

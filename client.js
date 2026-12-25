@@ -184,6 +184,14 @@ window.__ModuleLoader__.load({
 .wl-classify-panel .wl-manage-note{margin-bottom:9px}
 .wl-classify-status{font-size:10.8px;line-height:1.6;color:var(--wl-sub)}
 .wl-classify-status.manual{color:#1c9b6c;font-weight:650}
+.wl-classify-status.auto{color:#236fbe;font-weight:650}
+.wl-badge.auto{color:#236fbe;background:color-mix(in srgb,#236fbe 10%,transparent)}
+.wl-badge.wl-auto-badge{white-space:normal;overflow:visible;line-height:1.3}
+.wl-auto-reasons{margin:10px 0 0;padding:10px 12px;border-radius:10px;border:1px solid var(--wl-line);background:var(--wl-card);font-size:11.5px;line-height:1.7;color:var(--wl-sub)}
+.wl-auto-reasons strong{display:block;font-size:11.5px;color:var(--wl-text);margin-bottom:3px}
+.wl-auto-reasons ul{margin:0;padding-left:18px}
+.wl-auto-reasons p{margin:5px 0 0;word-break:break-word}
+.wl-auto-suggest{margin:10px 0 0;padding:10px 12px;border-radius:10px;border:1px dashed color-mix(in srgb,var(--wl-accent2) 45%,var(--wl-line));font-size:11.5px;line-height:1.7;color:var(--wl-text);display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 .wl-classify-panel .wl-msg{margin:9px 0 0}
 `;
 
@@ -281,13 +289,14 @@ window.__ModuleLoader__.load({
       if (!job || job.state === 'running') return 'running';
       if (job.state === 'interrupted' || job.state === 'error') return 'error';
       const totals = job.totals || {};
-      if (Number(totals.failed || 0) > 0 || Number(totals.conflicts || 0) > 0 || job.embeddingError || job.ocrError || job.error) return 'warning';
+      if (Number(totals.failed || 0) > 0 || Number(totals.conflicts || 0) > 0 || job.embeddingError || job.ocrError || job.classificationError || job.error) return 'warning';
       return 'done';
     }
     function importProgress(job) {
       if (!job) return 0;
       if (job.state === 'done') return 100;
       if (job.state === 'error' || job.state === 'interrupted') return 0;
+      if (job.phase === 'classifying') return 96;
       if (job.phase === 'indexing') return 92;
       const total = Number(job.current?.total || job.totalPaths || 0);
       if (job.current && total > 0) return Math.max(4, Math.min(88, Math.round(((Number(job.current.index || 1) - 1) / total) * 88)));
@@ -781,6 +790,11 @@ window.__ModuleLoader__.load({
       const [message, setMessage] = useState('');
       if (!detail || detail.collection !== '文献') return null;
       const classification = detail.classification || {};
+      const auto = classification.auto || null;
+      const suggestedId = auto?.suggestedCategoryId || auto?.categoryId || null;
+      const suggestedCategory = suggestedId ? categories.find((item) => item.id === suggestedId) : null;
+      const autoMatched = Array.isArray(auto?.signals?.keyword?.top?.[0]?.matched)
+        ? auto.signals.keyword.top[0].matched : (Array.isArray(auto?.signals?.keyword?.terms) ? auto.signals.keyword.terms : []);
       const busy = saving || resetting;
       const dirty = (target || '') !== current;
       const apply = async () => {
@@ -807,7 +821,11 @@ window.__ModuleLoader__.load({
           });
           if (!result?.document || !result?.overview) throw new Error('服务未返回更新后的分类');
           setTarget(result.document.category || '');
-          setMessage('已撤销本页人工归类，恢复为原有目录、迁移后的归类或未分类。');
+          setMessage(result.document.classification?.auto?.dismissed && result.document.classification?.origin === 'none'
+            ? '已撤销自动归类，保留为未分类；没有改动原文、目录或向量，之后仍可人工归类或重新运行自动分类。'
+            : result.document.classification?.origin === 'auto'
+            ? '已撤销本页人工归类，恢复为本地自动识别结果；仍可改选或重新确认。'
+            : '已撤销本页人工归类，恢复为原有目录、迁移后的归类或未分类。');
           if (typeof onChanged === 'function') onChanged(result.document, result.overview);
         } catch (err) { setError(err.message || String(err)); }
         finally { setResetting(false); }
@@ -815,11 +833,16 @@ window.__ModuleLoader__.load({
       let statusText = '尚未归类 · 显示为未分类';
       let statusClass = 'wl-classify-status';
       if (classification.origin === 'manual') { statusText = '已人工归类 · 用于领域标签、筛选和卡片显示；可撤销'; statusClass += ' manual'; }
+      else if (classification.origin === 'auto') { statusText = '本地自动归类 · 两条独立信号一致且达到门槛，自动采用；如不正确可改选或撤销'; statusClass += ' auto'; }
       else if (classification.origin === 'directory') statusText = '按原有人工目录归类 · 可调整';
       else if (classification.origin === 'fallback') statusText = '原分类已删除，保留迁移后的归类 · 可重新选择';
+      else if (auto?.dismissed) statusText = '已撤销自动归类 · 保留未分类，上次识别结果不再作为分类或建议显示；仍可人工归类或重新运行自动识别';
+      else if (auto?.status === 'abstained') statusText = '未自动归类 · 两条信号未同时过门槛，只保留候选，等待人工确认';
+      const autoReasons = Array.isArray(auto?.reasons) ? auto.reasons.filter(Boolean) : [];
+      const showSuggestion = classification.origin === 'none' && auto?.status === 'abstained' && !auto?.dismissed && suggestedCategory;
       return h('section', { className: 'wl-classify-panel', 'aria-label': '文献分类（人工归架）' },
         h('h3', null, '文献分类（人工归架）'),
-        h('p', { className: 'wl-manage-note' }, '选择分类后点“应用分类”；只改变知识库里的分类、领域标签、筛选和卡片显示，不改原始 PDF、Markdown、向量索引或磁盘目录。'),
+        h('p', { className: 'wl-manage-note' }, '本地自动识别只采用“作者关键词”和“全文内容向量”两条独立信号一致且都过门槛的结果；把握不够只留建议，不猜。选择分类后点“应用分类”即人工确认；只改变知识库里的分类、领域标签、筛选和卡片显示，不改原始 PDF、Markdown、向量索引或磁盘目录。'),
         h('div', { className: 'wl-manage-row' },
           h('label', { htmlFor: 'wl-classify-target' }, '归入分类'),
           h('select', {
@@ -830,9 +853,17 @@ window.__ModuleLoader__.load({
           categories.map((item) => h('option', { key: item.id, value: item.id }, `${item.name}（${Number(item.count || 0)} 篇）`))),
           h('button', { type: 'button', className: 'wl-btn primary', onClick: apply, disabled: busy || !dirty },
             saving ? h('span', { className: 'wl-spin' }) : null, saving ? '正在应用…' : '应用分类'),
-          classification.origin === 'manual' ? h('button', { type: 'button', className: 'wl-btn ghost', onClick: reset, disabled: busy },
-            resetting ? h('span', { className: 'wl-spin' }) : null, resetting ? '正在撤销…' : '撤销分类修改') : null),
+          classification.origin === 'manual' || classification.origin === 'auto' ? h('button', { type: 'button', className: 'wl-btn ghost', onClick: reset, disabled: busy },
+            resetting ? h('span', { className: 'wl-spin' }) : null, resetting ? '正在撤销…' : (classification.origin === 'auto' ? '撤销自动归类' : '撤销分类修改')) : null),
         h('div', { className: statusClass }, statusText),
+        showSuggestion ? h('div', { className: 'wl-auto-suggest' },
+          h('span', null, `本地识别建议归入「${suggestedCategory.name}」。这只是候选，尚未作为确定分类显示；请核对后再确认。`),
+          target !== suggestedId ? h('button', { type: 'button', className: 'wl-btn ghost', onClick: () => { setTarget(suggestedId); setError(''); setMessage('已填入识别建议，请核对后点“应用分类”人工确认。'); } }, '填入建议分类') : null) : null,
+        autoReasons.length || autoMatched.length ? h('div', { className: 'wl-auto-reasons' },
+          h('strong', null, auto?.dismissed ? '上次本地自动识别的依据（已撤销，不再自动采用）' : '最近一次本地自动识别依据'),
+          autoReasons.length ? h('ul', null, autoReasons.map((reason, index) => h('li', { key: index }, reason))) : null,
+          autoMatched.length ? h('p', null, `命中的作者关键词：${autoMatched.join('、')}`) : null,
+          h('p', null, '自动结果来自本地规则与本地向量模型，可能受缺少关键词、PDF 文本层缺字或学科交叉影响；最终以人工确认为准。')) : null,
         error ? h('div', { className: 'wl-msg err', role: 'alert' }, `分类修改失败：${error}`) : null,
         message ? h('div', { className: 'wl-msg ok', role: 'status' }, message) : null);
     }
@@ -1285,6 +1316,29 @@ window.__ModuleLoader__.load({
         parts.map((part, index) => h(React.Fragment, { key: `${index}-${part}` }, index ? h('span', { className: 'wl-biblio-sep' }, '·') : null, part)));
     }
 
+    function classificationBadge(doc) {
+      const classification = doc?.classification;
+      if (!classification) return null;
+      const auto = classification.auto;
+      if (classification.origin === 'auto' && auto?.status === 'accepted' && !auto?.dismissed) {
+        return h('span', {
+          className: 'wl-badge auto wl-auto-badge',
+          title: `${(Array.isArray(auto.reasons) ? auto.reasons : []).join(' ')} 点击卡片可在文献详情中核对、改选或撤销。`,
+        }, '自动归类 · 待核对');
+      }
+      if (classification.origin === 'none' && auto?.status === 'abstained' && !auto?.dismissed && auto.suggestedCategoryId) {
+        const candidate = Array.isArray(auto.top)
+          ? auto.top.find((item) => item && item.categoryId === auto.suggestedCategoryId) : null;
+        const rawName = auto.suggestedCategoryName || candidate?.name || auto.suggestedCategoryId;
+        const name = String(rawName).replace(/^\d+_/, '');
+        return h('span', {
+          className: 'wl-badge neutral wl-auto-badge',
+          title: `${(Array.isArray(auto.reasons) ? auto.reasons : []).join(' ')} 仅为本地识别建议，尚未作为确定分类显示；打开详情可人工确认。`,
+        }, `建议：${name} · 待确认`);
+      }
+      return null;
+    }
+
     function ListRow({ doc, openingId, onOpen, onOpenSource, onTag, onCollection, terms = [] }) {
       const tags = keywordTags(doc, 5);
       const domainText = doc.domain ? shortDomain(doc.domain) : doc.collection;
@@ -1306,6 +1360,7 @@ window.__ModuleLoader__.load({
             title: `点击查看集合「${doc.collection}」的全部文档`, 'aria-label': `搜索相同集合的文档：${doc.collection}`,
             onClick: (event) => { event.stopPropagation(); onCollection(doc.collection); },
           }, doc.collection),
+          classificationBadge(doc),
           tags.length ? h('div', { className: 'wl-row-tags', role: 'list', 'aria-label': '文档标签' }, tags.map((tag) => h('span', { key: tag, className: 'wl-tag', role: 'listitem' }, tag))) : null,
           h(MatchKindBadge, { kind: doc._match_kind })),
         h('h3', { className: 'wl-row-title' }, renderHighlightedText(doc.title, terms)),
@@ -1337,15 +1392,15 @@ window.__ModuleLoader__.load({
       const current = job.current;
       const problemItems = (job.items || []).filter((item) => item.action === 'failed' || item.action === 'conflict').slice(-8);
       const title = running
-        ? (job.phase === 'indexing' ? '后台处理中 · 正在更新语义索引' : '后台处理中')
+        ? (job.phase === 'classifying' ? '后台处理中 · 正在本地识别分类' : job.phase === 'indexing' ? '后台处理中 · 正在更新语义索引' : '后台处理中')
         : outcome === 'done' ? '后台任务完成'
           : outcome === 'warning' ? '后台任务完成，请留意提示'
             : job.state === 'interrupted' ? '后台任务状态已丢失' : '后台任务未完成';
       const sub = running
-        ? (job.phase === 'indexing' ? '文献已写入知识库，正在建立本地语义索引。' : job.phase === 'preparing' ? (job.message || '正在准备本地处理环境…') : '可继续浏览、搜索或切换页面；收起卡片不会取消任务。')
+        ? (job.phase === 'classifying' ? '文献和索引已写入，正在用作者关键词与全文内容向量识别分类；只自动采用两条信号都够确定的结果。' : job.phase === 'indexing' ? '文献已写入知识库，正在建立本地语义索引。' : job.phase === 'preparing' ? (job.message || '正在准备本地处理环境…') : '可继续浏览、搜索或切换页面；收起卡片不会取消任务。')
         : (job.message || '处理结束');
       const pillLabel = running
-        ? (notice ? '后台处理中 · 进度暂不可用，重试中' : current ? `后台处理中 · ${current.index}/${current.total}` : job.phase === 'indexing' ? '后台处理中 · 正在更新语义索引' : '后台处理中 · 正在准备')
+        ? (notice ? '后台处理中 · 进度暂不可用，重试中' : current ? `后台处理中 · ${current.index}/${current.total}` : job.phase === 'classifying' ? '后台处理中 · 正在本地识别分类' : job.phase === 'indexing' ? '后台处理中 · 正在更新语义索引' : '后台处理中 · 正在准备')
         : refresh === 'refreshing' ? '后台完成 · 正在更新当前列表'
           : refreshFailed ? '后台完成 · 当前列表刷新失败'
         : outcome === 'done' ? `后台完成 · ${parts.slice(0, 2).join(' · ') || '目录已更新'}`
@@ -1393,6 +1448,7 @@ window.__ModuleLoader__.load({
               Number(totals.conflicts) ? h('span', null, '冲突 ', h('strong', null, formatNumber(totals.conflicts)), ' 篇') : null,
               Number(totals.failed) ? h('span', null, '失败 ', h('strong', null, formatNumber(totals.failed)), ' 项') : null) : null,
             job.embeddingError ? h('div', { className: 'wl-task-msg err' }, h('strong', null, '语义索引未更新'), `文件已写入，但语义索引更新失败：${job.embeddingError}。关键词检索仍可使用；可稍后补建索引。`) : null,
+            job.classificationError ? h('div', { className: 'wl-task-msg warn' }, h('strong', null, '自动分类暂未完成'), `文献与索引已保存，但本地自动分类没有完成：${job.classificationError}。这不影响原文和检索，可稍后在知识库顶部重新识别，或手工归类。`) : null,
             job.ocrError ? h('div', { className: 'wl-task-msg warn' }, h('strong', null, 'OCR 服务预加载失败'), `普通文字型文件仍可处理。${job.ocrError}`) : null,
             job.error ? h('div', { className: 'wl-task-msg err', role: 'alert' }, h('strong', null, '任务提示'), job.error) : null,
             notice ? h('div', { className: 'wl-task-msg warn', role: 'status' }, notice) : null,
@@ -1441,6 +1497,8 @@ window.__ModuleLoader__.load({
       const [searchError, setSearchError] = useState('');
       const [metadataState, setMetadataState] = useState(null);
       const [metadataStarting, setMetadataStarting] = useState(false);
+      const [autoClassificationState, setAutoClassificationState] = useState(null);
+      const [autoClassificationStarting, setAutoClassificationStarting] = useState(false);
       const toastTimer = useRef(null);
       const viewBusy = useRef(false);
       const runtimeBusy = useRef(false);
@@ -1712,6 +1770,7 @@ window.__ModuleLoader__.load({
           const result = await request('/overview');
           setData(result);
           if (result?.metadata) setMetadataState(result.metadata);
+          if (result?.autoClassification) setAutoClassificationState(result.autoClassification);
           if (result?.preferences?.view === 'card' || result?.preferences?.view === 'list') setView(result.preferences.view);
         }
         catch (err) { setError(err.message || String(err)); }
@@ -1719,6 +1778,8 @@ window.__ModuleLoader__.load({
       useEffect(() => { ensureStyle(); load(); }, [load]);
       const hasData = Boolean(data);
       const metadataActive = Boolean(hasData && metadataState && (metadataState.running || (!metadataState.error && Number(metadataState.pending || 0) > 0)));
+      const autoClassificationActive = Boolean(hasData && autoClassificationState && autoClassificationState.available !== false
+        && (autoClassificationState.running || (!autoClassificationState.error && Number(autoClassificationState.pending || 0) > 0)));
       useEffect(() => {
         if (!metadataActive) return undefined;
         let disposed = false;
@@ -1739,6 +1800,26 @@ window.__ModuleLoader__.load({
         timer = setTimeout(tick, 800);
         return () => { disposed = true; if (timer) clearTimeout(timer); };
       }, [metadataActive, load]);
+      useEffect(() => {
+        if (!autoClassificationActive) return undefined;
+        let disposed = false;
+        let timer = null;
+        const tick = async () => {
+          if (disposed) return;
+          try {
+            const next = await request('/auto-classification-status');
+            if (disposed) return;
+            setAutoClassificationState(next);
+            if (next.running || (!next.error && Number(next.pending || 0) > 0)) {
+              timer = setTimeout(tick, next.running ? 1200 : 1800);
+            } else if (!next.running) {
+              await load();
+            }
+          } catch { if (!disposed) timer = setTimeout(tick, 3000); }
+        };
+        timer = setTimeout(tick, 800);
+        return () => { disposed = true; if (timer) clearTimeout(timer); };
+      }, [autoClassificationActive, load]);
       useEffect(() => {
         if (!hasData) return undefined;
         let disposed = false;
@@ -1816,10 +1897,25 @@ window.__ModuleLoader__.load({
         } catch (err) { showToast(`书目识别失败：${err.message || err}`); }
         finally { setMetadataStarting(false); }
       };
+      const retryAutoClassification = async (force = false) => {
+        if (autoClassificationStarting) return;
+        setAutoClassificationStarting(true);
+        try {
+          const result = await request('/auto-classification-run', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ force: Boolean(force) }),
+          });
+          if (result?.autoClassification) setAutoClassificationState(result.autoClassification);
+          await load();
+          showToast('本地自动分类已重新运行；把握不够的仍只保留建议');
+        } catch (err) { showToast(`本地自动分类失败：${err.message || err}`); }
+        finally { setAutoClassificationStarting(false); }
+      };
       const applyMetadataOverview = (overview) => {
         if (!overview) return;
         setData(overview);
         if (overview.metadata) setMetadataState(overview.metadata);
+        if (overview.autoClassification) setAutoClassificationState(overview.autoClassification);
       };
 
       const refresh = async () => {
@@ -1830,6 +1926,7 @@ window.__ModuleLoader__.load({
           const result = await request('/refresh', { method: 'POST' });
           setData(result);
           if (result?.metadata) setMetadataState(result.metadata);
+          if (result?.autoClassification) setAutoClassificationState(result.autoClassification);
           showToast(`目录已刷新 · ${formatNumber(result.totals?.documents)} 篇文档`);
         }
         catch (err) { showToast(`刷新失败：${err.message || err}`); }
@@ -2062,6 +2159,30 @@ window.__ModuleLoader__.load({
           }, icon, h('span', null, text), action);
         }
       }
+      let autoClassificationBar = null;
+      if (autoClassificationState && autoClassificationState.available !== false
+        && (autoClassificationState.running || autoClassificationState.error || Number(autoClassificationState.pending || 0) > 0)) {
+        const pending = Number(autoClassificationState.pending || 0);
+        let text = `还有 ${formatNumber(pending)} 篇未归类文献等待本地分类：作者关键词先给意见，再用全文内容向量复核；两项都够确定才会自动归类。`;
+        if (autoClassificationState.running) {
+          text = `正在本地自动分类未归类文献：已处理 ${formatNumber(autoClassificationState.processed)} / ${formatNumber(autoClassificationState.total)} 篇。目前自动采用 ${formatNumber(autoClassificationState.accepted || 0)} 篇，把握不够的只保留建议。可继续浏览、搜索和切换页面。`;
+        } else if (autoClassificationState.error) {
+          text = `本地自动分类暂未完成：${autoClassificationState.error}。已保存的归类、原文和检索不受影响；可以先手工归类，或稍后重试。`;
+        }
+        const icon = autoClassificationState.running ? h('span', { className: 'wl-spin' }) : h(InfoIcon, { size: 14 });
+        let action = null;
+        if (!autoClassificationState.running) {
+          action = h('button', {
+            type: 'button', className: 'wl-btn ghost', disabled: autoClassificationStarting,
+            onClick: () => retryAutoClassification(Boolean(autoClassificationState.error)),
+          }, autoClassificationStarting ? h('span', { className: 'wl-spin' }) : null,
+            autoClassificationStarting ? '正在分类…' : autoClassificationState.error ? '重试自动分类' : '开始自动分类');
+        }
+        autoClassificationBar = h('div', {
+          className: `wl-metabanner wl-autobanner${autoClassificationState.error ? ' err' : ''}`, role: 'status', 'aria-live': 'polite',
+          'aria-label': '本地自动分类进度',
+        }, icon, h('span', null, text), action);
+      }
 
       return h('div', { className: 'wl-root' }, h('div', { className: 'wl-shell' },
         h('header', { className: 'wl-hero' },
@@ -2095,7 +2216,7 @@ window.__ModuleLoader__.load({
         detailsOpen ? h('section', { id: 'wl-knowledge-details', className: 'wl-stats wl-details', 'aria-label': '知识库概览' },
           statCards.map((item) => h('div', { className: 'wl-stat', key: item.label },
             h('div', { className: 'wl-stat-label' }, item.label), h('div', { className: 'wl-stat-value' }, item.value), h('div', { className: 'wl-stat-note' }, item.note)))) : null,
-        metadataBar,
+        metadataBar, autoClassificationBar,
         h('section', { className: 'wl-panel wl-discover', 'aria-label': '检索与筛选' },
           h('form', { className: 'wl-searchrow', role: 'search', onSubmit: submitSearch },
             h('div', { className: 'wl-searchbox' }, h(SearchIcon, { size: 19 }),
@@ -2188,6 +2309,7 @@ window.__ModuleLoader__.load({
               title: `点击查看集合「${doc.collection}」的全部文档`, 'aria-label': `搜索相同集合的文档：${doc.collection}`,
               onClick: (event) => { event.stopPropagation(); browseByCollection(doc.collection); },
             }, doc.collection)),
+            classificationBadge(doc),
           h(MatchKindBadge, { kind: doc._match_kind })),
         h('h3', null, renderHighlightedText(doc.title, highlightTerms)),
         bibliographicSummary(doc),

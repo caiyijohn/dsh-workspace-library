@@ -1,6 +1,6 @@
 {
   "name": "dsh-workspace-library",
-  "version": "2.3.1",
+  "version": "2.3.2",
   "private": false,
   "license": "MIT",
   "author": "CaiCai",
@@ -16,7 +16,7 @@
     "access": "public"
   },
   "type": "module",
-  "description": "v2.3.1 patch release on v2.3.0. Fixes garbled Chinese labels and an empty file list in the Windows import file picker under Windows PowerShell 5.1 (UTF-8 BOM for pick-sources.ps1) and decodes legacy PowerShell stderr correctly. Local workspace integration for DSH: skills, knowledge base, native browser, background imports, local bibliography fields (title, authors, year, DOI) with an editable overlay, and a local literature-classification overlay with manual category management. Automatic classification is not enabled; no paid API is called.",
+  "description": "v2.3.2 local feature candidate on v2.3.1. Adds conservative local automatic classification for uncategorized literature using two independent signals (author keywords and existing local document vectors): a category is auto-applied only when both signals agree and clear frozen thresholds; otherwise it is suggested or left uncategorized. Human decisions and legacy-directory categories win and can be restored; originals and vector indexes are not rewritten. Local workspace integration for DSH: skills, knowledge base, native browser, background imports, local bibliography fields (title, authors, year, DOI) with an editable overlay, manual literature classification, and no paid API calls.",
   "keywords": [
     "deepseek-harness",
     "dsh",
@@ -56,7 +56,8 @@
     "test": "node test/run.mjs",
     "test:ingest": "node test/run-ingest.mjs",
     "test:ui": "node test/run-ui.mjs",
-    "test:classification": "node test/run-classification.mjs"
+    "test:classification": "node test/run-classification.mjs",
+    "test:auto-classification": "node test/run-auto-classification.mjs"
   },
   "files": [
     "index.js",
@@ -65,6 +66,7 @@
     "scripts",
     "test",
     "py/*.py",
+    "py/classification-model",
     "requirements.txt",
     "requirements-dml.txt",
     "requirements-nemotron.txt",

@@ -15,6 +15,7 @@ import { readMetadataStore, applyBibliographicRecord } from '../src/bibliographi
 import {
   CLASSIFICATION_STORE_VERSION, emptyClassificationStore, readClassificationStore,
   materializeLegacyCategories, resolveEffectiveCategory, categoryShortName, UNCATEGORIZED_LABEL,
+  AUTO_CLASSIFICATION_RULES_VERSION,
 } from '../src/classification-store.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -276,6 +277,28 @@ export async function buildBrowserCache(workspace = WORKSPACE_DEFAULT) {
       const legacyCategoryId = legacyCategory ? legacyCategory.id : null;
       const effective = resolveEffectiveCategory(classificationStore, rel, legacyCategoryId);
       const effectiveCategory = effective.categoryId ? categoryById.get(effective.categoryId) : null;
+      const rawAuto = classificationStore.assignments?.[rel]?.auto;
+      const autoClassification = rawAuto && rawAuto.ruleVersion === AUTO_CLASSIFICATION_RULES_VERSION
+        && ['accepted', 'abstained'].includes(rawAuto.status) ? rawAuto : null;
+      const autoSummary = autoClassification ? {
+        status: autoClassification.status,
+        confidence: autoClassification.confidence,
+        margin: autoClassification.margin,
+        tier: autoClassification.tier,
+        categoryId: autoClassification.categoryId || null,
+        categoryName: autoClassification.categoryId && categoryById.get(autoClassification.categoryId)
+          ? categoryById.get(autoClassification.categoryId).name : null,
+        suggestedCategoryId: autoClassification.suggestedCategoryId || null,
+        suggestedCategoryName: autoClassification.suggestedCategoryId && categoryById.get(autoClassification.suggestedCategoryId)
+          ? categoryById.get(autoClassification.suggestedCategoryId).name : null,
+        top: Array.isArray(autoClassification.top) ? autoClassification.top : [],
+        signals: autoClassification.signals || null,
+        reasons: Array.isArray(autoClassification.reasons) ? autoClassification.reasons : [],
+        ruleVersion: autoClassification.ruleVersion,
+        modelVersion: autoClassification.modelVersion || null,
+        autoAt: autoClassification.autoAt || null,
+        dismissed: Boolean(autoClassification.dismissed),
+      } : null;
       category = effectiveCategory ? effectiveCategory.id : null;
       domain = effectiveCategory ? effectiveCategory.shortName : UNCATEGORIZED_LABEL;
       tags = [domain];
@@ -285,6 +308,9 @@ export async function buildBrowserCache(workspace = WORKSPACE_DEFAULT) {
         origin: effective.origin,
         legacyCategoryId,
         legacyCategoryName: legacyName,
+        auto: autoSummary,
+        automatic: autoClassification && autoClassification.status === 'accepted' && autoClassification.categoryId === category
+          ? autoSummary : null,
         canUndo: Boolean(classificationStore.assignments?.[rel]?.manual
           && Object.prototype.hasOwnProperty.call(classificationStore.assignments[rel].manual, 'categoryId')),
       };
@@ -343,6 +369,8 @@ export async function buildBrowserCache(workspace = WORKSPACE_DEFAULT) {
     category.bytes = docs.reduce((sum, x) => sum + x.bytes, 0);
   }
   const unclassifiedItems = literatureItems.filter((x) => !x.category);
+  const autoSuggestedItems = literatureItems.filter((x) => x.classification?.origin === 'none'
+    && x.classification?.auto?.ruleVersion === AUTO_CLASSIFICATION_RULES_VERSION);
   const classificationSummary = {
     version: CLASSIFICATION_STORE_VERSION,
     updatedAt: classificationStore.updatedAt || null,
@@ -354,6 +382,7 @@ export async function buildBrowserCache(workspace = WORKSPACE_DEFAULT) {
       count: unclassifiedItems.length,
       bytes: unclassifiedItems.reduce((sum, x) => sum + x.bytes, 0),
       label: UNCATEGORIZED_LABEL,
+      autoAbstained: autoSuggestedItems.length,
     },
   };
   const byCollection = new Map();

@@ -567,6 +567,7 @@ await check('knowledge browser: cached overview, excerpts, traversal guard and s
     '/api/workspace-library/document:required', '/api/workspace-library/open:required',
     '/api/workspace-library/pick:required', '/api/workspace-library/import:required',
     '/api/workspace-library/import-status:required', '/api/workspace-library/import-current:required',
+    '/api/workspace-library/auto-classification-status:required', '/api/workspace-library/auto-classification-run:required',
     '/api/workspace-library/metadata-status:required', '/api/workspace-library/metadata-run:required',
     '/api/workspace-library/metadata-save:required', '/api/workspace-library/metadata-reset:required',
     '/api/workspace-library/classification-create:required', '/api/workspace-library/classification-rename:required',
