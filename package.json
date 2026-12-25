@@ -1,6 +1,6 @@
 {
   "name": "dsh-workspace-library",
-  "version": "2.3.2",
+  "version": "2.3.3",
   "private": false,
   "license": "MIT",
   "author": "CaiCai",
@@ -16,7 +16,7 @@
     "access": "public"
   },
   "type": "module",
-  "description": "v2.3.2 local feature candidate on v2.3.1. Adds conservative local automatic classification for uncategorized literature using two independent signals (author keywords and existing local document vectors): a category is auto-applied only when both signals agree and clear frozen thresholds; otherwise it is suggested or left uncategorized. Human decisions and legacy-directory categories win and can be restored; originals and vector indexes are not rewritten. Local workspace integration for DSH: skills, knowledge base, native browser, background imports, local bibliography fields (title, authors, year, DOI) with an editable overlay, manual literature classification, and no paid API calls.",
+  "description": "v2.3.3 local feature candidate on v2.3.1 (unpublished; builds on the unpublished 2.3.2 candidate). Adds pre-answer evidence checks and stronger heuristic citation checks (weak or out-of-range citations, condition mismatch, unaddressed evidence-pack conflicts, possible under-refusal), runtime guidance in ingest status, and an offline delivery-check script. Retains conservative local automatic classification for uncategorized literature, local bibliography fields and manual literature classification overlays; human decisions and legacy-directory categories win and can be restored; originals and vector indexes are not rewritten. Local workspace integration for DSH: skills, knowledge base, native browser, background imports, and no paid API calls.",
   "keywords": [
     "deepseek-harness",
     "dsh",

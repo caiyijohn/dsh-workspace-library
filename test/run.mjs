@@ -29,7 +29,7 @@ const { SourcePicker, decodePickerStderr } = await import(pathToFileURL(path.joi
 const { pythonWorkerEnv } = await import(pathToFileURL(path.join(pluginDir, 'src', 'worker-env.js')).href);
 const { expandQuery } = await import(pathToFileURL(path.join(pluginDir, 'src', 'query-expansion.js')).href);
 const { buildBrowserCache } = await import(pathToFileURL(path.join(pluginDir, 'scripts', 'build-knowledge-browser-cache.mjs')).href);
-const { extractCitedClaims, checkCitations, diagnoseKnowledgeIndex, matchEvidenceSpans, checkArithmeticClaims, numericEvidenceConflicts } = await import(pathToFileURL(path.join(pluginDir, 'src', 'knowledge-quality.js')).href);
+const { extractCitedClaims, checkCitations, diagnoseKnowledgeIndex, matchEvidenceSpans, checkArithmeticClaims, numericEvidenceConflicts, evidenceConflicts, conditionMismatches } = await import(pathToFileURL(path.join(pluginDir, 'src', 'knowledge-quality.js')).href);
 const {
   BIBLIOGRAPHIC_FIELDS, emptyMetadataStore, normalizeAuthors, normalizeManualField,
   applyBibliographicRecord, bibliographicDetail, readMetadataStore, writeMetadataStore,
@@ -2816,6 +2816,127 @@ await check('trust guards: recompute explicit percentages and flag cross-source 
   assert.equal(positiveWord.citations[0].evidence_match.negation_conflict, null);
 });
 
+await check('answer-before evidence checks: flag same-unit cross-source differences without pretending to resolve them', () => {
+  const sentence = '10 mm 厚 UHMWPE 板的弹道极限约为 330 m/s。';
+  const alternative = '相同 10 mm 厚 UHMWPE 板的弹道极限约为 820 m/s。';
+  const first = { path: '测试/计算.md', title: '计算', line: 5, snippet: sentence };
+  const second = { path: '测试/实验.md', title: '实验', line: 9, snippet: alternative };
+  const checks = evidenceConflicts('10 mm UHMWPE 板弹道极限', [first, second]);
+  assert.equal(checks.schema, 'workspace-evidence-conflict-summary-v1');
+  assert.equal(checks.checked_results, 2);
+  assert.equal(checks.eligible_results, 2);
+  assert.equal(checks.conflicts.length, 1);
+  const conflict = checks.conflicts[0];
+  assert.equal(conflict.unit, 'm/s');
+  assert.deepEqual([conflict.left.source, conflict.left.value, conflict.right.source, conflict.right.value], [1, '330 m/s', 2, '820 m/s']);
+  assert.equal(conflict.left.path, '测试/计算.md');
+  assert.match(conflict.left.quote, /330 m\/s/);
+  assert.match(conflict.right.quote, /820 m\/s/);
+
+  // A pair is a prompt, not a verdict: tolerance, different units, percentages,
+  // unrelated results and a single matching result must not be flagged.
+  assert.equal(evidenceConflicts('10 mm UHMWPE 板弹道极限', [first, { ...second, snippet: '相同 10 mm 厚 UHMWPE 板的弹道极限约为 336 m/s。' }]).conflicts.length, 0);
+  assert.equal(evidenceConflicts('10 mm UHMWPE 板弹道极限', [first, { ...second, snippet: '相同 10 mm 厚 UHMWPE 板的弹道极限约为 340 m/s。' }]).conflicts.length, 1);
+  assert.equal(evidenceConflicts('10 mm UHMWPE 板弹道极限', [first, { ...second, snippet: '相同 10 mm 厚 UHMWPE 板的弹道极限约为 820 km/h。' }]).conflicts.length, 0);
+  assert.equal(evidenceConflicts('该批次合格率', [
+    { path: '测试/甲.md', line: 1, snippet: '该批次合格率为 20%。' },
+    { path: '测试/乙.md', line: 2, snippet: '另一报告给出该批次合格率为 25%。' },
+  ]).conflicts.length, 0, 'percentages are left to the explicit arithmetic guard');
+  assert.equal(evidenceConflicts('10 mm UHMWPE 板弹道极限', [first, { path: '测试/无关.md', line: 1, snippet: '今天的天气记录。' }]).conflicts.length, 0);
+  assert.equal(evidenceConflicts('完全不同的问题', [first, second]).conflicts.length, 0);
+  assert.equal(evidenceConflicts('', [first, second]).conflicts.length, 0);
+
+  const conditionCases = [
+    ['高温下该合金的抗拉强度为 500 MPa。', '该合金的抗拉强度为 500 MPa。', 'missing_dimension'],
+    ['室温下该合金的抗拉强度为 500 MPa。', '高温下该合金的抗拉强度为 500 MPa。', 'different_condition'],
+    ['该合金经过退火处理，抗拉强度为 500 MPa。', '该合金经过淬火处理，抗拉强度为 500 MPa。', 'different_condition'],
+    ['拉伸试验中该合金的强度为 500 MPa。', '压缩试验中该合金的强度为 500 MPa。', 'different_condition'],
+  ];
+  for (const [claim, quote, reason] of conditionCases) {
+    const issues = conditionMismatches(claim, quote);
+    assert.equal(issues.length, 1, `${claim} -> ${quote}`);
+    assert.equal(issues[0].reason, reason);
+  }
+  assert.equal(conditionMismatches('高温下该合金的抗拉强度为 500 MPa。', '600 ℃ 下该合金的抗拉强度为 500 MPa。').length, 0, 'a numeric temperature is a generic temperature token');
+  assert.equal(conditionMismatches('室温下该合金的抗拉强度为 500 MPa。', '25 ℃ 下该合金的抗拉强度为 500 MPa。').length, 0);
+  assert.equal(conditionMismatches('拉伸试验中该合金的强度为 500 MPa。', '该合金在拉伸试验中的强度为 500 MPa。').length, 0);
+  assert.equal(conditionMismatches('该合金的强度为 500 MPa。', '该合金的强度为 500 MPa。').length, 0);
+});
+
+await check('citation guards: weak/out-of-range, condition mismatch, unaddressed conflicts and possible under-refusal', async () => {
+  const sentence = '10 mm 厚 UHMWPE 板的弹道极限约为 330 m/s。';
+  const alternative = '相同 10 mm 厚 UHMWPE 板的弹道极限约为 820 m/s。';
+  const first = { path: '测试/计算.md', title: '计算', line: 5, snippet: sentence, evidence: { schema: 'workspace-evidence-v1', path: '测试/计算.md', chunk_index: 0, start_line: 5, end_line: 5, text: sentence } };
+  const second = { path: '测试/实验.md', title: '实验', line: 9, snippet: alternative, evidence: { schema: 'workspace-evidence-v1', path: '测试/实验.md', chunk_index: 0, start_line: 9, end_line: 9, text: alternative } };
+  const unaddressed = await checkCitations({
+    answer: '10 mm 厚 UHMWPE 板的弹道极限约为 330 m/s。[1]', query: '10 mm UHMWPE 板弹道极限',
+    results: [first, second], requestedMode: 'lexical',
+  });
+  assert.equal(unaddressed.evidence_checks.conflicts.length, 1);
+  assert.equal(unaddressed.trust_checks.evidence_pack_conflicts.conflicts.length, 1);
+  assert.equal(unaddressed.trust_checks.evidence_pack_conflicts.unaddressed.length, 1);
+  assert.equal(unaddressed.trust_checks.status, 'manual_review_required');
+  assert.match(unaddressed.trust_checks.evidence_pack_conflicts.warning, /820|并列/);
+  assert.match(unaddressed.trust_checks.guidance, /820|并列/);
+  const addressed = await checkCitations({
+    answer: '10 mm 厚 UHMWPE 板的弹道极限约为 330 m/s。[1] 另有报告给出 820 m/s。[2]', query: '10 mm UHMWPE 板弹道极限',
+    results: [first, second], requestedMode: 'lexical',
+  });
+  assert.equal(addressed.evidence_checks.conflicts.length, 1);
+  assert.equal(addressed.trust_checks.evidence_pack_conflicts.unaddressed.length, 0, 'both values appearing in the answer removes only the "unaddressed" warning');
+  assert.equal(addressed.trust_checks.evidence_pack_conflicts.warning, '');
+  assert.equal(addressed.trust_checks.status, 'manual_review_required', 'citing both numbers still leaves per-claim cross-source conflicts for manual review');
+
+  const weak = await checkCitations({
+    answer: '今日天气晴朗。[1]', query: '测试问题', requestedMode: 'lexical',
+    results: [{ path: '测试/无关.md', title: '无关', line: 1, snippet: '无关的天气记录。' }],
+  });
+  assert.equal(weak.citations[0].assessment, 'weak_or_unsupported');
+  assert.equal(weak.trust_checks.coverage.weak, 1);
+  assert.match(weak.trust_checks.coverage.warning, /弱重合|词面/);
+  assert.equal(weak.trust_checks.status, 'manual_review_required');
+
+  const outOfRange = await checkCitations({
+    answer: '结论[9]。', query: '测试问题', requestedMode: 'lexical',
+    results: [{ path: '测试/无关.md', title: '无关', line: 1, snippet: '无关的天气记录。' }],
+  });
+  assert.equal(outOfRange.citations[0].assessment, 'citation_out_of_range');
+  assert.equal(outOfRange.trust_checks.coverage.out_of_range, 1);
+  assert.match(outOfRange.trust_checks.coverage.warning, /越界|超出/);
+  assert.equal(outOfRange.trust_checks.status, 'manual_review_required');
+
+  const conditionResult = await checkCitations({
+    answer: '室温下该合金的抗拉强度为 500 MPa。[1]', query: '该合金抗拉强度', requestedMode: 'lexical',
+    results: [{ path: '测试/温度.md', title: '温度', line: 6, snippet: '高温下该合金的抗拉强度为 500 MPa。' }],
+  });
+  assert.equal(conditionResult.citations[0].condition_mismatches.length, 1);
+  assert.equal(conditionResult.citations[0].condition_mismatches[0].reason, 'different_condition');
+  assert.equal(conditionResult.citations[0].assessment, 'partial_overlap');
+  assert.match(conditionResult.citations[0].condition_warning, /室温|高温/);
+  assert.equal(conditionResult.trust_checks.condition_checks.warnings, 1);
+  assert.equal(conditionResult.trust_checks.status, 'manual_review_required');
+
+  const undercall = await checkCitations({
+    answer: '现有证据不足，无法确认。', query: '活性破片的射速', requestedMode: 'lexical',
+    results: [{ path: '测试/材料.md', title: '材料', line: 9, snippet: '该活性破片的射速可调节至每分钟1200发，在同类试验中表现稳定。' }],
+  });
+  assert.equal(undercall.citations_found, 0);
+  assert.equal(undercall.trust_checks.abstention_check.abstention_detected, true);
+  assert.equal(undercall.trust_checks.abstention_check.possible_undercall, true);
+  assert.equal(undercall.trust_checks.abstention_check.strongest_evidence.source, 1);
+  assert.match(undercall.trust_checks.abstention_check.warning, /漏读|弃答/);
+  assert.equal(undercall.trust_checks.status, 'manual_review_required');
+
+  const genuineAbstention = await checkCitations({
+    answer: '现有证据不足，无法确认。', query: '该指标 数据', requestedMode: 'lexical',
+    results: [{ path: '测试/材料.md', title: '材料', line: 9, snippet: '该文档记录无关的天气内容。' }],
+  });
+  assert.equal(genuineAbstention.trust_checks.abstention_check.abstention_detected, true);
+  assert.equal(genuineAbstention.trust_checks.abstention_check.possible_undercall, false);
+  assert.equal(genuineAbstention.trust_checks.abstention_check.warning, '');
+  assert.equal(genuineAbstention.trust_checks.status, 'no_rule_triggered');
+});
+
 await check('index diagnostics: validates vectors and detects stale and duplicate chunks without mutation', async () => {
   const root = tempDir('quality-index');
   const knowledge = new KnowledgeLibrary(root);
@@ -2866,6 +2987,58 @@ await check('quality tools: workspace_knowledge exposes cite_check and diagnose 
   assert.equal(checked.citations_found, 1);
   assert.equal(typeof textOf(tool.output.render({ action: 'cite_check' }, checked)), 'string');
   assert.equal(typeof textOf(tool.output.render({ action: 'diagnose' }, { action: 'diagnosed', summary: { status: 'healthy', errors: 0, warnings: 0, documents: 0, indexed_documents: 0, chunks: 0, vector_bytes: 0, indexed_ready: false, stale_documents: 0, unindexed_documents: 0, missing_documents: 0, orphan_chunks: 0, duplicate_groups: 0, invalid_offsets: 0 }, chunks: { count: 0 }, issues: [], samples: { duplicate_groups: [] }, notes: [] })), 'string');
+});
+
+await check('answer-before evidence checks reach search, ingest search and cite_check output and rendered guidance', async () => {
+  const sentence = '10 mm 厚 UHMWPE 板的弹道极限约为 330 m/s。';
+  const alternative = '相同 10 mm 厚 UHMWPE 板的弹道极限约为 820 m/s。';
+  const results = [
+    { path: '测试/计算.md', title: '计算', line: 5, score: 1, snippet: sentence },
+    { path: '测试/实验.md', title: '实验', line: 9, score: 0.9, snippet: alternative },
+  ];
+  const query = '10 mm UHMWPE 板弹道极限';
+  const fakeEmbedding = {
+    dim: 2, formatQuery: (value) => value, embedTexts: async () => Buffer.from(new Float32Array([1, 0, 1, 0]).buffer),
+    async search() { return { action: 'searched', mode: 'semantic', query, returned: results.length, took_ms: 1, results }; },
+  };
+  const libraryStub = {
+    root: '',
+    async search() {
+      return { query, total_matches: 2, returned: 2, took_ms: 1, terms_used: ['UHMWPE'], results: results.map((r) => ({ ...r, matched_terms: 1 })) };
+    },
+  };
+  const tool = createWorkspaceKnowledgeTool(libraryStub, fakeEmbedding);
+  const semantic = await tool.execute({ action: 'search', query, mode: 'semantic' }, {});
+  assert.equal(semantic.evidence_checks.conflicts.length, 1);
+  const semanticText = textOf(tool.output.render({ action: 'search', mode: 'semantic' }, semantic));
+  assert.match(semanticText, /证据包提示/);
+  assert.match(semanticText, /330/);
+  assert.match(semanticText, /820/);
+  assert.match(semanticText, /不能直接当作已确认矛盾/);
+  const lexical = await tool.execute({ action: 'search', query, mode: 'lexical' }, {});
+  assert.equal(lexical.evidence_checks.conflicts.length, 1);
+  const lexicalText = textOf(tool.output.render({ action: 'search', mode: 'lexical' }, lexical));
+  assert.match(lexicalText, /证据包提示/);
+  const checked = await tool.execute({ action: 'cite_check', query, mode: 'semantic', answer: '10 mm 厚 UHMWPE 板的弹道极限约为 330 m/s。[1]' }, {});
+  assert.equal(checked.evidence_checks.conflicts.length, 1);
+  assert.equal(checked.trust_checks.evidence_pack_conflicts.unaddressed.length, 1);
+  const checkedText = textOf(tool.output.render({ action: 'cite_check' }, checked));
+  assert.match(checkedText, /证据包提示/);
+  assert.match(checkedText, /未并列 1 处/);
+  assert.match(checkedText, /manual_review_required/);
+
+  const ingestService = {
+    knowledgeRoot: '',
+    embedding: {
+      async search() { return { action: 'searched', mode: 'hybrid', query, returned: 2, took_ms: 1, results: results.map((r) => ({ ...r, semantic_rank: 1, lexical_rank: 1, semantic_score: 0.9 })) }; },
+    },
+  };
+  const ingest = createWorkspaceIngestTool(ingestService);
+  const found = await ingest.execute({ action: 'search', query, mode: 'hybrid' }, {});
+  assert.equal(found.evidence_checks.conflicts.length, 1);
+  const foundText = textOf(ingest.output.render({ action: 'search', mode: 'hybrid' }, found));
+  assert.match(foundText, /证据包提示/);
+  assert.match(foundText, /820/);
 });
 
 await check('evidence snapshots: rebuild from source with provenance; stale chunks and unknown versions cannot pass as unchanged', async () => {
@@ -2944,6 +3117,67 @@ await check('evidence snapshots: rebuild from source with provenance; stale chun
   assert.equal(moved.restorable, true);
   assert.deepEqual(moved.moved_to, ['文献/renamed.md']);
   assert.equal(verifyEvidenceSnapshot(evidence, new Map(), staleChunks).status, 'removed');
+});
+
+await check('runtime guidance: optional dependency hints explain cause, remaining capability and next step in workspace_ingest status', async () => {
+  const { runtimeHints } = await import(pathToFileURL(path.join(pluginDir, 'src', 'runtime-hints.js')).href);
+  const embedding = {
+    python_available: false, model_available: false, model_dir: 'D:/模型/nemotron', backend: 'nemotron',
+    documents: 0, chunks: 0, ready: false,
+    reranker: { enabled: true, available: false, model_dir: 'D:/模型/qwen', candidates: 50 },
+  };
+  const degraded = runtimeHints({
+    embedding,
+    ocr: { available: false, directory: 'D:/ocr' },
+    issues: [{ kind: 'failed', source: 'D:/扫描.pdf', reason: 'OCR 不可用' }],
+  });
+  assert.equal(degraded.schema, 'workspace-runtime-guidance-v1');
+  assert.equal(degraded.ok, false);
+  assert.deepEqual(degraded.issues.map((item) => item.id), [
+    'local-python-missing', 'embedding-model-missing', 'reranker-missing', 'ocr-missing', 'ingest-issues',
+  ]);
+  for (const item of degraded.issues) {
+    assert.equal(typeof item.component, 'string');
+    assert.ok(item.reason.length > 0 && item.impact.length > 0 && item.next_step.length > 0);
+  }
+  assert.match(degraded.issues[0].impact, /关键词检索仍可用/);
+  assert.match(degraded.issues[1].next_step, /embed/);
+  assert.match(degraded.issues[2].next_step, /rerankerEnabled/);
+  assert.match(degraded.issues[3].impact, /不会伪造正文/);
+  const clean = runtimeHints({
+    embedding: { python_available: true, model_available: true, ready: true, reranker: { enabled: false, available: false } },
+    ocr: { available: true },
+    issues: [],
+  });
+  assert.equal(clean.ok, true);
+  assert.equal(clean.issues.length, 0);
+
+  // The status renderer prints the same three parts; values come from status,
+  // not from a model call or a machine probe during rendering.
+  const status = {
+    action: 'status', imported_documents: 0, duplicate_source_files: 0, state_dir: tmpRoot,
+    missing_documents: [], modified_documents: [], issues: [{ kind: 'failed', source: 'D:/扫描.pdf', reason: 'OCR 不可用' }],
+    last_run: null, embedding, supported_extensions: ['.md'],
+    ocr: { enabled: true, available: false, directory: 'D:/ocr' },
+    runtime_guidance: degraded,
+  };
+  const tool = createWorkspaceIngestTool({ knowledgeRoot: path.join(tmpRoot, 'knowledge') });
+  const rendered = textOf(tool.output.render({ action: 'status' }, status));
+  assert.match(rendered, /运行提示（5 项/);
+  assert.match(rendered, /仍可用：/);
+  assert.match(rendered, /下一步：/);
+  assert.match(rendered, /D:\/模型\/qwen/);
+  assert.match(rendered, /OCR 不可用/);
+
+  const { IngestService } = await import(pathToFileURL(path.join(pluginDir, 'src', 'ingest-service.js')).href);
+  const wiringRoot = tempDir('runtime-guidance-wiring');
+  const library = new KnowledgeLibrary(path.join(wiringRoot, 'DSHKnowledge', 'knowledge'));
+  const service = new IngestService(library, { workspaceRoot: wiringRoot, packageDir: pluginDir });
+  const realStatus = await service.status();
+  assert.equal(realStatus.runtime_guidance.schema, 'workspace-runtime-guidance-v1');
+  assert.equal(typeof realStatus.runtime_guidance.summary, 'string');
+  assert.equal(realStatus.runtime_guidance.ok, realStatus.runtime_guidance.issues.length === 0);
+  assert.equal(typeof realStatus.embedding.model_dir, 'string');
 });
 
 try {

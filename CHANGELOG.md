@@ -1,3 +1,26 @@
+## [2.3.3] - 2026-12-25 — 本地功能候选：可信作答提示补全、运行状态引导与交付自检（尚未推送、打标签或发布）
+
+在尚未发布的 v2.3.2 候选之上，按用户 2026-12-25 18:32 批准的范围“先做 A 和 C”补两批本地改动：**A 可信作答提示补全**与**C 运行提示/交付自检**。仅本地候选：公开最新正式版仍为 2.3.1，未 push、未打 tag、未创建 Release、未上传。不调用付费 API，不改原始 PDF/Markdown、导入清单、覆盖层、分类或向量索引，也不在真实知识库上运行新功能。
+
+### Added
+
+- **作答前证据包提示（A）**：`workspace_knowledge search`、`workspace_ingest search` 与 `cite_check` 新增 `evidence_checks`（`schema: workspace-evidence-conflict-summary-v1`）：从返回证据中与问题词面较匹配的句子抽取同单位数值，列出不同来源/文档/行之间的差异及两侧原句片段（`left`/`right` 含来源编号、路径、标题、行号、数值、单位、片段与词面覆盖度）。只比较同单位数值，不比较百分比或不同物理量，不判断哪一方正确；差异可能来自材料、温度、厚度或指标口径不同。`cite_check` 的 `trust_checks.evidence_pack_conflicts` 同时包含该提示与“回答是否并列两侧数值”的判断。
+- **`cite_check.trust_checks` 新规则（A）**：在原有算术、来源数值冲突、引用重合、弃答检查之外，新增 `condition_checks`（中英文条件/范围词不一致或缺失，如材料状态、温度、加载/环境等）、`coverage`（弱词面重合 `weak_or_unsupported` 引用与 `citation_out_of_range` 越界引用编号）、`evidence_pack_conflicts.unaddressed`（回答未同时写出作答前已提示的跨证据同单位数值差异两侧；只检查数值是否出现，写出不代表冲突已解决）、`abstention_check.possible_undercall`（显式弃答/请求限定，但返回证据中有与问题词面高重合句子时提示可能漏读）。任一规则命中时 `status` 为 `manual_review_required`；`guidance` 逐项说明需核对的点。
+- **运行状态引导（C）**：`workspace_ingest status` 新增 `runtime_guidance`（`schema: workspace-runtime-guidance-v1`）：按本地 Python、嵌入模型、向量索引、重排模型、OCR 与导入问题清单，逐项给出原因（`reason`）、影响（`impact`）、仍可用的能力与下一步（`next_step`）；无问题也给出 `ok: true` 与边界提示。`workspace_ingest` 文本输出同步列出。它只描述本次 `status` 已返回的事实，不探测新状态、不启动模型、不改文件，也不把缺失能力伪装成正常。
+- **离线交付自检（C）**：新增 `scripts/delivery-check.mjs`，可对 release 镜像或解包后的发布目录核对 `pack-manifest.json` 的版本、文件清单/大小/SHA-256、必需文件与禁止随包项，并检查 JS 语法；支持 `--run-tests` 运行五套回归、`--report <json>` 输出报告。活动开发目录含本地依赖且不含公开发布文档，五套测试请直接在其中运行；清单核对针对 release 镜像或解包 tarball。全程离线，不访问网络、不读真实知识库。
+
+### Verification
+
+- 活动源码：核心 `test/run.mjs` **46 passed / 0 failed**（2.3.2 为 42，新增可信作答守卫与运行提示测试）、真实 `client.js` 状态机 UI `test/run-ui.mjs` **11 passed / 0 failed**、分类覆盖层 `test/run-classification.mjs` **3 / 0**、自动归类 `test/run-auto-classification.mjs` **4 / 0**、真实 Python worker `test/run-ingest.mjs` **8 passed / 0 failed / 0 skipped**。
+- 独立守卫对照（`_regression-eval/candidate-v2.3.3/guard-eval.mjs`）：14 条合成证据/回答样例，2.3.3 活动源码 **14/14** 通过；对 2.3.2 解包基线 **8/14**（6 条失败对应 2.3.2 缺失的新规则）。这是离线确定性守卫回归，**不是**答案准确率、独立盲测或人工金标。测试夹具、守卫样例与日志保存在本机 `_evidence/candidate-v2.3.3/`，不随包发布。
+- 兼容性未改：核心既有 42 项与 2.3.2 自动归类/界面修正回归继续通过；未做真实 DSH 窗口目视/鼠标验收，未做干净安装/冷启动验收，也未在真实知识库上运行新守卫或交付自检脚本。所有回归使用临时目录与合成证据。
+- 最终本机构建产物、清单、三处测试/离线交付自检与守卫对照记录见本机 `_evidence/candidate-v2.3.3/validation.md`、`pack-manifest.json` 与 `logs/`（不随包发布；产物大小与 SHA-256 以本机证据为准）。
+
+### Boundaries
+
+- **只是提示，不是裁决**：`evidence_checks`、`condition_checks`、未并列/可能漏读判断均为词面、数值与条件词启发的启发式，可能误报或漏报。`condition_checks` 不识别同义改写、数值范围或隐含条件；`unaddressed` 只检查两侧数值是否出现；`possible_undercall` 只作词面重合提示。规则未触发不代表事实已核实，命中也不代表答案错误；仍需人工对照原文条件、指标口径与原句。
+- **不改真实数据**：本轮只改代码、测试、文档与版本号并生成候选包；不运行真实迁移、不重算模型、不改真实知识库正文/覆盖层/索引。2.3.2 的三项界面修正仍待用户完整重开 DSH 后复验；2.3.3 新增提示文案与运行指引也未做真实窗口验收。公开版本仍为 2.3.1，发布需另行明确批准。
+
 ## [2.3.2] - 2026-12-25 — 本地功能候选：未分类文献的保守自动归类（尚未推送、打标签或发布）
 
 在 v2.3.1 正式版之上，为「未分类」文献接入作者关键词与已有本地文档向量双信号的保守自动归类。**仅本地候选**：公开最新正式版仍为 2.3.1，未提交 GitHub、未打标签、未创建 Release、未上传包。不调用付费 API，不重训或改写向量索引，不改原始 PDF/Markdown、不移动文件，只写独立分类覆盖层与派生缓存。

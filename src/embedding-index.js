@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expandQuery, textLanguage } from './query-expansion.js';
 import { chunkMarkdown, chunkingProfile, manifestChunking, sameChunking } from './chunking.js';
+import { evidenceConflicts } from './knowledge-quality.js';
 
 // Kept as a named export for callers and tests that imported the chunker here.
 export { chunkMarkdown } from './chunking.js';
@@ -824,6 +825,7 @@ export class EmbeddingIndex {
       ...(rerankWarning ? { warning: rerankWarning } : {}),
       supporting_windows: supportingWindows, supporting_scope: supportingScope,
       supporting_returned: results.reduce((count, hit) => count + (hit.supporting_evidence?.length ?? 0), 0),
+      evidence_checks: evidenceConflicts(query, results),
       results, took_ms: Date.now() - started,
     };
   }

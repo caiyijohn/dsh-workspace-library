@@ -234,6 +234,173 @@ export function numericEvidenceConflicts(claim, source, results) {
   return conflicts;
 }
 
+const unitKey = (unit) => String(unit ?? '').replace(/℃/g, '°C').toLowerCase();
+const quoteExcerpt = (text, max = 320) => {
+  const clean = String(text ?? '').replace(/\s+/g, ' ').trim();
+  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
+};
+
+/**
+ * Pre-answer evidence-pack screening. Look for different values reported in
+ * the same unit across returned documents whose best matching sentence
+ * overlaps the question. A flagged pair is a prompt to compare material,
+ * thickness, temperature, definition or source; it is NOT proof of a
+ * contradiction, and two genuinely different quantities may share a unit.
+ * Percentages are left to the explicit before→after arithmetic guard.
+ */
+export function evidenceConflicts(query, results, options = {}) {
+  const cleanQuery = String(query ?? '').trim();
+  const maxResults = Number.isInteger(options.max_results) ? Math.max(2, options.max_results) : 10;
+  const maxConflicts = Number.isInteger(options.max_conflicts) ? Math.max(1, options.max_conflicts) : 8;
+  const summary = {
+    schema: 'workspace-evidence-conflict-summary-v1', query: cleanQuery,
+    checked_results: 0, eligible_results: 0, conflicts: [],
+    note: '仅在问题与证据句的词面重合达到启发式门槛时，比较同一单位的不同数值；不考虑条件、来源可信度或统计误差，也可能把同单位的不同指标并列。只作回答前的核对提示，不是事实矛盾裁决。',
+  };
+  if (cleanQuery === '' || !Array.isArray(results) || results.length < 2) return summary;
+  const examined = [];
+  const top = results.slice(0, maxResults);
+  for (let index = 0; index < top.length; index++) {
+    const result = top[index];
+    if (!result) continue;
+    summary.checked_results += 1;
+    const match = matchEvidenceSpans(cleanQuery, result);
+    if (match.status !== 'matched' || match.coverage < 0.35 || match.matched_terms.length < 2) continue;
+    const values = quantities(match.quote || result.snippet || '').filter((item) => item.unit !== '%');
+    if (values.length === 0) continue;
+    examined.push({ source: index + 1, result, match, values });
+  }
+  summary.eligible_results = examined.length;
+  const seen = new Set();
+  for (let i = 0; i < examined.length && summary.conflicts.length < maxConflicts; i++) {
+    for (let j = i + 1; j < examined.length && summary.conflicts.length < maxConflicts; j++) {
+      const left = examined[i];
+      const right = examined[j];
+      let emitted = false;
+      for (const a of left.values) {
+        for (const b of right.values) {
+          if (unitKey(a.unit) !== unitKey(b.unit) || valueWithin(a, b)) continue;
+          const key = `${unitKey(a.unit)}|${left.source}|${right.source}|${a.raw}|${b.raw}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          summary.conflicts.push({
+            schema: 'workspace-evidence-conflict-v1', unit: a.unit,
+            left: { source: left.source, path: left.result.path ?? null, title: left.result.title ?? '', line: left.result.line ?? null, value: a.raw, quote: quoteExcerpt(left.match.quote), coverage: left.match.coverage },
+            right: { source: right.source, path: right.result.path ?? null, title: right.result.title ?? '', line: right.result.line ?? null, value: b.raw, quote: quoteExcerpt(right.match.quote), coverage: right.match.coverage },
+          });
+          emitted = true;
+          if (summary.conflicts.length >= maxConflicts) break;
+        }
+        if (emitted || summary.conflicts.length >= maxConflicts) break;
+      }
+    }
+  }
+  return summary;
+}
+
+// Small, explicitly incomplete heuristic for condition/scope words. It only
+// notices when a claimed condition dimension is absent from the best matching
+// evidence sentence, or when both sides name incompatible alternatives from
+// the same dimension. It does not understand equivalent wording or numbers.
+const CONDITION_UNITS = [
+  {
+    key: 'temperature', label: '温度条件',
+    groups: [
+      { label: '室温', pattern: /室温|常温|ambient/giu },
+      { label: '高温', pattern: /高温|加热|elevated temperature/giu },
+      { label: '低温', pattern: /低温|冷冻|冷藏|cryogenic/giu },
+      { label: '温度量', pattern: /℃|°C|摄氏度/gmiu, generic: true },
+    ],
+  },
+  {
+    key: 'loading', label: '加载/应变率条件',
+    groups: [
+      { label: '拉伸', pattern: /拉伸|tensile/giu },
+      { label: '压缩', pattern: /压缩|compression/giu },
+      { label: '弯曲', pattern: /弯曲|bending/giu },
+      { label: '剪切', pattern: /剪切|shear/giu },
+      { label: '冲击', pattern: /冲击|impact/giu },
+      { label: '疲劳', pattern: /疲劳|fatigue/giu },
+      { label: '扭转', pattern: /扭转|torsion/giu },
+      { label: '准静态', pattern: /准静态|quasi-static/giu },
+      { label: '动态/应变率', pattern: /动态|高应变率|低应变率|应变率|dynamic|strain.?rate/giu },
+    ],
+  },
+  {
+    key: 'environment', label: '环境条件',
+    groups: [
+      { label: '真空', pattern: /真空|vacuum/giu },
+      { label: '空气/大气', pattern: /空气|大气|air/giu },
+      { label: '惰性气氛', pattern: /惰性气氛|氩气|氮气|argon|nitrogen|inert/giu },
+      { label: '盐雾/腐蚀介质', pattern: /盐雾|腐蚀介质|salt spray|corrosive/giu },
+      { label: '氧化/还原气氛', pattern: /氧化性|还原性|oxidizing|reducing/giu },
+      { label: '潮湿/湿热', pattern: /潮湿|湿热|humid/giu },
+    ],
+  },
+  {
+    key: 'state', label: '材料状态/工艺',
+    groups: [
+      { label: '退火', pattern: /退火|anneal/giu },
+      { label: '淬火', pattern: /淬火|quench/giu },
+      { label: '正火', pattern: /正火|normaliz/giu },
+      { label: '时效', pattern: /时效|aging/giu },
+      { label: '固溶', pattern: /固溶|solution treat/giu },
+      { label: '轧制', pattern: /轧制|rolled/giu },
+      { label: '锻造', pattern: /锻造|forged/giu },
+      { label: '铸造', pattern: /铸造|cast/giu },
+      { label: '焊接', pattern: /焊接|weld/giu },
+      { label: '热处理', pattern: /热处理|heat treat/giu },
+      { label: '增材制造', pattern: /增材制造|3D\s*打印|打印态|沉积态|additive manufactur|3D print/giu },
+      { label: '烧结', pattern: /烧结|sinter/giu },
+    ],
+  },
+];
+
+function conditionGroups(text) {
+  const input = String(text ?? '').normalize('NFKC');
+  const found = {};
+  for (const unit of CONDITION_UNITS) {
+    const labels = [];
+    for (const group of unit.groups) {
+      group.pattern.lastIndex = 0;
+      if (group.pattern.test(input)) labels.push({ label: group.label, generic: Boolean(group.generic) });
+      group.pattern.lastIndex = 0;
+    }
+    if (labels.length > 0) found[unit.key] = { unit, labels };
+  }
+  return found;
+}
+
+/** Flag only explicit, literal condition/scope mismatches between a claim and its matched sentence. */
+export function conditionMismatches(claim, quote) {
+  const claimed = conditionGroups(claim);
+  const source = conditionGroups(quote);
+  const issues = [];
+  for (const [key, own] of Object.entries(claimed)) {
+    const other = source[key];
+    const ownReal = own.labels.filter((item) => !item.generic);
+    if (ownReal.length === 0) continue; // a bare unit (e.g. ℃) is not a condition claim
+    if (!other) {
+      issues.push({ dimension: key, label: own.unit.label, claimed: ownReal.map((item) => item.label), evidence: [], reason: 'missing_dimension' });
+      continue;
+    }
+    const sourceReal = other.labels.filter((item) => !item.generic);
+    const sourceGeneric = other.labels.some((item) => item.generic);
+    if (sourceReal.length === 0) {
+      // e.g. claim says "高温" and evidence says only "600 ℃": compatible at this screen.
+      if (sourceGeneric) continue;
+      issues.push({ dimension: key, label: own.unit.label, claimed: ownReal.map((item) => item.label), evidence: [], reason: 'missing_dimension' });
+      continue;
+    }
+    const names = new Set(sourceReal.map((item) => item.label));
+    const missing = ownReal.filter((item) => !names.has(item.label));
+    if (missing.length > 0) {
+      issues.push({ dimension: key, label: own.unit.label, claimed: ownReal.map((item) => item.label), evidence: [...names], reason: 'different_condition' });
+    }
+  }
+  return issues;
+}
+
 /** A deliberately small polarity screen, not a grammar or an entailment model. */
 function hasNegation(text) {
   const cleaned = norm(text)
@@ -355,6 +522,7 @@ export async function checkCitations({ answer, query = '', results, requestedMod
   const claims = extractCitedClaims(answer);
   const citations = [];
   const allConflicts = [];
+  const packChecks = evidenceConflicts(query, results);
   let semanticWarning = '';
   for (const item of claims) {
     const result = Number.isInteger(item.source) && item.source >= 1 ? results[item.source - 1] : null;
@@ -383,16 +551,21 @@ export async function checkCitations({ answer, query = '', results, requestedMod
     const derivationConflict = arithmetic.mismatches > 0;
     const sourceConflicts = numericEvidenceConflicts(item.claim, item.source, results);
     allConflicts.push(...sourceConflicts);
+    const conditionIssues = conditionMismatches(item.claim, match.status === 'matched' ? match.quote : text);
+    const conditionWarning = conditionIssues.length > 0
+      ? `陈述中的条件/范围词（${[...new Set(conditionIssues.flatMap((issue) => issue.claimed))].join('、')}）与匹配证据句不一致或未在句中出现（证据：${conditionIssues.map((issue) => issue.evidence.length ? issue.evidence.join('/') : '未出现').join('；')}），已降级；请对照原文核对材料、温度、加载方式、环境或工艺等条件。`
+      : '';
     let assessment = 'weak_or_unsupported';
     if (!numericConflict && !negationConflict && ((coverageRatio !== null && coverageRatio >= 0.75) || (semantic !== null && semantic >= 0.72))) assessment = 'strong_overlap';
     else if (!numericConflict && !negationConflict && ((coverageRatio !== null && coverageRatio >= 0.45) || (semantic !== null && semantic >= 0.58))) assessment = 'partial_overlap';
-    if ((derivationConflict || sourceConflicts.length > 0) && assessment === 'strong_overlap') assessment = 'partial_overlap';
+    if ((derivationConflict || sourceConflicts.length > 0 || conditionIssues.length > 0) && assessment === 'strong_overlap') assessment = 'partial_overlap';
     citations.push({
       ...item, assessment,
       lexical_coverage: coverageRatio, semantic_similarity: round(semantic),
       evidence_match: match,
       ...(numericConflict ? { match_warning: `陈述中的数字 ${match.missing_numbers.join('、')} 未出现在匹配出的证据句中，已降级，请对照原句核对。` } : {}),
       ...(negationConflict ? { match_warning: '陈述与匹配句的肯定/否定方向可能不一致，已降级，请人工对照原句核对。' } : {}),
+      ...(conditionWarning ? { condition_warning: conditionWarning, condition_mismatches: conditionIssues } : {}),
       ...(derivationConflict ? { arithmetic_warning: arithmetic.checks.filter((check) => check.status === 'mismatch').map((check) => `原文数字 ${check.from}→${check.to} 按所列口径复算约 ${check.computed_percent}%，陈述写 ${check.reported_percent}%；不能直接照抄为该增幅。`).join(' ') } : {}),
       ...(sourceConflicts.length ? { source_conflict_warning: `另有 ${sourceConflicts.length} 条匹配证据给出不同数值（${sourceConflicts.map((conflict) => `[${conflict.other_source}] ${conflict.other_value}`).join('、')}），请核对条件并分别归属来源，不能据此断言单一取值。` } : {}),
       arithmetic_check: arithmetic,
@@ -409,6 +582,15 @@ export async function checkCitations({ answer, query = '', results, requestedMod
   // harmless detail. Do not let a citation be downgraded to weak while the
   // aggregate report still says that no review rule was triggered.
   const matchWarnings = citations.filter((c) => c.match_warning);
+  const conditionWarnings = citations.filter((c) => c.condition_warning);
+  const weakCitations = citations.filter((c) => c.assessment === 'weak_or_unsupported');
+  const outOfRangeCitations = citations.filter((c) => c.assessment === 'citation_out_of_range');
+  const weakWarning = weakCitations.length > 0
+    ? `有 ${weakCitations.length} 条陈述在对应引用中只有弱重合或没有词面重合（${weakCitations.map((c) => `[${c.source}]`).join('、')}）；这不证明引用错误，但请对照原始句核实是否引错来源或由语义复核兜底。`
+    : '';
+  const outOfRangeWarning = outOfRangeCitations.length > 0
+    ? `有 ${outOfRangeCitations.length} 条引用编号超出本次返回的 ${results.length} 条证据（${outOfRangeCitations.map((c) => `[${c.source}]`).join('、')}），无法核验，请修正编号或重新检索核对。`
+    : '';
   // cite_check normally audits claims that already carry [n] markers. A confident
   // answer with no markers at all would otherwise receive a zero-warning report,
   // which looks like a pass even though none of its statements was checked.
@@ -421,29 +603,75 @@ export async function checkCitations({ answer, query = '', results, requestedMod
   const uncitedWarning = noCitations && !abstentionDetected
     ? '回答没有可核对的 [n] 引用；cite_check 未审查任何陈述，因此不能视为通过。请补充可定位的引用，或若证据不足则明确说明缺项并弃答/请求限定。'
     : '';
-  const reviewNeeded = arithmeticWarnings.length > 0 || allConflicts.length > 0 || matchWarnings.length > 0 || Boolean(uncitedWarning);
+  let strongestEvidence = null;
+  let undercallWarning = '';
+  if (abstentionDetected) {
+    let best = null;
+    for (let index = 0; index < results.length; index++) {
+      const match = matchEvidenceSpans(query, results[index]);
+      if (match.status !== 'matched') continue;
+      if (!best || match.coverage > best.coverage || (match.coverage === best.coverage && match.matched_terms.length > best.matched_terms.length)) best = { ...match, source: index + 1, path: results[index].path ?? null, line: results[index].line ?? null };
+    }
+    if (best) {
+      strongestEvidence = { source: best.source, path: best.path, line: best.line, coverage: best.coverage, matched_terms: best.matched_terms, quote: quoteExcerpt(best.quote) };
+      if (best.coverage >= 0.75 && best.matched_terms.length >= 2) {
+        undercallWarning = `回答被识别为弃答/请求限定，但 [${best.source}] 的匹配句与问题词面重合度 ${Math.round(best.coverage * 100)}%（命中 ${best.matched_terms.length} 个关键词）；请核对是否漏读了可用证据，或是否因缺少关键条件而确需拒答。`;
+      }
+    }
+  }
+  const answerMentions = (side) => {
+    const numbers = String(side.value ?? '').normalize('NFKC').match(/-?\d+(?:\.\d+)?/g) ?? [];
+    if (numbers.length === 0) return true;
+    const normalized = answer.normalize('NFKC');
+    return numbers.every((number) => {
+      const escaped = number.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`(?<![\\d.\\-])${escaped}(?![\\d.])`, 'u').test(normalized);
+    });
+  };
+  const unaddressedConflicts = packChecks.conflicts.filter((conflict) => !(answerMentions(conflict.left) && answerMentions(conflict.right)));
+  const unaddressedWarning = unaddressedConflicts.length > 0
+    ? `证据包中有 ${unaddressedConflicts.length} 处同单位数值差异没有在回答中并列说明（${unaddressedConflicts.map((conflict) => `[${conflict.left.source}] ${conflict.left.value} 与 [${conflict.right.source}] ${conflict.right.value} ${conflict.unit}`).join('；')}）；请并列来源与适用条件，或说明为何只采用其中一个，不能把单一取值当作已确认结论。`
+    : '';
+  const reviewNeeded = arithmeticWarnings.length > 0 || allConflicts.length > 0 || matchWarnings.length > 0 || Boolean(uncitedWarning) || weakCitations.length > 0 || outOfRangeCitations.length > 0 || conditionWarnings.length > 0 || Boolean(undercallWarning) || unaddressedConflicts.length > 0;
+  const reviewGuidance = '规则触发只表示不能直接给出无条件结论：请核对原始来源/条件；对数字缺失或肯定/否定方向不一致的警告，请对照匹配原句并补足限定，不能把相似当成已核实；对算术错误同时写出原文数值与正确复算或明确说明源文不自洽；对来源数值冲突并列来源，不擅自择一。证据仍不足时只说明缺项，不编造理由。';
+  const noTriggerGuidance = '未触发算术/跨来源数值规则不等于事实已核实；仍需对照原文，关键证据缺失时明确拒答或请求限定。';
   return {
     action: 'cited', query, query_length: query.length, answer_chars: answer.length,
     requested_mode: requestedMode, returned_evidence: results.length,
     citations_found: citations.length, unique_sources: uniqueSources,
     summary: { ...counts, strong_overlap: counts.strong_overlap ?? 0, partial_overlap: counts.partial_overlap ?? 0, weak_or_unsupported: counts.weak_or_unsupported ?? 0, citation_out_of_range: counts.citation_out_of_range ?? 0 },
     ...(semanticWarning ? { semantic_warning: semanticWarning } : {}),
+    evidence_checks: packChecks,
     trust_checks: {
       schema: 'workspace-citation-trust-checks-v1',
       arithmetic: { checked: arithmeticChecks.length, mismatches: arithmeticWarnings.length, items: arithmeticChecks },
       numeric_source_conflicts: allConflicts,
+      condition_checks: {
+        checked_with_citations: citations.length,
+        warnings: conditionWarnings.length,
+        items: conditionWarnings.map((c) => ({ source: c.source, claim: c.claim, issues: c.condition_mismatches })),
+        note: '仅对带引用陈述做中英文条件/范围词的词面比对；不识别同义改写、数值范围或隐含条件，误报和漏报都可能存在。',
+      },
+      coverage: {
+        schema: 'workspace-citation-coverage-v1', weak: weakCitations.length, out_of_range: outOfRangeCitations.length,
+        warning: [weakWarning, outOfRangeWarning].filter(Boolean).join(' '),
+      },
+      evidence_pack_conflicts: {
+        ...packChecks,
+        unaddressed: unaddressedConflicts,
+        warning: unaddressedWarning,
+        note: `${packChecks.note} 回答级判断只检查冲突两侧数值是否都出现，不等于回答已解释冲突或处理正确。`,
+      },
       abstention_check: {
         citations_found: citations.length,
         abstention_detected: abstentionDetected,
-        warning: uncitedWarning,
-        note: '仅用措辞区分显式弃答与无引用断言，不判断弃答是否必要或答案是否事实正确。',
+        possible_undercall: Boolean(undercallWarning),
+        strongest_evidence: strongestEvidence,
+        warning: [uncitedWarning, undercallWarning].filter(Boolean).join(' '),
+        note: '仅用措辞区分显式弃答与无引用断言，并以问题与返回证据句的词面重合提示可能漏读；不判断弃答是否必要或答案是否事实正确。',
       },
       status: reviewNeeded ? 'manual_review_required' : 'no_rule_triggered',
-      guidance: uncitedWarning
-        ? uncitedWarning
-        : reviewNeeded
-        ? '规则触发只表示不能直接给出无条件结论：请核对原始来源/条件；对数字缺失或肯定/否定方向不一致的警告，请对照匹配原句并补足限定，不能把相似当成已核实；对算术错误同时写出原文数值与正确复算或明确说明源文不自洽；对来源数值冲突并列来源，不擅自择一。证据仍不足时只说明缺项，不编造理由。'
-        : '未触发算术/跨来源数值规则不等于事实已核实；仍需对照原文，关键证据缺失时明确拒答或请求限定。',
+      guidance: [uncitedWarning, weakWarning, outOfRangeWarning, undercallWarning, unaddressedWarning, reviewNeeded ? reviewGuidance : noTriggerGuidance].filter(Boolean).join(' '),
     },
     citations,
     notes: [
@@ -452,7 +680,9 @@ export async function checkCitations({ answer, query = '', results, requestedMod
       'strong/partial/weak 只是关键词重合与向量相似度的筛查，不是事实核验、蕴含判断或引用正确性的证明。',
       'citation_out_of_range 表示编号没有对应证据；被标为 weak 仍可能成立，请读取原文核对。',
       '没有 [n] 引用的答案不会被判为通过：显式说明证据不足/请补充限定时可被识别为弃答；看似确定的无引用断言会触发人工复核。此判断仅基于措辞。',
-      'trust_checks 仅复算显式百分比并提示同单位跨来源数值差异；可能误报，不能替代原文核对、统计判断或事实裁决。',
+      'weak_overlap、引用越界、条件词不一致或证据包内的同单位数值差异都会触发人工复核；这些只是筛查，可能误报或漏报，不能替代原文核对、统计判断或事实裁决。',
+      'evidence_checks / evidence_pack_conflicts 在作答前列出返回证据中与问题词面较匹配句子的同单位异值；它不知道指标定义、材料/温度/厚度等条件，不判断哪一方正确。只有回答同时写出两侧数值时才不算“未并列”，写完也不代表冲突已解决。',
+      '弃答提示会用问题与返回证据最佳匹配句的词面重合判断是否可能漏读；高重合不等于证据已足以回答，低重合也不等于确实没有可用证据。',
     ],
   };
 }

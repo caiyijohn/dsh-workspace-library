@@ -8,6 +8,7 @@ import path from 'node:path';
 import { sanitizeCollectionName, sanitizeDocFilename } from './knowledge-library.js';
 import { EmbeddingIndex, QUERY_INSTRUCTION } from './embedding-index.js';
 import { ModelRuntime } from './model-runtime.js';
+import { runtimeHints } from './runtime-hints.js';
 import { pythonWorkerEnv } from './worker-env.js';
 
 export const INGEST_VERSION = 'extract-v2';
@@ -674,27 +675,30 @@ export class IngestService {
       lifecycle: this.modelRuntime?.snapshot('reranker') ?? null,
     };
     const ocrAvailable = this.mineruAvailable();
+    const issues = Object.values(manifest.issues ?? {}).slice(-100).map((issue) => ({
+      kind: issue.kind, source: issue.sourcePath, path: issue.docRel ?? null, reason: issue.reason, at: issue.at,
+    }));
+    const ocr = {
+      enabled: true,
+      available: ocrAvailable,
+      engine: 'MinerU 4.4.6 local (ONNX + llama.cpp VLM)',
+      tier: 'standard',
+      directory: this.mineruDir,
+      executable: path.join(this.mineruDir, '.venv', 'Scripts', 'mineru-kit.exe'),
+      default_mode: 'auto-fallback-on-scanned-pdf',
+      force_option: 'ocr:true',
+      lifecycle: this.modelRuntime?.snapshot('ocr') ?? null,
+    };
     return {
       action: 'status', root: this.knowledgeRoot, state_dir: this.stateDir, extractor_version: INGEST_VERSION,
       supported_extensions: SUPPORTED_EXTENSIONS,
       imported_documents: unique.length,
       duplicate_source_files: entries.filter(([, entry]) => entry.duplicate_of).length,
       missing_documents: missing.slice(0, 100), modified_documents: modified.slice(0, 100),
-      issues: Object.values(manifest.issues ?? {}).slice(-100).map((issue) => ({
-        kind: issue.kind, source: issue.sourcePath, path: issue.docRel ?? null, reason: issue.reason, at: issue.at,
-      })),
+      issues,
       last_run: manifest.lastRun ?? null, embedding, updated_at: manifest.updatedAt ?? null,
-      ocr: {
-        enabled: true,
-        available: ocrAvailable,
-        engine: 'MinerU 4.4.6 local (ONNX + llama.cpp VLM)',
-        tier: 'standard',
-        directory: this.mineruDir,
-        executable: path.join(this.mineruDir, '.venv', 'Scripts', 'mineru-kit.exe'),
-        default_mode: 'auto-fallback-on-scanned-pdf',
-        force_option: 'ocr:true',
-        lifecycle: this.modelRuntime?.snapshot('ocr') ?? null,
-      },
+      ocr,
+      runtime_guidance: runtimeHints({ embedding, ocr, issues }),
     };
   }
 }
