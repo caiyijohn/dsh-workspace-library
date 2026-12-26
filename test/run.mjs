@@ -576,6 +576,10 @@ await check('knowledge browser: cached overview, excerpts, traversal guard and s
     '/api/workspace-library/move:required',
     '/api/workspace-library/delete:required', '/api/workspace-library/preference:required',
     '/api/workspace-library/search:required',
+    '/api/workspace-library/quality:required', '/api/workspace-library/quality-preview:required',
+    '/api/workspace-library/quality-apply:required', '/api/workspace-library/quality-rollback:required',
+    '/api/workspace-library/quality-status:required', '/api/workspace-library/quality-current:required',
+    '/api/workspace-library/quality-pending:required',
   ]);
   const routeFor = (name) => routes.find((route) => route.path === `/api/workspace-library/${name}`);
   assert.equal(Boolean(routeFor('import-current')), true);
@@ -628,10 +632,17 @@ await check('knowledge browser: cached overview, excerpts, traversal guard and s
   assert.deepEqual(JSON.parse(savedView.text), { ok: true, preferences: { view: 'list' } });
   assert.equal(fs.existsSync(path.join(state, 'browser-preferences.json')), true);
   assert.equal((await browser.overview()).preferences.view, 'list');
+  const savedMinimal = await callHandler(routeFor('preference'), 'POST', JSON.stringify({ view: 'minimal' }));
+  assert.equal(savedMinimal.status, 200);
+  assert.deepEqual(JSON.parse(savedMinimal.text), { ok: true, preferences: { view: 'minimal' } });
+  assert.equal(fs.readFileSync(path.join(state, 'browser-preferences.json'), 'utf8').includes('"view": "minimal"'), true);
+  assert.equal((await browser.overview()).preferences.view, 'minimal');
   const badView = await callHandler(routeFor('preference'), 'POST', JSON.stringify({ view: 'grid' }));
   assert.equal(badView.status, 400);
   assert.equal((await callHandler(routeFor('preference'), 'GET')).status, 405);
   assert.equal((await callHandler(routeFor('preference'), 'POST', 'nope')).status, 400);
+  fs.writeFileSync(path.join(state, 'browser-preferences.json'), JSON.stringify({ view: 'grid' }));
+  assert.deepEqual(await browser.getPreferences(), { view: 'card' }, 'unknown persisted view falls back to card');
   const semanticCalls = [];
   browser.ingest.embedding = { async search(options) {
     semanticCalls.push(options);
@@ -1570,13 +1581,32 @@ await check('browser client: ModuleLoader factory registers sidebar entry and ma
   assert.equal(code.includes("'aria-pressed': view === 'card'"), true);
   assert.equal(code.includes("'aria-pressed': view === 'list'"), true);
   assert.equal(code.includes('function ListRow('), true);
-  assert.equal(code.includes("className: 'wl-list'"), true);
+  assert.equal(code.includes("className: view === 'minimal' ? 'wl-list wl-list-minimal' : 'wl-list'"), true);
   assert.equal(code.includes("`wl-layoutbtn${view === 'list' ? ' active' : ''}`"), true);
+  assert.equal(code.includes('function MinimalViewIcon('), true);
+  assert.equal(code.includes("'aria-pressed': view === 'minimal'"), true);
+  assert.equal(code.includes("`wl-layoutbtn${view === 'minimal' ? ' active' : ''}`"), true);
+  assert.equal(code.includes("h(MinimalViewIcon, { size: 14 }), h('span', null, '极简')"), true);
+  assert.equal(code.includes("['card', 'list', 'minimal'].includes(result?.preferences?.view)"), true);
+  assert.equal(code.includes('.wl-list.wl-list-minimal{gap:6px}'), true);
+  assert.equal(code.includes('.wl-row.wl-row-minimal{grid-template-columns:minmax(0,1fr) auto;gap:12px;min-height:44px;padding:7px 12px 7px 16px;border-radius:12px;align-items:center}'), true);
+  assert.equal(code.includes('.wl-row.wl-row-minimal .wl-row-title{margin:0;font-size:15px;line-height:1.45;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'), true);
+  assert.equal(code.includes("view === 'list' || view === 'minimal' ? h('div', { className: view === 'minimal' ? 'wl-list wl-list-minimal' : 'wl-list'"), true);
   assert.equal(code.includes('.wl-row{display:grid;grid-template-columns:minmax(0,1fr) auto'), true);
   assert.equal(code.includes('.wl-card{display:flex;flex-direction:column;min-height:222px'), true);
   const listStart = code.indexOf('function ListRow(');
   const listEnd = code.indexOf('function KnowledgeBrowser', listStart);
   const listCode = code.slice(listStart, listEnd);
+  const minimalStart = listCode.indexOf('if (minimal)');
+  const minimalEnd = listCode.indexOf('const tags = keywordTags(doc, 5);');
+  assert.equal(minimalStart > 0 && minimalEnd > minimalStart, true, 'ListRow has a dedicated early minimal branch');
+  const minimalCode = listCode.slice(minimalStart, minimalEnd);
+  for (const token of ['wl-row-minimal', "className: 'wl-row-title', title: doc.title", 'renderHighlightedText(doc.title, terms)', 'onOpenSource(doc)', "'aria-label': `打开原始文件：${doc.title}`", 'disabled: openingId === doc.id']) {
+    assert.equal(minimalCode.includes(token), true, `minimal row keeps needed control: ${token}`);
+  }
+  for (const forbidden of ['wl-row-top', 'wl-row-abstract', 'wl-row-meta', 'bibliographicSummary', 'EvidenceDetails', 'wl-badge', 'keywordTags']) {
+    assert.equal(minimalCode.includes(forbidden), false, `minimal row must not render list-only content: ${forbidden}`);
+  }
   for (const token of ['onOpen(doc.id)', 'onOpenSource(doc)', 'onTag(doc)', 'onCollection(doc.collection)', '文档标签', 'role: \'listitem\'']) {
     assert.equal(listCode.includes(token), true, `list row must retain existing function: ${token}`);
   }
@@ -1613,7 +1643,7 @@ await check('browser client: ModuleLoader factory registers sidebar entry and ma
   assert.equal(code.includes('.wl-badge-btn{appearance:none;border:0;font-family:inherit;cursor:pointer}'), true);
   assert.equal(code.includes('.wl-badge-btn:hover'), false);
   assert.equal(code.includes('.wl-badge-btn.neutral:hover'), false);
-  assert.equal(code.includes('.wl-card .wl-badge{font-size:14px;line-height:1.2;font-weight:650}'), true);
+  assert.equal(code.includes('.wl-card .wl-badge{font-size:11.5px;line-height:1.2;font-weight:650}'), true);
   assert.equal(code.includes('.wl-card h3{font-size:16px'), true);
   assert.equal(code.includes("onClick: () => { if (importJob?.state === 'running') setTaskOpen(true); else setImportOpen(true); }"), true);
   assert.equal(code.includes("'新增知识'"), true);
@@ -1660,8 +1690,20 @@ await check('browser client: ModuleLoader factory registers sidebar entry and ma
   assert.equal(code.includes('刷新目录'), false);
   assert.equal(code.includes('点击右侧按钮将在系统默认应用中打开原始文件'), false);
   assert.equal(code.includes('原始文件只会在本地读取，不会被修改或上传'), false);
-  assert.equal(code.includes("'管理'"), true);
-  assert.equal(code.includes("'收起管理'"), true);
+  // Document management lives inline in the footer; there is no second dialog/drawer.
+  assert.equal(code.includes("}, '管理文档'),"), false);
+  assert.equal(code.includes("'管理', h(ChevronRightIcon, { size: 14, className: 'wl-manage-caret', 'aria-hidden': 'true' })"), true);
+  assert.equal(code.includes("function ChevronRightIcon(props) { return h(Icon, props, h('path', { d: 'm9 6 6 6-6 6' })); }"), true);
+  assert.equal(code.includes("ChevronDownIcon, { size: 12, className: 'wl-manage-caret'"), false);
+  assert.equal(code.includes("'wl-manage-drawer'"), false);
+  assert.equal(code.includes("'wl-drawer-layer'"), false);
+  assert.equal(code.includes("className: 'wl-drawer-close'"), false);
+  assert.equal(code.includes("'aria-haspopup': 'dialog'"), false);
+  assert.equal(code.includes("'aria-controls': 'wl-manage-inline'"), true);
+  assert.equal(code.includes("id: 'wl-manage-inline'"), true);
+  assert.equal(code.includes("className: 'wl-foot-manage'"), true);
+  const documentModalCode = code.slice(code.indexOf('function DocumentModal'), code.indexOf('function ImportDialog', code.indexOf('function DocumentModal')));
+  assert.equal(documentModalCode.includes("h('button', { type: 'button', className: 'wl-btn ghost', onClick: onClose }, '关闭')"), false);
   // Knowledge details are collapsed by default and live under the add-knowledge action.
   assert.equal(code.includes('const [detailsOpen, setDetailsOpen] = useState(false)'), true);
   assert.equal(code.includes("'aria-label': '知识详情'"), true);
@@ -1671,14 +1713,26 @@ await check('browser client: ModuleLoader factory registers sidebar entry and ma
   assert.equal(code.includes("detailsOpen ? h('section', { id: 'wl-knowledge-details', className: 'wl-stats wl-details', 'aria-label': '知识库概览' }"), true);
   assert.equal(code.includes("h('section', { className: 'wl-stats', 'aria-label': '知识库概览' }"), false);
   const heroActionsStart = code.indexOf("h('div', { className: 'wl-hero-actions' }");
-  const addKnowledgeAt = code.indexOf("className: 'wl-btn primary wl-refresh'", heroActionsStart);
-  const detailsAt = code.indexOf("className: 'wl-btn ghost wl-detailstoggle'", heroActionsStart);
-  assert.equal(heroActionsStart > 0 && addKnowledgeAt > heroActionsStart && detailsAt > addKnowledgeAt, true);
+  const addKnowledgeAt = code.indexOf("className: 'wl-btn primary wl-refresh wl-hero-action'", heroActionsStart);
+  const classificationAt = code.indexOf("className: 'wl-btn ghost wl-classification-manage wl-hero-action'", heroActionsStart);
+  const qualityAt = code.indexOf("className: 'wl-btn ghost wl-quality-open wl-hero-action'", heroActionsStart);
+  const detailsAt = code.indexOf("className: 'wl-btn ghost wl-detailstoggle wl-hero-action'", heroActionsStart);
+  assert.equal(heroActionsStart > 0 && addKnowledgeAt > heroActionsStart && classificationAt > addKnowledgeAt && qualityAt > classificationAt && detailsAt > qualityAt, true);
   for (const label of ['正文规模', '原文可打开', '向量占用', '复排候选']) assert.equal(code.includes(`label: '${label}'`), true);
   assert.equal(code.includes('value: compactNumber(totals.chars)'), true);
   assert.equal(code.includes('value: formatBytes(embedding.vectorBytes)'), true);
-  assert.equal(code.includes('.wl-hero-actions{display:flex;flex-direction:column;align-items:stretch;gap:8px;flex:none}'), true);
-  assert.equal(code.includes('.wl-detailstoggle[aria-expanded="true"] .wl-details-chevron{transform:rotate(180deg)}'), true);
+  assert.equal(code.includes('.wl-hero-actions{display:grid;grid-template-columns:repeat(4,minmax(124px,1fr));align-items:stretch;gap:8px;flex:none}'), true);
+  assert.equal(code.includes('.wl-hero-action{height:40px;min-height:40px;padding:0 12px;justify-content:center;gap:7px;min-width:0}'), true);
+  assert.equal(code.includes('.wl-hero-action .wl-action-trail'), false);
+  assert.equal(code.includes('.wl-details-chevron'), false);
+  assert.equal(code.includes('.wl-modal-foot .wl-btn{height:36px;min-height:36px;padding:0 14px;border-radius:12px;font-size:13px;line-height:1.25}'), true);
+  assert.equal(code.includes('.wl-modal-foot .wl-foot-manage{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;flex-wrap:nowrap}'), true);
+  assert.equal(code.includes('.wl-foot-manage .wl-manage-trigger{gap:6px;height:36px;min-height:36px;padding:0 14px;border-radius:12px;font-size:13px;line-height:1.25;flex:none}'), true);
+  assert.equal(code.includes('.wl-manage-trigger[aria-expanded="false"] .wl-manage-caret{transform:rotate(0deg)}'), true);
+  assert.equal(code.includes('.wl-manage-trigger[aria-expanded="true"] .wl-manage-caret{transform:rotate(180deg)}'), true);
+  assert.equal(code.includes('.wl-manage-inline{display:flex;align-items:center;gap:8px;flex:1 1 320px;min-width:0;flex-wrap:wrap}'), true);
+  assert.equal(code.includes('.wl-manage-inline .wl-select{height:36px;flex:1 1 150px;min-width:120px;max-width:230px;border-radius:12px;font-size:13px}'), true);
+  assert.equal(code.includes('.wl-manage-inline .wl-btn{height:36px;min-height:36px;padding:0 14px;border-radius:12px;font-size:13px;line-height:1.25;flex:none}'), true);
   assert.equal(code.includes('.wl-stats.wl-details{animation:wlDetailsIn .18s ease}'), true);
   // Semantic search is a separate, explicit mode; keyword filtering remains the default.
   assert.equal(code.includes("const [searchMode, setSearchMode] = useState('keyword')"), true);
@@ -1942,7 +1996,7 @@ await check('browser client: background import keeps polling outside the modal, 
   for (const token of ['cancelRemoteSearch();', "setSearchMode('keyword');", "setQuery('');", "setSort('newest');", 'clearImportTask(job);']) {
     assert.equal(view.includes(token), true, `explicit view-imported action is missing: ${token}`);
   }
-  assert.equal(code.includes("className: 'wl-btn primary wl-refresh'"), true);
+  assert.equal(code.includes("className: 'wl-btn primary wl-refresh wl-hero-action'"), true);
 });
 
 await check('browser task dock: renders non-blocking running, completed, warning, refresh-error and interrupted states', () => {
@@ -2157,6 +2211,86 @@ await check('knowledge browser: imported docs keep originals from their own sour
   assert.equal(literature.categories[0].count, 1);
   assert.equal(cache.totals.literature, 3);
   assert.equal(cache.totals.literatureCategories, 1);
+});
+
+await check('knowledge browser: DYNA R14 slices carry manual tags and matched chapter PDF paths', async () => {
+  const root = tempDir('dyna-source-maps');
+  const state = path.join(root, 'DSHKnowledge', '.workspace-library');
+  const knowledgeRoot = path.join(root, 'DSHKnowledge', 'knowledge');
+  const sourceRoot = path.join(root, 'R14 sources');
+  fs.mkdirSync(path.join(state, 'embedding-nemotron'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'DSHKnowledge', '文献分类清单.json'), JSON.stringify({
+    source_root: 'D:\\Docs', categories: [], items: [],
+  }), 'utf8');
+  fs.writeFileSync(path.join(state, 'import-manifest.json'), JSON.stringify({ sources: {} }), 'utf8');
+  fs.writeFileSync(path.join(state, 'embedding-nemotron', 'manifest.json'), JSON.stringify({
+    model: { id: 'TestEmbed', dim: 2048, maxLength: 2048 }, provider: 'test-provider', docs: {},
+  }), 'utf8');
+  const manuals = [
+    ['LS-DYNA_Manual_Volume_I_R14_processed.pdf', 'dyna-manual-volume-i-r14', 'LS-DYNA Manual Volume I (R14)'],
+    ['LS-DYNA_Manual_Volume_II_R14_processed.pdf', 'dyna-manual-volume-ii-r14', 'LS-DYNA Manual Volume II (R14)'],
+    ['LS-DYNA_Manual_Volume_III_R14_processed.pdf', 'dyna-manual-volume-iii-r14', 'LS-DYNA Manual Volume III (R14)'],
+    ['LS-DYNA_Users_Guide_processed.pdf', 'dyna-users-guide-r14', 'LS-DYNA Users Guide (R14)'],
+    ['LS-DYNA_Implicit_Analysis_Guide_processed.pdf', 'dyna-implicit-analysis-guide-r14', 'LS-DYNA Implicit Analysis Guide (R14)'],
+    ['LS-DYNA_LS-PrePost_Tutorials_processed.pdf', 'dyna-ls-prepost-tutorials-r14', 'LS-DYNA LS-PrePost Tutorials (R14)'],
+  ];
+  const expected = manuals.map(([dir, id, title]) => {
+    const mdRel = `DYNA/R14/${dir}/fixture-chapter.md`;
+    const mdPath = path.join(knowledgeRoot, ...mdRel.split('/'));
+    const pdfPath = path.join(sourceRoot, dir, 'fixture-chapter.pdf');
+    fs.mkdirSync(path.dirname(mdPath), { recursive: true });
+    fs.mkdirSync(path.dirname(pdfPath), { recursive: true });
+    fs.writeFileSync(mdPath, `# Fixture ${dir}\n\nA chapter slice for ${title}.\n`, 'utf8');
+    fs.writeFileSync(pdfPath, '%PDF-fixture', 'utf8');
+    return { mdRel, pdfPath, id, title };
+  });
+  // Independent notes and an unknown manual directory must not receive a manual
+  // tag or a guessed source path.
+  fs.writeFileSync(path.join(knowledgeRoot, 'DYNA', '常用材料参数.md'), '# 常用材料参数\n\n独立笔记。\n', 'utf8');
+  const unknownMd = path.join(knowledgeRoot, 'DYNA', 'R14', 'LS-DYNA_Unknown_processed.pdf', 'unknown.md');
+  fs.mkdirSync(path.dirname(unknownMd), { recursive: true });
+  fs.writeFileSync(unknownMd, '# Unknown manual\n\nNo mapping.\n', 'utf8');
+
+  const previousRoot = process.env.DSH_DYNA_SOURCE_ROOT;
+  process.env.DSH_DYNA_SOURCE_ROOT = sourceRoot;
+  let cache;
+  try {
+    cache = await buildBrowserCache(root);
+  } finally {
+    if (previousRoot === undefined) delete process.env.DSH_DYNA_SOURCE_ROOT;
+    else process.env.DSH_DYNA_SOURCE_ROOT = previousRoot;
+  }
+  assert.equal(cache.totals.documents, 8);
+  assert.equal(cache.totals.withSource, 6);
+  for (const item of expected) {
+    const doc = cache.docs[item.mdRel];
+    assert.equal(doc.hasSource, true);
+    assert.equal(doc.sourcePath, item.pdfPath);
+    assert.equal(doc.format, 'PDF');
+    assert.equal(doc.sourceGroup, item.id);
+    assert.equal(doc.manualTitle, item.title);
+    assert.equal(doc.tags[0], 'LS-DYNA');
+    assert.equal(doc.tags.includes(item.title), true);
+  }
+  const note = cache.docs['DYNA/常用材料参数.md'];
+  assert.equal(note.hasSource, false);
+  assert.equal(note.sourcePath, null);
+  assert.equal(note.sourceGroup, undefined);
+  assert.equal(note.manualTitle, undefined);
+  assert.equal(note.tags.includes('材料参数'), true);
+  const unknown = cache.docs['DYNA/R14/LS-DYNA_Unknown_processed.pdf/unknown.md'];
+  assert.equal(unknown.hasSource, false);
+  assert.equal(unknown.sourceGroup, undefined);
+
+  // Without a source root, the manual tag remains useful but the open-original
+  // button is omitted (never a broken path).
+  delete process.env.DSH_DYNA_SOURCE_ROOT;
+  const noRoot = await buildBrowserCache(root);
+  const noRootDoc = noRoot.docs[expected[0].mdRel];
+  assert.equal(noRootDoc.hasSource, false);
+  assert.equal(noRootDoc.sourcePath, null);
+  assert.equal(noRootDoc.manualTitle, expected[0].title);
+  assert.equal(noRootDoc.tags.includes(expected[0].title), true);
 });
 
 await check('bibliographic store: manual values win, suggestions stay separate, and source is out of scope', async () => {

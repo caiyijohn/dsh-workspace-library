@@ -292,24 +292,26 @@ function prettyIngest(args, value, root = '') {
   if (args.action === 'convert') {
     const lines = [
       `本地文档导入：${value.source} → 知识集合「${value.collection}」`,
-      `扫描 ${value.scanned} 篇，处理 ${value.processed} 篇：导入 ${value.imported}，更新 ${value.updated}，未变化 ${value.unchanged}，内容重复 ${value.duplicates}，冲突 ${value.conflicts}，失败 ${value.failed}。`,
+      `扫描 ${value.scanned} 篇，处理 ${value.processed} 篇：导入 ${value.imported}，更新 ${value.updated}，未变化 ${value.unchanged}，内容重复 ${value.duplicates}，冲突 ${value.conflicts}，失败 ${value.failed}，预检拦截 ${value.blocked ?? 0}。`,
       `PDF OCR：${value.ocr === 'force' ? '已指定 ocr:true，强制使用本地 MinerU' : '仅对缺少文字层的扫描 PDF 自动回退本地 MinerU'}。`,
     ];
     if (value.not_processed_due_to_limit > 0) lines.push(`因 limit 还有 ${value.not_processed_due_to_limit} 篇未处理。`);
     if (value.unsupported_files_skipped > 0) lines.push(`跳过 ${value.unsupported_files_skipped} 个不支持的文件${value.unsupported_examples?.length ? `（例如：${value.unsupported_examples.slice(0, 5).join('、')}）` : ''}。`);
     lines.push('');
-    const labels = { imported: '已导入', updated: '已更新', unchanged: '未变化', duplicate: '重复跳过', conflict: '冲突', failed: '失败' };
+    const labels = { imported: '已导入', updated: '已更新', unchanged: '未变化', duplicate: '重复跳过', conflict: '冲突', failed: '失败', blocked: '预检拦截' };
     for (const item of value.results.slice(0, 100)) {
       let line = `- [${labels[item.action] ?? item.action}] ${item.path ?? item.source}`;
       if (item.title) line += ` — ${item.title}`;
       if (item.chars !== undefined) line += `（${item.chars} 字符${item.pages ? `，${item.pages} 页/张` : ''}）`;
       if (item.ocr === true) line += '；MinerU OCR';
       if (item.duplicate_of) line += `；与 ${item.duplicate_of} 内容相同`;
+      if (Array.isArray(item.cleaned) && item.cleaned.length > 0) line += `；安全规范化 ${item.cleaned.map((r) => `${r.id}×${r.count}`).join('、')}`;
       if (item.reason) line += `：${item.reason}`;
       lines.push(line);
     }
     if (value.results.length > 100) lines.push(`……其余 ${value.results.length - 100} 项见 JSON 返回值。`);
     if (value.failed + value.conflicts > 0) lines.push('', '失败/冲突项未破坏既有文档；修正后可重试，冲突覆盖需显式传 overwrite:true。');
+    if ((value.blocked ?? 0) > 0) lines.push('', `有 ${value.blocked} 篇在写入前被质量预检拦截（疑似乱码/抽取异常），目标文档未写入。请在知识库页面的“质量账本”待审列表里核对；确认可接受的，可用 accept_quality:true 重试，或先修源/换 OCR 重试。`);
     lines.push('', '现在可直接用 workspace_knowledge 的 search/documents 检索新文档；语义混合检索需先对目标 collection 调 workspace_ingest 的 embed。');
     return [{ type: 'text', text: lines.join('\n') }];
   }
@@ -387,7 +389,7 @@ function prettyIngest(args, value, root = '') {
 export function createWorkspaceIngestTool(service) {
   return {
     name: 'workspace_ingest',
-    description: '把本机文献（PDF、DOCX、PPTX、XLSX/XLSM、HTML、CSV/TSV、TXT、Markdown）在本地抽取成 Markdown，分类保存到工作区全局知识库 collection，并支持增量同步与冲突保护；不把原文发送给模型或上传云端。PDF 默认用 PyMuPDF 读文字层；无文字层的扫描 PDF 自动回退到工作区本地 MinerU OCR，convert 传 ocr:true 可强制所有 PDF 走 MinerU；OCR 不可用或识别失败会如实进入 issues。action=convert：source 为本地文件或文件夹绝对路径，collection 默认“导入”；源未变化跳过，手工修改冲突默认不覆盖。action=status：查看文档、失败清单、本地 Nemotron 嵌入模型、Qwen3 reranker 与 MinerU OCR 是否可用。action=embed：为 collection 或 path 的 Markdown 建立/更新本地 Nemotron-3-Embed-1B-BF16 向量索引（独立新索引；耗时且占磁盘，支持 force 重建）；旧版可用 embeddingBackend=qwen 切回 Qwen3-Embedding-0.6B-ONNX。action=search：与 workspace_knowledge search 共用同一套检索栈，默认 hybrid（BM25+本地 Nemotron 语义）、semantic 或 lexical，默认返回20篇；默认带中英双语扩展、复排候选语言均衡，并用 Qwen3-Reranker-0.6B 对前50个融合候选重排，最终综合 rerank_logit 与 RRF 先验排序，rerank:false 可关闭；无索引时回退关键词。普通问答优先用 workspace_knowledge search；workspace_ingest 主要用于导入、索引维护和备用检索。导入后用 workspace_knowledge 的 read/search 浏览和引用，原始文件绝不会被修改。',
+    description: '把本机文献（PDF、DOCX、PPTX、XLSX/XLSM、HTML、CSV/TSV、TXT、Markdown）在本地抽取成 Markdown，分类保存到工作区全局知识库 collection，并支持增量同步与冲突保护；不把原文发送给模型或上传云端。PDF 默认用 PyMuPDF 读文字层；无文字层的扫描 PDF 自动回退到工作区本地 MinerU OCR，convert 传 ocr:true 可强制所有 PDF 走 MinerU；OCR 不可用或识别失败会如实进入 issues。v2.4.1 起 convert 在写入前做质量预检：疑似乱码/抽取异常会进入 blocked 待审清单且不写文档，确认可接受可传 accept_quality:true；安全规范化规则只处理控制字符、零宽、模板 PUA、中文间空格和 CRLF。action=convert：source 为本地文件或文件夹绝对路径，collection 默认“导入”；源未变化跳过，手工修改冲突默认不覆盖。action=status：查看文档、失败清单、本地 Nemotron 嵌入模型、Qwen3 reranker 与 MinerU OCR 是否可用。action=embed：为 collection 或 path 的 Markdown 建立/更新本地 Nemotron-3-Embed-1B-BF16 向量索引（独立新索引；耗时且占磁盘，支持 force 重建）。action=search：与 workspace_knowledge search 共用同一套检索栈，默认 hybrid（BM25+本地 Nemotron 语义）、semantic 或 lexical，默认返回20篇；默认带中英双语扩展、复排候选语言均衡，并用 Qwen3-Reranker-0.6B 对前50个融合候选重排，最终综合 rerank_logit 与 RRF 先验排序，rerank:false 可关闭；无索引时回退关键词。普通问答优先用 workspace_knowledge search；workspace_ingest 主要用于导入、索引维护和备用检索。导入后用 workspace_knowledge 的 read/search 浏览和引用，原始文件绝不会被修改。',
     parameters: {
       type: 'object',
       properties: {
@@ -404,6 +406,7 @@ export function createWorkspaceIngestTool(service) {
         force: { type: 'boolean', description: 'convert/embed 可选：忽略“源/内容未变化”的缓存，强制重新抽取或重新嵌入。' },
         overwrite: { type: 'boolean', description: 'convert 可选：显式允许覆盖已被手动修改的目标文档，或在同名冲突时覆盖；默认 false，优先保护手改内容。' },
         ocr: { type: 'boolean', description: 'convert 可选：仅影响 PDF。默认 false=先用 PyMuPDF 读取文字层，无文字层的扫描件自动回退本地 MinerU OCR；true=强制所有 PDF 使用 MinerU OCR（也可用于文字层质量差的 PDF）。' },
+        accept_quality: { type: 'boolean', description: 'convert 可选：仅当质量预检将某篇判为 blocked（疑似乱码/抽取异常）时，显式确认接受风险并继续写入；不要在不核对原文的情况下批量开启。默认 false。' },
       },
       required: ['action'],
       additionalProperties: false,
@@ -416,7 +419,7 @@ export function createWorkspaceIngestTool(service) {
       const action = args.action;
       if (!INGEST_ACTIONS.includes(action)) throw new Error(`未知的 action: ${action}`);
       if (action === 'status') return service.status();
-      if (action === 'convert') return service.convert({ source: args.source, collection: args.collection, limit: args.limit, force: args.force, overwrite: args.overwrite, ocr: args.ocr });
+      if (action === 'convert') return service.convert({ source: args.source, collection: args.collection, limit: args.limit, force: args.force, overwrite: args.overwrite, ocr: args.ocr, acceptQuality: args.accept_quality });
       if (action === 'embed') return service.embedding.embed({ collection: args.collection, path: args.path, limit: args.limit, force: args.force });
       if (action === 'search') {
         const result = await service.embedding.search({

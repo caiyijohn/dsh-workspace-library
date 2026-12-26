@@ -206,12 +206,12 @@ export class KnowledgeBrowser {
   async getPreferences() {
     try {
       const saved = JSON.parse(await fsp.readFile(this.preferencesPath, 'utf8'));
-      return { view: saved?.view === 'list' ? 'list' : 'card' };
+      return { view: ['card', 'list', 'minimal'].includes(saved?.view) ? saved.view : 'card' };
     } catch { return { view: 'card' }; }
   }
 
   async setViewPreference(view) {
-    if (view !== 'card' && view !== 'list') fail('布局偏好必须是 card 或 list', 400);
+    if (!['card', 'list', 'minimal'].includes(view)) fail('布局偏好必须是 card、list 或 minimal', 400);
     const preferences = { view };
     await fsp.mkdir(path.dirname(this.preferencesPath), { recursive: true });
     const tmp = `${this.preferencesPath}.tmp-${process.pid}-${Date.now()}`;
@@ -548,11 +548,71 @@ export class KnowledgeBrowser {
     try { metadataRecords = (await readMetadataStore(this.stateDir)).records || {}; } catch { /* optional overlay */ }
     this._maybeAutoMetadata(cache, metadataRecords);
     this._maybeAutoClassification(cache);
+    let quality = null;
+    try { quality = this.quality ? await this.quality.badge() : null; } catch { quality = { available: false, pending: 0 }; }
     return {
       ...cache, version: PLUGIN_VERSION, runtime, preferences: await this.getPreferences(),
       metadata: this._metadataStatus(cache, metadataRecords),
       autoClassification: this._autoClassificationStatus(cache),
+      quality,
     };
+  }
+
+  // ---- quality ledger / safe normalizer / import gate ---------------------
+
+  _requireQuality() {
+    if (!this.quality) fail('质量账本服务不可用', 503);
+    return this.quality;
+  }
+
+  async qualityOverview(body = {}) {
+    return this._requireQuality().getOverview({ refresh: body.refresh === true });
+  }
+
+  async qualityPreview(body = {}) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) fail('请求必须是 JSON 对象', 400);
+    return this._requireQuality().preview({ ruleIds: body.ruleIds, paths: body.paths, includeDiff: body.includeDiff === true, diffLimit: body.diffLimit });
+  }
+
+  async qualityApply(body = {}) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) fail('请求必须是 JSON 对象', 400);
+    return this._requireQuality().startApply({ ruleIds: body.ruleIds, paths: body.paths });
+  }
+
+  async qualityRollback(body = {}) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) fail('请求必须是 JSON 对象', 400);
+    return this._requireQuality().startRollback({ operationId: body.operationId });
+  }
+
+  qualityJobStatus(id) {
+    return this._requireQuality().jobStatus(id);
+  }
+
+  currentQualityJob() {
+    return this._requireQuality().currentJob();
+  }
+
+  async resolveQualityPending(body = {}) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) fail('请求必须是 JSON 对象', 400);
+    const id = typeof body.id === 'string' ? body.id.trim() : '';
+    const action = body.action;
+    if (!id) fail('缺少待审导入记录 id', 400);
+    if (!['accept', 'retry_ocr', 'discard'].includes(action)) fail('action 只能是 accept、retry_ocr 或 discard', 400);
+    const pending = await this.quality.readPending(id);
+    if (!pending) fail('待审导入记录不存在或已被处理', 404);
+    let result;
+    if (action === 'discard') result = await this.ingest.discardQualityPending(id);
+    if (action === 'accept') result = await this.ingest.acceptQualityPending(id);
+    if (action === 'retry_ocr') result = await this.ingest.retryQualityPending(id);
+    if (action !== 'discard' && result && ((result.imported || 0) + (result.updated || 0) + (result.duplicates || 0)) > 0) {
+      if (this.ingest?.embedding && typeof this.ingest.embedding.embed === 'function') {
+        await this.ingest.embedding.embed({ collection: pending.collection, limit: 5000 });
+      }
+      await this.ensureCache(true);
+    }
+    let overview = null;
+    try { overview = await this.quality.getOverview({ refresh: true }); } catch { /* badge stays usable */ }
+    return { ok: true, action, result, overview };
   }
 
   /**
@@ -1323,6 +1383,60 @@ export function registerKnowledgeBrowser(webServer, browser, logger) {
         if (bad) { await sendHttpResponse(bad, reply); return; }
         const body = await nodeJsonBody(request);
         await sendHttpResponse(json(await browser.search(body)), reply);
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/quality`, auth: 'required',
+      resource: async (request) => {
+        const bad = methodAllowed(request, ['GET']); if (bad) return bad;
+        const refresh = new URL(request.url).searchParams.get('refresh') === '1';
+        return json(await browser.qualityOverview({ refresh }));
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/quality-preview`, auth: 'required',
+      handler: async (request, reply) => {
+        const bad = methodAllowed(request, ['POST']); if (bad) { await sendHttpResponse(bad, reply); return; }
+        const body = await nodeJsonBody(request);
+        await sendHttpResponse(json(await browser.qualityPreview(body)), reply);
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/quality-apply`, auth: 'required',
+      handler: async (request, reply) => {
+        const bad = methodAllowed(request, ['POST']); if (bad) { await sendHttpResponse(bad, reply); return; }
+        const body = await nodeJsonBody(request);
+        await sendHttpResponse(json(await browser.qualityApply(body)), reply);
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/quality-rollback`, auth: 'required',
+      handler: async (request, reply) => {
+        const bad = methodAllowed(request, ['POST']); if (bad) { await sendHttpResponse(bad, reply); return; }
+        const body = await nodeJsonBody(request);
+        await sendHttpResponse(json(await browser.qualityRollback(body)), reply);
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/quality-status`, auth: 'required',
+      resource: async (request) => {
+        const bad = methodAllowed(request, ['GET']); if (bad) return bad;
+        return json(browser.qualityJobStatus(new URL(request.url).searchParams.get('id') || ''));
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/quality-current`, auth: 'required',
+      resource: async (request) => {
+        const bad = methodAllowed(request, ['GET']); if (bad) return bad;
+        return json({ job: browser.currentQualityJob() });
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/quality-pending`, auth: 'required',
+      handler: async (request, reply) => {
+        const bad = methodAllowed(request, ['POST']); if (bad) { await sendHttpResponse(bad, reply); return; }
+        const body = await nodeJsonBody(request);
+        await sendHttpResponse(json(await browser.resolveQualityPending(body)), reply);
       },
     },
   ];

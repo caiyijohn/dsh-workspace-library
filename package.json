@@ -1,6 +1,6 @@
 {
   "name": "dsh-workspace-library",
-  "version": "2.4.0",
+  "version": "2.4.7",
   "private": false,
   "license": "MIT",
   "author": "CaiCai",
@@ -16,7 +16,7 @@
     "access": "public"
   },
   "type": "module",
-  "description": "v2.4.0 official release (2026-12-25). Consolidates the v2.3.2 conservative automatic classification candidate and its classification UI fixes, plus the v2.3.3 trustworthy answer evidence checks, heuristic citation-check additions, runtime guidance in ingest status, and offline delivery-check script; v2.3.1 public baseline retains the Windows file-picker fix. Retains conservative local automatic classification for uncategorized literature, local bibliography fields and manual literature classification overlays; human decisions and legacy-directory categories win and can be restored; originals and vector indexes are not rewritten. Local workspace integration for DSH: skills, knowledge base, native browser, background imports, and no paid API calls.",
+  "description": "v2.4.7 official release (2026-12-26). Adds DYNA manual provenance on top of the v2.4.6 minimal layout: the 1,495 R14 slice documents under DYNA receive one of six manual-title tags (LS-DYNA Manual Volume I/II/III (R14), LS-DYNA Users Guide (R14), LS-DYNA Implicit Analysis Guide (R14), LS-DYNA LS-PrePost Tutorials (R14)) and PDF format; their sourcePath is set to the matching per-section PDF under D:\\PDF cut\\R14\\R14 (1,495 unique paths; withSource 910 -> 2,405). The 3 root notes are not given fabricated sources and no page mapping is attempted. Retains the v2.4.6 minimal layout, v2.4.5 inline footer alignment and left/right caret, the v2.4.4 centred four-button hero, the v2.4.3 UI tokens/search rows/task panels, the v2.4.2 non-blocking quality apply/rollback jobs and independent indexFresh ledger check, the local quality suite, and the v2.4.0 conservative local automatic classification, local bibliography and manual classification overlays, trustworthy-answer evidence checks, runtime guidance and offline delivery check. Original PDFs and Markdown are untouched; only the derived browser cache and quality ledger state were rebuilt; no paid API calls.",
   "keywords": [
     "deepseek-harness",
     "dsh",
@@ -38,7 +38,10 @@
     "ocr",
     "citation-verification",
     "quality-guardrails",
-    "bibliographic-metadata"
+    "bibliographic-metadata",
+    "quality-ledger",
+    "safe-normalization",
+    "import-preflight"
   ],
   "os": [
     "win32"
@@ -57,7 +60,8 @@
     "test:ingest": "node test/run-ingest.mjs",
     "test:ui": "node test/run-ui.mjs",
     "test:classification": "node test/run-classification.mjs",
-    "test:auto-classification": "node test/run-auto-classification.mjs"
+    "test:auto-classification": "node test/run-auto-classification.mjs",
+    "test:quality": "node test/run-quality.mjs"
   },
   "files": [
     "index.js",

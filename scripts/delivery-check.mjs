@@ -23,7 +23,8 @@ import path from 'node:path';
 
 const REQUIRED = [
   'package.json', 'index.js', 'client.js', 'cordis.patch.yml', 'README.md',
-  'src/tools.js', 'src/knowledge-quality.js', 'src/runtime-hints.js',
+  'src/tools.js', 'src/knowledge-quality.js', 'src/library-quality.js', 'src/quality-service.js', 'src/runtime-hints.js',
+  'test/run-quality.mjs',
   'src/ingest-service.js', 'scripts/standalone-search.mjs', 'scripts/delivery-check.mjs',
 ];
 const FORBIDDEN_DIRS = new Set(['.git', 'dist', '_evidence', 'node_modules', '.venv-nemotron', '.pydeps', '.pydeps-dml', '__pycache__', 'models', 'DSHKnowledge', 'DSHSkills']);
@@ -34,6 +35,7 @@ const TEST_SUITES = [
   ['classification', 'test/run-classification.mjs'],
   ['auto-classification', 'test/run-auto-classification.mjs'],
   ['ingest', 'test/run-ingest.mjs'],
+  ['quality', 'test/run-quality.mjs'],
 ];
 
 function parseArgs(argv) {

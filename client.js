@@ -17,36 +17,39 @@ window.__ModuleLoader__.load({
     const PAGE_SIZE = 36;
 
     const CSS = `
-.wl-root{--wl-accent:var(--dsw-alias-state-business-primary,#4f46e5);--wl-accent2:#0f9f94;--wl-ink:#172033;--wl-muted:#697386;--wl-line:rgba(124,137,163,.23);--wl-card:var(--dsw-alias-bg-layer-1,#ffffff);--wl-card2:var(--dsw-alias-bg-layer-2,#f5f7fc);--wl-bg:var(--dsw-alias-bg-base,#f4f6fb);--wl-text:var(--dsw-alias-label-primary,#172033);--wl-sub:var(--dsw-alias-label-secondary,#687386);height:100%;min-height:0;overflow:auto;background:var(--wl-bg);color:var(--wl-text);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;line-height:1.55;position:relative;scroll-behavior:smooth}
+.wl-root{--wl-accent:var(--dsw-alias-state-business-primary,#4f46e5);--wl-accent2:#0f9f94;--wl-ink:#172033;--wl-muted:#697386;--wl-line:rgba(124,137,163,.23);--wl-card:var(--dsw-alias-bg-layer-1,#ffffff);--wl-card2:var(--dsw-alias-bg-layer-2,#f5f7fc);--wl-bg:var(--dsw-alias-bg-base,#f4f6fb);--wl-text:var(--dsw-alias-label-primary,#172033);--wl-sub:var(--dsw-alias-label-secondary,#687386);--wl-primary:#4f46e5;--wl-primary-2:#2563eb;--wl-danger:#d14559;--wl-danger-strong:#b83247;--wl-success:#137a53;--wl-warning:#b7791f;--wl-focus-border:color-mix(in srgb,var(--wl-accent) 55%,var(--wl-line));--wl-focus-shadow:0 0 0 3px color-mix(in srgb,var(--wl-accent) 18%,transparent);height:100%;min-height:0;overflow:auto;background:var(--wl-bg);color:var(--wl-text);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;line-height:1.55;position:relative;scroll-behavior:smooth}
 .wl-root *{box-sizing:border-box}.wl-root button,.wl-root input,.wl-root select{font:inherit}.wl-root button{cursor:pointer}.wl-shell{max-width:1240px;margin:0 auto;padding:30px 34px 76px}
 .wl-hero{position:relative;isolation:isolate;overflow:hidden;border:1px solid var(--wl-line);border-radius:28px;padding:35px 38px 31px;background:linear-gradient(125deg,color-mix(in srgb,var(--wl-accent) 13%,var(--wl-card)),color-mix(in srgb,var(--wl-accent2) 8%,var(--wl-card)) 56%,var(--wl-card));box-shadow:0 18px 55px rgba(35,48,92,.09)}
 .wl-hero:before{content:"";position:absolute;z-index:-1;width:390px;height:390px;right:-80px;top:-200px;border-radius:50%;background:radial-gradient(circle at 35% 35%,color-mix(in srgb,var(--wl-accent) 35%,transparent),transparent 68%);opacity:.8}
 .wl-hero:after{content:"";position:absolute;z-index:-1;right:130px;bottom:-190px;width:330px;height:330px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--wl-accent2) 23%,transparent),transparent 68%);opacity:.8}
 .wl-hero-grid{position:absolute;z-index:-1;inset:0;background-image:linear-gradient(color-mix(in srgb,var(--wl-accent) 8%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--wl-accent) 8%,transparent) 1px,transparent 1px);background-size:38px 38px;mask-image:linear-gradient(115deg,transparent 25%,#000 90%);opacity:.5}
 .wl-eyebrow{display:flex;align-items:center;gap:9px;font-size:11px;line-height:1.3;font-weight:750;letter-spacing:.16em;color:var(--wl-accent);text-transform:uppercase}.wl-spark{width:8px;height:8px;border-radius:50%;background:var(--wl-accent);box-shadow:0 0 0 5px color-mix(in srgb,var(--wl-accent) 15%,transparent)}
-.wl-title-row{display:flex;align-items:flex-end;justify-content:space-between;gap:25px;margin-top:13px}.wl-title-row h1{font-size:clamp(31px,4vw,46px);font-weight:780;line-height:1.12;letter-spacing:-.035em;margin:0;color:var(--wl-text)}.wl-hero-sub{max-width:650px;margin:12px 0 0;color:var(--wl-sub);font-size:14px;line-height:1.75}
-.wl-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid var(--wl-line);border-radius:12px;background:var(--wl-card);color:var(--wl-text);padding:9px 14px;font-size:13px;font-weight:600;transition:transform .15s,border-color .15s,background .15s;white-space:nowrap}.wl-btn:hover{border-color:color-mix(in srgb,var(--wl-accent) 50%,var(--wl-line));transform:translateY(-1px)}.wl-btn:disabled{opacity:.5;cursor:not-allowed;transform:none}.wl-btn.primary{border-color:transparent;background:linear-gradient(120deg,#4f46e5,#2563eb);color:#fff;box-shadow:0 8px 20px rgba(59,80,215,.25)}.wl-btn.ghost{background:color-mix(in srgb,var(--wl-card) 75%,transparent)}.wl-refresh{flex:none;padding:10px 15px}.wl-hero-actions{display:flex;flex-direction:column;align-items:stretch;gap:8px;flex:none}.wl-detailstoggle .wl-details-chevron{margin-left:2px;transition:transform .18s ease}.wl-detailstoggle[aria-expanded="true"] .wl-details-chevron{transform:rotate(180deg)}.wl-stats.wl-details{animation:wlDetailsIn .18s ease}@keyframes wlDetailsIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}.wl-spin{display:inline-block;width:13px;height:13px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:wlRot .8s linear infinite}@keyframes wlRot{to{transform:rotate(360deg)}}
+.wl-title-row{display:flex;align-items:flex-start;justify-content:space-between;gap:25px;margin-top:13px}.wl-title-row h1{font-size:clamp(31px,4vw,46px);font-weight:780;line-height:1.12;letter-spacing:-.035em;margin:0;color:var(--wl-text)}.wl-hero-sub{max-width:650px;margin:12px 0 0;color:var(--wl-sub);font-size:14px;line-height:1.75}
+.wl-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;border:1px solid var(--wl-line);border-radius:12px;background:var(--wl-card);color:var(--wl-text);padding:8px 14px;font-size:13px;font-weight:600;line-height:1.25;transition:transform .15s,border-color .15s,background .15s,box-shadow .15s;white-space:nowrap;outline:none}.wl-btn:hover{border-color:color-mix(in srgb,var(--wl-accent) 50%,var(--wl-line));transform:translateY(-1px)}.wl-btn:focus-visible{outline:2px solid var(--wl-accent);outline-offset:2px}.wl-btn:disabled{opacity:.5;cursor:not-allowed;transform:none}.wl-btn.primary{border-color:transparent;background:linear-gradient(120deg,var(--wl-primary),var(--wl-primary-2));color:#fff;box-shadow:0 8px 20px color-mix(in srgb,var(--wl-primary) 28%,transparent)}.wl-btn.ghost{background:color-mix(in srgb,var(--wl-card) 75%,transparent)}.wl-refresh{flex:none}.wl-hero-actions{display:grid;grid-template-columns:repeat(4,minmax(124px,1fr));align-items:stretch;gap:8px;flex:none}.wl-hero-action{height:40px;min-height:40px;padding:0 12px;justify-content:center;gap:7px;min-width:0}.wl-hero-action .wl-action-icon{display:inline-flex;width:16px;height:16px;align-items:center;justify-content:center;flex:none}.wl-hero-action .wl-action-label{flex:none;line-height:1.2}.wl-detailstoggle[aria-expanded="true"]{border-color:color-mix(in srgb,var(--wl-accent) 42%,var(--wl-line));background:color-mix(in srgb,var(--wl-accent) 9%,var(--wl-card));color:var(--wl-accent)}.wl-stats.wl-details{animation:wlDetailsIn .18s ease}@keyframes wlDetailsIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}.wl-spin{display:inline-block;width:13px;height:13px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:wlRot .8s linear infinite}@keyframes wlRot{to{transform:rotate(360deg)}}
 .wl-runtime{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}.wl-runtime-top{margin:0 0 20px;justify-content:center}.wl-runtime-pill{display:inline-flex;align-items:center;gap:6px;border:1px solid color-mix(in srgb,var(--wl-accent) 17%,var(--wl-line));border-radius:999px;background:color-mix(in srgb,var(--wl-card) 70%,transparent);padding:5px 10px;font-size:11.5px;color:var(--wl-sub);line-height:1.4;backdrop-filter:blur(8px)}.wl-runtime-pill[data-runtime]{cursor:default}.wl-runtime-pill[data-runtime]:hover{border-color:color-mix(in srgb,var(--wl-accent) 36%,var(--wl-line));background:color-mix(in srgb,var(--wl-card) 90%,transparent)}.wl-dot{width:7px;height:7px;border-radius:50%;background:#2fbf85;flex:none}.wl-dot.green{background:#2fbf85;box-shadow:0 0 0 3px rgba(47,191,133,.14)}.wl-dot.red{background:#e95664;box-shadow:0 0 0 3px rgba(233,86,100,.14)}.wl-dot.gray{background:#8791a2;box-shadow:none}.wl-dot.orange{background:#ff9b42;box-shadow:0 0 0 3px rgba(255,155,66,.15)}.wl-dot.yellow{background:#efc84b;box-shadow:0 0 0 3px rgba(239,200,75,.13);animation:wlBlink 1.15s ease-in-out infinite}@keyframes wlBlink{0%,100%{opacity:1;box-shadow:0 0 0 3px rgba(239,200,75,.15)}50%{opacity:.22;box-shadow:0 0 0 0 rgba(239,200,75,0)}}.wl-runtime-pop{--wl-line:rgba(124,137,163,.23);--wl-card:var(--dsw-alias-bg-layer-1,#ffffff);--wl-text:var(--dsw-alias-label-primary,#172033);--wl-sub:var(--dsw-alias-label-secondary,#687386);position:fixed;z-index:50000;padding:10px 12px;border:1px solid var(--wl-line);border-radius:12px;background:var(--wl-card);box-shadow:0 14px 36px rgba(0,0,0,.32);color:var(--wl-text);font-size:12px;line-height:1.6;text-align:left;pointer-events:none;white-space:normal}.wl-runtime-pop-head{display:flex;align-items:center;gap:7px;font-weight:700;font-size:11.5px;color:var(--wl-sub)}.wl-runtime-pop-status{font-weight:700;font-size:12.5px;margin-top:6px}.wl-runtime-pop-detail{font-size:12px;color:var(--wl-sub);overflow-wrap:anywhere}
 .wl-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:18px 0}.wl-stat{position:relative;border:1px solid var(--wl-line);border-radius:18px;padding:18px 19px 17px;background:var(--wl-card);box-shadow:0 9px 24px rgba(37,48,88,.045);overflow:hidden}.wl-stat:before{content:"";position:absolute;left:0;top:18px;bottom:18px;width:3px;border-radius:3px;background:linear-gradient(var(--wl-accent),var(--wl-accent2))}.wl-stat-label{font-size:12px;color:var(--wl-sub);font-weight:560}.wl-stat-value{font-size:28px;font-weight:760;line-height:1.35;letter-spacing:-.035em;margin-top:3px;font-variant-numeric:tabular-nums}.wl-stat-note{font-size:11px;color:var(--wl-sub);opacity:.86}
-.wl-panel{border:1px solid var(--wl-line);border-radius:21px;background:var(--wl-card);box-shadow:0 12px 32px rgba(34,46,89,.055)}.wl-discover{padding:17px 20px 16px;margin-top:19px}.wl-searchrow{display:flex;gap:10px;align-items:stretch}.wl-searchbox{position:relative;flex:1;min-width:180px}.wl-searchbox svg{position:absolute;left:14px;top:50%;transform:translateY(-50%);opacity:.47;pointer-events:none}.wl-searchbox input{width:100%;height:48px;padding:0 15px 0 43px;color:var(--wl-text);background:var(--wl-card2);border:1px solid transparent;border-radius:13px;outline:none;font-size:14px;transition:border-color .15s,box-shadow .15s}.wl-searchbox input::placeholder{color:var(--wl-sub);opacity:.72}.wl-searchbox input:focus{border-color:color-mix(in srgb,var(--wl-accent) 55%,var(--wl-line));box-shadow:0 0 0 3px color-mix(in srgb,var(--wl-accent) 12%,transparent);background:var(--wl-card)}
-.wl-select{height:44px;border:1px solid var(--wl-line);border-radius:11px;padding:0 31px 0 11px;color:var(--wl-text);background:var(--wl-card);outline:none;font-size:12.5px;max-width:190px}.wl-select:focus{border-color:var(--wl-accent)}.wl-collectionbar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:15px}.wl-facet-label{font-size:11px;color:var(--wl-sub);font-weight:650;letter-spacing:.07em;margin-right:4px}.wl-tab{border:1px solid transparent;border-radius:999px;background:transparent;color:var(--wl-sub);padding:6px 12px;font-size:12.5px;line-height:1.3;font-weight:600}.wl-tab:hover{background:var(--wl-card2);color:var(--wl-text)}.wl-tab.active{color:var(--wl-accent);background:color-mix(in srgb,var(--wl-accent) 10%,var(--wl-card));border-color:color-mix(in srgb,var(--wl-accent) 23%,var(--wl-card))}.wl-count{font-size:11px;opacity:.68;margin-left:4px;font-variant-numeric:tabular-nums}
+.wl-panel{border:1px solid var(--wl-line);border-radius:21px;background:var(--wl-card);box-shadow:0 12px 32px rgba(34,46,89,.055)}.wl-discover{padding:17px 20px 16px;margin-top:19px}.wl-searchrow{display:flex;gap:10px;align-items:stretch}.wl-searchbox{position:relative;flex:1;min-width:180px}.wl-searchbox svg{position:absolute;left:14px;top:50%;transform:translateY(-50%);opacity:.47;pointer-events:none;color:var(--wl-sub)}.wl-searchbox input{width:100%;height:48px;padding:0 15px 0 43px;color:var(--wl-text);background:var(--wl-card);border:1px solid var(--wl-line);border-radius:12px;outline:none;font-size:14px;transition:border-color .15s,box-shadow .15s}.wl-searchbox input::placeholder{color:var(--wl-sub);opacity:.72}.wl-searchbox input:focus{border-color:var(--wl-focus-border);box-shadow:var(--wl-focus-shadow);background:var(--wl-card)}
+.wl-select{height:40px;border:1px solid var(--wl-line);border-radius:11px;padding:0 31px 0 11px;color:var(--wl-text);background:var(--wl-card);outline:none;font-size:12.5px;max-width:190px;box-shadow:none}.wl-select:focus{border-color:var(--wl-focus-border);box-shadow:var(--wl-focus-shadow)}.wl-collectionbar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:15px}.wl-facet-label{font-size:11px;color:var(--wl-sub);font-weight:650;letter-spacing:.07em;margin-right:4px}.wl-tab{border:1px solid transparent;border-radius:999px;background:transparent;color:var(--wl-sub);padding:6px 12px;font-size:12.5px;line-height:1.3;font-weight:600}.wl-tab:hover{background:var(--wl-card2);color:var(--wl-text)}.wl-tab.active{color:var(--wl-accent);background:color-mix(in srgb,var(--wl-accent) 10%,var(--wl-card));border-color:color-mix(in srgb,var(--wl-accent) 23%,var(--wl-card))}.wl-count{font-size:11px;opacity:.68;margin-left:4px;font-variant-numeric:tabular-nums}
 .wl-filters{display:flex;flex-direction:column;gap:10px;margin-top:13px;padding-top:13px;border-top:1px dashed var(--wl-line)}.wl-filterline{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.wl-chip{border:1px solid var(--wl-line);border-radius:9px;background:transparent;color:var(--wl-sub);padding:5px 10px;font-size:11.5px;line-height:1.35;font-weight:550}.wl-chip:hover{color:var(--wl-text);border-color:color-mix(in srgb,var(--wl-accent) 30%,var(--wl-line))}.wl-chip.active{color:var(--wl-accent);background:color-mix(in srgb,var(--wl-accent) 8%,transparent);border-color:color-mix(in srgb,var(--wl-accent) 30%,var(--wl-line));font-weight:650}.wl-toolbar{display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap;padding:9px 8px 5px}.wl-result-summary{font-size:12.5px;color:var(--wl-sub);line-height:1.4}.wl-result-summary strong{color:var(--wl-text);font-weight:680}.wl-clearbtn{border:0;background:transparent;color:var(--wl-accent);font-size:12px;padding:5px 8px}.wl-clearbtn:hover{text-decoration:underline}
 .wl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr));gap:15px;margin-top:10px}.wl-card{display:flex;flex-direction:column;min-height:222px;border:1px solid var(--wl-line);border-radius:19px;padding:19px 20px 16px;background:var(--wl-card);cursor:pointer;outline:none;transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease;position:relative;overflow:hidden}.wl-card:hover,.wl-card:focus-visible{transform:translateY(-3px);border-color:color-mix(in srgb,var(--wl-accent) 40%,var(--wl-line));box-shadow:0 17px 32px rgba(39,52,106,.11)}.wl-card:focus-visible{box-shadow:0 0 0 3px color-mix(in srgb,var(--wl-accent) 25%,transparent),0 17px 32px rgba(39,52,106,.11)}
-  .wl-card-top{display:flex;align-items:center;justify-content:space-between;gap:9px;margin-bottom:10px}.wl-badge{display:inline-flex;align-items:center;max-width:100%;border-radius:7px;padding:4px 7px;font-size:10.5px;line-height:1.2;font-weight:650;color:var(--wl-accent);background:color-mix(in srgb,var(--wl-accent) 9%,transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wl-badge.neutral{color:var(--wl-sub);background:var(--wl-card2)}.wl-badge-btn{appearance:none;border:0;font-family:inherit;cursor:pointer}.wl-badge-btn:focus-visible{outline:2px solid var(--wl-accent);outline-offset:2px}.wl-card .wl-badge{font-size:14px;line-height:1.2;font-weight:650}.wl-card h3{font-size:16px;line-height:1.52;letter-spacing:-.011em;font-weight:700;margin:0 0 8px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.wl-tags{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 9px}.wl-tag{display:inline-block;max-width:100%;padding:2px 6px;border-radius:5px;background:var(--wl-card2);color:var(--wl-muted);font-size:10px;line-height:1.45;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wl-abstract{font-size:12.5px;line-height:1.76;color:var(--wl-sub);margin:0;white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;flex:1}.wl-card-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding-top:11px;border-top:1px solid color-mix(in srgb,var(--wl-line) 70%,transparent);font-size:10.8px;color:var(--wl-sub)}.wl-card-meta{display:flex;align-items:center;gap:7px;white-space:nowrap;overflow:hidden}.wl-sep{opacity:.35}.wl-arrow{appearance:none;border:0;padding:0;font:inherit;display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;border-radius:50%;background:var(--wl-card2);color:var(--wl-sub);transition:all .18s;flex:none;cursor:pointer}.wl-arrow:hover,.wl-arrow:focus-visible{color:var(--wl-accent);background:color-mix(in srgb,var(--wl-accent) 18%,var(--wl-card))}.wl-arrow:focus-visible{outline:2px solid var(--wl-accent);outline-offset:2px}.wl-arrow:disabled{opacity:.55;cursor:default}.wl-card:hover .wl-arrow{background:color-mix(in srgb,var(--wl-accent) 18%,var(--wl-card));color:var(--wl-accent);transform:translateX(1px)}
+  .wl-card-top{display:flex;align-items:center;justify-content:space-between;gap:9px;margin-bottom:10px}.wl-badge{display:inline-flex;align-items:center;max-width:100%;border-radius:7px;padding:4px 7px;font-size:10.5px;line-height:1.2;font-weight:650;color:var(--wl-accent);background:color-mix(in srgb,var(--wl-accent) 9%,transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wl-badge.neutral{color:var(--wl-sub);background:var(--wl-card2)}.wl-badge-btn{appearance:none;border:0;font-family:inherit;cursor:pointer}.wl-badge-btn:focus-visible{outline:2px solid var(--wl-accent);outline-offset:2px}.wl-card .wl-badge{font-size:11.5px;line-height:1.2;font-weight:650}.wl-card h3{font-size:16px;line-height:1.52;letter-spacing:-.011em;font-weight:700;margin:0 0 8px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.wl-tags{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 9px}.wl-tag{display:inline-block;max-width:100%;padding:2px 6px;border-radius:5px;background:var(--wl-card2);color:var(--wl-muted);font-size:10px;line-height:1.45;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wl-abstract{font-size:12.5px;line-height:1.76;color:var(--wl-sub);margin:0;white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;flex:1}.wl-card-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding-top:11px;border-top:1px solid color-mix(in srgb,var(--wl-line) 70%,transparent);font-size:10.8px;color:var(--wl-sub)}.wl-card-meta{display:flex;align-items:center;gap:7px;white-space:nowrap;overflow:hidden}.wl-sep{opacity:.35}.wl-arrow{appearance:none;border:0;padding:0;font:inherit;display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;border-radius:50%;background:var(--wl-card2);color:var(--wl-sub);transition:all .18s;flex:none;cursor:pointer}.wl-arrow:hover,.wl-arrow:focus-visible{color:var(--wl-accent);background:color-mix(in srgb,var(--wl-accent) 18%,var(--wl-card))}.wl-arrow:focus-visible{outline:2px solid var(--wl-accent);outline-offset:2px}.wl-arrow:disabled{opacity:.55;cursor:default}.wl-card:hover .wl-arrow{background:color-mix(in srgb,var(--wl-accent) 18%,var(--wl-card));color:var(--wl-accent);transform:translateX(1px)}
 .wl-empty{border:1px dashed var(--wl-line);border-radius:22px;padding:57px 20px;text-align:center;margin-top:13px;color:var(--wl-sub)}.wl-empty strong{display:block;color:var(--wl-text);font-size:17px;margin-bottom:6px}.wl-empty p{font-size:13px;margin:0 0 17px}.wl-sentinel{display:flex;justify-content:center;margin-top:24px}.wl-loadmore{padding:9px 25px;border-radius:999px}.wl-status-page{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;min-height:65vh;color:var(--wl-sub);font-size:13px}.wl-errorbox{max-width:540px;border:1px solid rgba(224,75,90,.28);background:var(--wl-card);border-radius:20px;padding:28px 30px;margin:60px auto;text-align:center;color:var(--wl-sub)}.wl-errorbox h2{font-size:20px;color:var(--wl-text);margin:0 0 8px}.wl-errorbox p{margin:0 0 16px;line-height:1.7}
 .wl-skeleton{height:222px;border-radius:19px;border:1px solid var(--wl-line);background:linear-gradient(100deg,var(--wl-card) 30%,var(--wl-card2) 48%,var(--wl-card) 67%);background-size:300% 100%;animation:wlShimmer 1.5s infinite}@keyframes wlShimmer{from{background-position:100% 0}to{background-position:-100% 0}}
 .wl-overlay{position:fixed;inset:0;z-index:30000;display:flex;align-items:flex-start;justify-content:center;padding:40px 20px;background:rgba(12,19,39,.58);backdrop-filter:blur(7px);overflow:auto;animation:wlFade .16s ease}@keyframes wlFade{from{opacity:0}to{opacity:1}}.wl-modal{width:min(940px,100%);max-height:calc(100vh - 80px);display:flex;flex-direction:column;border:1px solid color-mix(in srgb,var(--wl-line) 90%,#fff 10%);border-radius:24px;background:var(--wl-card);box-shadow:0 35px 100px rgba(3,10,32,.28);overflow:hidden;animation:wlRise .2s ease}@keyframes wlRise{from{opacity:.6;transform:translateY(9px) scale(.99)}to{opacity:1;transform:none}}
 .wl-modal-head{position:relative;padding:26px 29px 21px;border-bottom:1px solid var(--wl-line);background:linear-gradient(120deg,color-mix(in srgb,var(--wl-accent) 9%,var(--wl-card)),var(--wl-card) 62%)}.wl-modal-badges{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.wl-modal h2{font-size:23px;line-height:1.42;letter-spacing:-.022em;margin:0;padding-right:42px;overflow-wrap:anywhere}.wl-close{position:absolute;right:20px;top:20px;width:33px;height:33px;border-radius:50%;border:1px solid var(--wl-line);display:flex;align-items:center;justify-content:center;background:var(--wl-card);color:var(--wl-sub);font-size:20px;line-height:1}.wl-close:hover{color:var(--wl-text);border-color:var(--wl-accent)}
 .wl-modal-body{padding:21px 29px 25px;overflow-y:auto;overscroll-behavior:contain}.wl-callout{border:1px solid color-mix(in srgb,var(--wl-accent) 18%,var(--wl-line));border-radius:15px;padding:14px 16px;background:color-mix(in srgb,var(--wl-accent) 4%,var(--wl-card))}.wl-callout-title{font-size:11px;font-weight:700;color:var(--wl-accent);letter-spacing:.05em;margin-bottom:5px}.wl-callout p{margin:0;font-size:13.5px;line-height:1.82;color:var(--wl-text);white-space:pre-wrap;overflow-wrap:anywhere}.wl-callout.tone2{border-color:var(--wl-line);background:var(--wl-card2)}.wl-callout.tone2 .wl-callout-title{color:var(--wl-sub)}
 .wl-detail-section{margin-top:20px}.wl-section-title{font-size:11.5px;letter-spacing:.08em;color:var(--wl-sub);font-weight:700;margin:0 0 9px}.wl-meta-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.wl-meta-item{border:1px solid var(--wl-line);border-radius:11px;padding:9px 11px;min-width:0}.wl-meta-label{display:block;font-size:10px;color:var(--wl-sub);margin-bottom:2px}.wl-meta-value{display:block;font-size:12px;font-weight:600;overflow-wrap:anywhere}.wl-path{border:1px solid var(--wl-line);border-radius:11px;padding:10px 12px;background:var(--wl-card2);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11.5px;line-height:1.6;overflow-wrap:anywhere;color:var(--wl-sub)}
-.wl-excerpt{border:1px solid var(--wl-line);border-radius:14px;background:var(--wl-card2);padding:16px 18px;margin:0;max-height:400px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.85 ui-sans-serif,system-ui,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--wl-text)}.wl-excerpt-note{font-size:11px;color:var(--wl-sub);margin:8px 0 0}.wl-modal-foot{display:flex;align-items:center;justify-content:space-between;gap:13px;flex-wrap:wrap;padding:16px 29px;border-top:1px solid var(--wl-line);background:var(--wl-card2)}.wl-foot-hint{font-size:11px;color:var(--wl-sub);line-height:1.55}.wl-foot-actions{display:flex;gap:8px}.wl-msg{border-radius:10px;padding:8px 11px;font-size:12px;line-height:1.55;margin-bottom:12px;overflow-wrap:anywhere}.wl-msg.ok{background:rgba(22,163,106,.09);color:#137a53;border:1px solid rgba(22,163,106,.22)}.wl-msg.err{background:rgba(224,75,90,.08);color:#b33546;border:1px solid rgba(224,75,90,.22)}
+.wl-excerpt{border:1px solid var(--wl-line);border-radius:14px;background:var(--wl-card2);padding:16px 18px;margin:0;max-height:400px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.85 ui-sans-serif,system-ui,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--wl-text)}.wl-excerpt-note{font-size:11px;color:var(--wl-sub);margin:8px 0 0}.wl-modal-foot{display:flex;align-items:center;justify-content:space-between;gap:13px;flex-wrap:wrap;padding:16px 29px;border-top:1px solid var(--wl-line);background:var(--wl-card2)}.wl-foot-hint{font-size:11px;color:var(--wl-sub);line-height:1.55}.wl-foot-actions{display:flex;gap:8px}.wl-msg{border-radius:10px;padding:8px 11px;font-size:12px;line-height:1.55;margin-bottom:12px;overflow-wrap:anywhere}.wl-msg.ok{background:rgba(22,163,106,.09);color:var(--wl-success);border:1px solid rgba(22,163,106,.22)}.wl-msg.err{background:rgba(224,75,90,.08);color:var(--wl-danger-strong);border:1px solid rgba(224,75,90,.22)}
 .wl-footer{margin-top:29px;text-align:center;color:var(--wl-sub);font-size:11px;letter-spacing:.015em;opacity:.78}.wl-toast{pointer-events:none;position:fixed;left:50%;bottom:25px;transform:translateX(-50%);z-index:40000;padding:9px 18px;border-radius:999px;background:#172033;color:#fff;font-size:12px;box-shadow:0 8px 30px rgba(0,0,0,.25)}
-@media(max-width:880px){.wl-shell{padding:20px 18px 55px}.wl-hero{padding:26px 22px 23px;border-radius:22px}.wl-title-row{align-items:flex-start;flex-direction:column;gap:15px}.wl-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.wl-stat{padding:15px}.wl-searchrow{flex-wrap:wrap}.wl-searchbox{flex-basis:100%}.wl-select{flex:1;max-width:none;min-width:105px}.wl-modal-head,.wl-modal-body{padding-left:20px;padding-right:20px}.wl-modal-foot{padding-left:20px;padding-right:20px}.wl-meta-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.wl-overlay{padding:14px}.wl-modal{max-height:calc(100vh - 28px);border-radius:19px}.wl-card{min-height:205px}}
+@media(max-width:1080px){.wl-hero-actions{grid-template-columns:repeat(2,minmax(124px,1fr))}}
+@media(max-width:880px){.wl-shell{padding:20px 18px 55px}.wl-hero{padding:26px 22px 23px;border-radius:22px}.wl-title-row{align-items:flex-start;flex-direction:column;gap:15px}.wl-hero-actions{width:100%;grid-template-columns:repeat(2,minmax(0,1fr))}.wl-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.wl-stat{padding:15px}.wl-searchrow{flex-wrap:wrap}.wl-searchbox{flex-basis:100%}.wl-select{flex:1;max-width:none;min-width:105px}.wl-modal-head,.wl-modal-body{padding-left:20px;padding-right:20px}.wl-modal-foot{padding-left:20px;padding-right:20px}.wl-meta-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.wl-overlay{padding:14px}.wl-modal{max-height:calc(100vh - 28px);border-radius:19px}.wl-card{min-height:205px}}
  @media(max-width:470px){.wl-stats{gap:8px}.wl-stat-value{font-size:24px}.wl-result-summary{font-size:11.5px}}
  @media(prefers-reduced-motion:reduce){.wl-root *{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
-.wl-btn.danger{border-color:rgba(224,75,90,.4);color:#d14559;background:rgba(224,75,90,.06)}.wl-btn.danger:hover{border-color:#e04b5a;background:rgba(224,75,90,.11)}.wl-btn.danger-solid{border-color:#d14559;color:#fff;background:#d14559}.wl-btn.danger-solid:hover{border-color:#b83247;background:#b83247}
-.wl-manage-panel{margin-top:20px;padding:17px 18px;border:1px solid var(--wl-line);border-radius:15px;background:var(--wl-card2)}.wl-manage-panel h3{margin:0 0 5px;font-size:13px;color:var(--wl-text)}.wl-manage-note{margin:0 0 14px;font-size:11.5px;color:var(--wl-sub);line-height:1.7}.wl-manage-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:11px}.wl-manage-row label{font-size:12px;color:var(--wl-sub);font-weight:600}.wl-manage-row .wl-select{height:36px;flex:1;min-width:130px}.wl-manage-danger{padding-top:13px;border-top:1px dashed var(--wl-line)}.wl-manage-warning{margin:10px 0 0;padding:10px 12px;border-radius:10px;border:1px solid rgba(224,75,90,.28);background:rgba(224,75,90,.07);color:#c33c50;font-size:12px;line-height:1.65}.wl-manage-panel .wl-msg{margin:12px 0 0}
+.wl-btn.danger{border-color:color-mix(in srgb,var(--wl-danger) 42%,var(--wl-line));color:var(--wl-danger);background:color-mix(in srgb,var(--wl-danger) 7%,transparent)}.wl-btn.danger:hover{border-color:var(--wl-danger);background:color-mix(in srgb,var(--wl-danger) 12%,transparent)}.wl-btn.danger-solid{border-color:var(--wl-danger);color:#fff;background:var(--wl-danger)}.wl-btn.danger-solid:hover{border-color:var(--wl-danger-strong);background:var(--wl-danger-strong)}
+.wl-manage-panel{margin-top:20px;padding:17px 18px;border:1px solid var(--wl-line);border-radius:15px;background:var(--wl-card2)}.wl-manage-panel h3{margin:0 0 5px;font-size:13px;color:var(--wl-text)}.wl-manage-note{margin:0 0 16px;font-size:12px;color:var(--wl-sub);line-height:1.75}.wl-manage-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:11px}.wl-manage-row label{font-size:12px;color:var(--wl-sub);font-weight:600}.wl-manage-row .wl-select{height:36px;flex:1;min-width:130px}.wl-manage-danger{padding-top:15px;margin-top:16px;border-top:1px dashed var(--wl-line)}.wl-manage-warning{margin:10px 0 0;padding:10px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--wl-danger) 30%,var(--wl-line));background:color-mix(in srgb,var(--wl-danger) 7%,transparent);color:var(--wl-danger-strong);font-size:12px;line-height:1.65}.wl-manage-panel .wl-msg{margin:12px 0 0}
+.wl-modal-foot .wl-btn{height:36px;min-height:36px;padding:0 14px;border-radius:12px;font-size:13px;line-height:1.25}.wl-modal-foot .wl-foot-manage{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;flex-wrap:nowrap}.wl-foot-manage .wl-manage-trigger{gap:6px;height:36px;min-height:36px;padding:0 14px;border-radius:12px;font-size:13px;line-height:1.25;flex:none}.wl-manage-trigger .wl-manage-caret{flex:none;transition:transform .18s ease}.wl-manage-trigger[aria-expanded="false"] .wl-manage-caret{transform:rotate(0deg)}.wl-manage-trigger[aria-expanded="true"] .wl-manage-caret{transform:rotate(180deg)}.wl-manage-inline{display:flex;align-items:center;gap:8px;flex:1 1 320px;min-width:0;flex-wrap:wrap}.wl-manage-inline .wl-select{height:36px;flex:1 1 150px;min-width:120px;max-width:230px;border-radius:12px;font-size:13px}.wl-manage-inline .wl-btn{height:36px;min-height:36px;padding:0 14px;border-radius:12px;font-size:13px;line-height:1.25;flex:none}.wl-manage-inline .wl-btn.primary{box-shadow:0 3px 9px rgba(59,80,215,.18)}.wl-manage-confirm{display:flex;align-items:center;gap:8px;flex:1 1 100%;min-width:0;flex-wrap:wrap}.wl-manage-inline-warning{margin:0;flex:1 1 240px;min-width:0;font-size:11.5px;line-height:1.55;color:var(--wl-danger-strong);overflow-wrap:anywhere}.wl-manage-confirm-actions{display:flex;align-items:center;gap:6px;flex:none}.wl-manage-inline .wl-manage-inline-error{flex:1 1 100%;margin:0;padding:7px 10px;border-radius:9px;font-size:11.5px;line-height:1.5}@media(max-width:640px){.wl-modal-foot .wl-foot-manage{flex-wrap:wrap}.wl-foot-manage .wl-manage-inline{flex-basis:100%}}@media(max-width:880px){.wl-modal-foot .wl-foot-manage{flex-basis:100%}.wl-foot-actions{margin-left:auto}}
 .wl-import{width:min(740px,100%)}.wl-import .wl-modal-body{padding-top:19px;padding-bottom:23px}.wl-import-intro{margin:0 0 16px;color:var(--wl-sub);font-size:12.5px;line-height:1.75}.wl-import-section{margin-top:17px}.wl-import-label{display:block;margin:0 0 7px;font-size:12px;color:var(--wl-text);font-weight:650}.wl-mode-row{display:flex;gap:9px;flex-wrap:wrap}.wl-mode-btn{flex:1;min-width:170px;text-align:left;border:1px solid var(--wl-line);border-radius:12px;padding:11px 13px;background:var(--wl-card);color:var(--wl-text);font-size:12.5px;font-weight:650}.wl-mode-btn small{display:block;margin-top:3px;font-size:10.5px;font-weight:400;color:var(--wl-sub);line-height:1.5}.wl-mode-btn.active{border-color:color-mix(in srgb,var(--wl-accent) 50%,var(--wl-line));background:color-mix(in srgb,var(--wl-accent) 7%,var(--wl-card))}.wl-import-pickrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}.wl-import-count{font-size:11.5px;color:var(--wl-sub)}.wl-pick-list{max-height:135px;overflow:auto;border:1px solid var(--wl-line);border-radius:11px;background:var(--wl-card2);padding:8px 11px;margin-top:9px;font:11.5px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--wl-sub);overflow-wrap:anywhere}.wl-import-grid{display:grid;grid-template-columns:minmax(170px,1fr);gap:5px;margin-top:7px}.wl-import-collection{height:40px;max-width:none;width:100%}.wl-import-input{width:100%;box-sizing:border-box;height:40px;border:1px solid var(--wl-line);border-radius:11px;padding:0 12px;background:var(--wl-card);color:var(--wl-text);outline:none}.wl-import-input:focus{border-color:var(--wl-accent)}.wl-import-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:20px;flex-wrap:wrap}.wl-import-progress{margin-top:15px;padding:12px 14px;border:1px solid var(--wl-line);border-radius:12px;background:var(--wl-card2);font-size:12.5px;line-height:1.7;color:var(--wl-text)}.wl-import-progress .wl-spin{margin-right:7px;vertical-align:-2px}.wl-import-totals{display:flex;flex-wrap:wrap;gap:6px 13px;margin:8px 0 0;color:var(--wl-sub);font-size:11.5px}.wl-import-totals strong{color:var(--wl-text)}
+.wl-quality{width:min(980px,100%)}.wl-quality-count{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--wl-danger);color:#fff;font-size:10px;font-weight:700;line-height:1}.wl-quality-intro{margin:0 0 13px;color:var(--wl-sub);font-size:12.5px;line-height:1.75}.wl-quality-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:11px 0 14px}.wl-quality-tile{border:1px solid var(--wl-line);border-radius:12px;padding:9px 11px;background:var(--wl-card2);min-width:0}.wl-quality-tile b{display:block;font-size:19px;line-height:1.3;color:var(--wl-text);font-variant-numeric:tabular-nums}.wl-quality-tile span{font-size:10.5px;color:var(--wl-sub);line-height:1.4}.wl-quality-section{margin-top:17px}.wl-quality-section h3{margin:0 0 8px;font-size:12.5px;color:var(--wl-text);letter-spacing:.01em}.wl-quality-checks,.wl-quality-groups,.wl-quality-pending,.wl-quality-changes{display:flex;flex-direction:column;gap:6px}.wl-quality-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;border:1px solid var(--wl-line);border-radius:10px;padding:8px 10px;background:var(--wl-card);font-size:12px;line-height:1.55;min-width:0}.wl-quality-row .wl-quality-name{font-weight:650;color:var(--wl-text);overflow-wrap:anywhere}.wl-quality-row .wl-quality-hint{display:block;margin-top:2px;color:var(--wl-sub);font-size:11px;font-weight:400;line-height:1.55}.wl-quality-num{flex:none;color:var(--wl-sub);font-size:11.5px;font-variant-numeric:tabular-nums;white-space:nowrap}.wl-quality-num.ok{color:var(--wl-success)}.wl-quality-num.bad{color:var(--wl-danger-strong);font-weight:700}.wl-quality-rule{display:flex;align-items:flex-start;gap:8px;padding:6px 0;border-bottom:1px dashed var(--wl-line);font-size:12px;line-height:1.6;cursor:pointer}.wl-quality-rule:last-child{border-bottom:0}.wl-quality-rule input{margin-top:4px;flex:none;accent-color:var(--wl-accent)}.wl-quality-rule span{color:var(--wl-sub);font-size:11px;display:block;margin-top:1px;line-height:1.55}.wl-quality-rule strong{color:var(--wl-text);font-weight:650}.wl-quality-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}.wl-quality-pending-row{border:1px solid rgba(209,69,89,.27);border-radius:11px;padding:10px 12px;background:rgba(209,69,89,.045);font-size:12px;line-height:1.6}.wl-quality-pending-row strong{display:block;color:var(--wl-text);overflow-wrap:anywhere}.wl-quality-pending-row small{display:block;color:var(--wl-sub);font-size:11px;overflow-wrap:anywhere;margin-top:2px}.wl-quality-pending-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:8px}.wl-quality-pending-actions .wl-btn{padding:6px 10px;font-size:11.5px;border-radius:9px}.wl-quality-diff{font:11px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--wl-line);border-radius:9px;padding:7px 9px;margin-top:7px;background:var(--wl-card2);color:var(--wl-sub);max-height:150px;overflow:auto}.wl-quality-empty{font-size:12px;color:var(--wl-sub);padding:5px 0}.wl-quality-foot-note{font-size:11px;color:var(--wl-sub);line-height:1.6}
 `;
 
     const LIST_CSS = `
@@ -56,6 +59,7 @@ window.__ModuleLoader__.load({
 .wl-layoutbtn:hover{color:var(--wl-text)}.wl-layoutbtn.active{color:var(--wl-accent);background:var(--wl-card);border-color:color-mix(in srgb,var(--wl-accent) 23%,var(--wl-line));box-shadow:0 2px 6px rgba(30,45,90,.07)}
 .wl-layoutbtn:focus-visible{outline:2px solid var(--wl-accent);outline-offset:1px}.wl-layoutbtn[disabled]{opacity:.55;cursor:wait}
 .wl-list{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.wl-list.wl-list-minimal{gap:6px}
 .wl-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:20px;min-height:92px;border:1px solid var(--wl-line);border-radius:15px;padding:12px 16px;background:var(--wl-card);cursor:pointer;outline:none;transition:border-color .16s,box-shadow .16s,background .16s}
 .wl-row:hover,.wl-row:focus-visible{border-color:color-mix(in srgb,var(--wl-accent) 40%,var(--wl-line));background:color-mix(in srgb,var(--wl-accent) 4%,var(--wl-card));box-shadow:0 8px 22px rgba(39,52,106,.08)}.wl-row:focus-visible{box-shadow:0 0 0 3px color-mix(in srgb,var(--wl-accent) 25%,transparent),0 8px 22px rgba(39,52,106,.08)}
 .wl-row-main{min-width:0}.wl-row-top{display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin-bottom:5px}
@@ -63,17 +67,21 @@ window.__ModuleLoader__.load({
 .wl-row-title{font-size:15.5px;line-height:1.45;letter-spacing:-.009em;font-weight:680;margin:0 0 3px;overflow-wrap:anywhere;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 .wl-row-abstract{font-size:12px;line-height:1.62;color:var(--wl-sub);margin:0;overflow-wrap:anywhere;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wl-row-side{display:flex;align-items:center;gap:14px;flex:none;padding-left:6px}.wl-row-meta{display:flex;align-items:center;gap:7px;flex-wrap:wrap;justify-content:flex-end;font-size:11px;color:var(--wl-sub);line-height:1.55;white-space:nowrap}.wl-row:hover .wl-arrow,.wl-row:focus-visible .wl-arrow{color:var(--wl-accent);background:color-mix(in srgb,var(--wl-accent) 12%,var(--wl-card))}
+.wl-row.wl-row-minimal{grid-template-columns:minmax(0,1fr) auto;gap:12px;min-height:44px;padding:7px 12px 7px 16px;border-radius:12px;align-items:center}
+.wl-row.wl-row-minimal .wl-row-title{margin:0;font-size:15px;line-height:1.45;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wl-row.wl-row-minimal .wl-row-side{justify-content:flex-end;padding-left:0;gap:0}
 @media(max-width:760px){.wl-row{grid-template-columns:minmax(0,1fr);gap:8px;padding:12px 14px}.wl-row-side{justify-content:space-between;padding-left:0}.wl-row-meta{justify-content:flex-start}.wl-row-title{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.wl-row-abstract{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}}
 @media(max-width:470px){.wl-layoutbtn span{display:none}.wl-layoutbtn{padding:6px 8px}}
 @media(prefers-reduced-motion:reduce){.wl-row,.wl-layoutbtn{transition:none}}
 `;
 
     const SEARCH_CSS = `
-.wl-searchmodes{display:inline-flex;align-items:center;gap:3px;padding:3px;border:1px solid var(--wl-line);border-radius:12px;background:var(--wl-card2);flex:none}
+.wl-searchmodes{display:inline-flex;align-items:center;gap:3px;height:48px;padding:3px;border:1px solid var(--wl-line);border-radius:12px;background:var(--wl-card);flex:none}
 .wl-searchmode{height:40px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--wl-sub);padding:0 11px;font-size:12px;line-height:1.35;font-weight:600;white-space:nowrap;transition:background .15s,color .15s,border-color .15s}
-.wl-searchmode:hover{border-color:var(--wl-line);color:var(--wl-text)}.wl-searchmode.active{border-color:color-mix(in srgb,var(--wl-accent) 25%,var(--wl-line));background:var(--wl-card);color:var(--wl-accent);box-shadow:0 2px 6px rgba(30,45,90,.07)}.wl-searchmode:focus-visible{outline:2px solid var(--wl-accent);outline-offset:1px}
-.wl-searchbtn{min-width:86px;flex:none;padding-left:15px;padding-right:15px}.wl-searchbtn .wl-spin{width:14px;height:14px}
-.wl-searchwarning{display:flex;align-items:flex-start;gap:8px;margin:10px 3px 0;padding:10px 13px;border:1px solid rgba(218,158,53,.34);border-radius:11px;background:rgba(218,158,53,.08);color:var(--wl-sub);font-size:12px;line-height:1.7;overflow-wrap:anywhere}.wl-searchwarning strong{color:#d69525;font-weight:700;white-space:nowrap}
+.wl-searchmode:hover{border-color:var(--wl-line);color:var(--wl-text)}.wl-searchmode.active{border-color:color-mix(in srgb,var(--wl-accent) 25%,var(--wl-line));background:var(--wl-card2);color:var(--wl-accent);box-shadow:0 2px 6px rgba(30,45,90,.07)}.wl-searchmode:focus-visible{outline:2px solid var(--wl-accent);outline-offset:2px}
+.wl-searchrow .wl-select{height:48px;border-radius:12px;background:var(--wl-card)}
+.wl-searchbtn{height:48px;min-width:86px;flex:none;border-radius:12px;padding-left:15px;padding-right:15px}.wl-searchbtn .wl-spin{width:14px;height:14px}
+.wl-searchwarning{display:flex;align-items:flex-start;gap:8px;margin:10px 3px 0;padding:10px 13px;border:1px solid rgba(218,158,53,.34);border-radius:11px;background:rgba(218,158,53,.08);color:var(--wl-sub);font-size:12px;line-height:1.7;overflow-wrap:anywhere}.wl-searchwarning strong{color:var(--wl-warning);font-weight:700;white-space:nowrap}
 .wl-searchwait{display:flex;align-items:flex-start;gap:12px;margin-top:12px;padding:24px 22px;border:1px solid var(--wl-line);border-radius:16px;background:var(--wl-card);color:var(--wl-sub)}.wl-searchwait strong{display:block;margin-bottom:4px;color:var(--wl-text);font-size:14px}.wl-searchwait p{margin:0;font-size:12.5px;line-height:1.75}.wl-searchwait>.wl-spin{flex:none;margin-top:4px;color:var(--wl-accent)}
 .wl-searchfail{border-color:rgba(224,75,90,.33);background:rgba(224,75,90,.055)}.wl-searchfail strong{color:#d14559}.wl-searchfail p{flex:1;overflow-wrap:anywhere}.wl-searchfail .wl-btn{flex:none}
 .wl-searchhint{background:color-mix(in srgb,var(--wl-accent) 4%,var(--wl-card))}.wl-searchhint>svg{flex:none;color:var(--wl-accent)}
@@ -92,6 +100,9 @@ window.__ModuleLoader__.load({
 
     const TASK_CSS = `
 .wl-taskdock{position:fixed;right:24px;bottom:22px;z-index:28000;display:flex;flex-direction:column;align-items:flex-end;gap:9px;width:min(408px,calc(100vw - 28px));max-height:calc(100vh - 24px);pointer-events:none;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.wl-taskstack{position:fixed;right:24px;bottom:22px;z-index:28000;display:flex;flex-direction:column;align-items:flex-end;gap:9px;width:min(408px,calc(100vw - 28px));max-height:calc(100vh - 24px);pointer-events:none}
+.wl-taskstack .wl-taskdock{position:static;right:auto;bottom:auto;z-index:auto;width:100%;max-height:none}
+.wl-taskstack .wl-taskdock.expanded{width:100%}
 .wl-taskdock.collapsed{width:auto;max-width:min(408px,calc(100vw - 28px))}
 .wl-taskpill{flex:none;pointer-events:auto;max-width:100%;display:inline-flex;align-items:center;gap:9px;min-height:42px;border:1px solid var(--wl-line);border-radius:999px;padding:8px 13px;background:var(--wl-card);color:var(--wl-text);font-size:12.5px;font-weight:650;line-height:1.4;box-shadow:0 12px 34px rgba(12,22,48,.2);text-align:left;transition:transform .15s,border-color .15s,box-shadow .15s}
 .wl-taskpill:hover{border-color:color-mix(in srgb,var(--wl-accent) 40%,var(--wl-line));transform:translateY(-1px);box-shadow:0 16px 38px rgba(12,22,48,.24)}
@@ -110,7 +121,7 @@ window.__ModuleLoader__.load({
 .wl-task-x{appearance:none;flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:0;border-radius:8px;background:transparent;color:var(--wl-sub);margin:-2px -3px 0 0}
 .wl-task-x:hover{background:var(--wl-card2);color:var(--wl-text)}.wl-task-x:disabled{opacity:.45;cursor:not-allowed}
 .wl-taskbar{height:5px;border-radius:999px;background:color-mix(in srgb,var(--wl-line) 65%,transparent);margin:0 15px 12px;overflow:hidden}
-.wl-taskbar>i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#4f46e5,#0f9f94);transition:width .35s ease}
+.wl-taskbar>i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--wl-primary),var(--wl-accent2));transition:width .35s ease}
 .wl-taskbar.done>i{background:#2fbf85}.wl-taskbar.warning>i{background:linear-gradient(90deg,#e5a13a,#e28b33)}.wl-taskbar.error>i{background:#e05866}
 .wl-taskbody{padding:0 15px 14px}.wl-taskbody .wl-import-totals{margin-top:8px}
 .wl-task-current{font-size:12px;line-height:1.65;color:var(--wl-sub);margin-bottom:8px;overflow-wrap:anywhere}.wl-task-current strong{color:var(--wl-text);font-weight:650}
@@ -119,7 +130,7 @@ window.__ModuleLoader__.load({
 .wl-task-msg strong{display:block;margin-bottom:3px;font-weight:680}
 .wl-task-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:7px;margin-top:12px}.wl-task-actions .wl-btn{padding:7px 12px;font-size:12px;border-radius:10px}.wl-task-actions .wl-spin{width:12px;height:12px}
 .wl-task-hint{flex:1;min-width:150px;font-size:10.5px;color:var(--wl-sub);opacity:.82;line-height:1.55}
-@media(max-width:560px){.wl-taskdock{right:12px;bottom:12px;width:calc(100vw - 24px)}.wl-taskdock.collapsed{width:auto;max-width:calc(100vw - 24px)}}
+@media(max-width:560px){.wl-taskdock{right:12px;bottom:12px;width:calc(100vw - 24px)}.wl-taskdock.collapsed{width:auto;max-width:calc(100vw - 24px)}.wl-taskstack{right:12px;bottom:12px;width:calc(100vw - 24px)}}
 @media(prefers-reduced-motion:reduce){.wl-taskpanel{animation:none}.wl-taskbar>i{transition:none}.wl-task-pill-chevron{transition:none}}
 .wl-mode-btn:disabled{opacity:.55;cursor:wait}
 .wl-biblio{border:1px solid color-mix(in srgb,var(--wl-accent) 18%,var(--wl-line));border-radius:14px;padding:14px 15px;margin:0 0 16px;background:color-mix(in srgb,var(--wl-accent) 3%,var(--wl-card))}
@@ -175,7 +186,7 @@ window.__ModuleLoader__.load({
 .wl-cat-merge p{margin:0 0 8px;font-size:11.5px;line-height:1.7;color:var(--wl-text);overflow-wrap:anywhere}
 .wl-cat-merge-row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .wl-cat-merge-row label{font-size:11.5px;color:var(--wl-sub);font-weight:600}
-.wl-cat-merge-row .wl-select{height:34px;min-width:170px;flex:1 1 180px;max-width:none}
+.wl-cat-merge-row .wl-select{height:36px;min-width:170px;flex:1 1 180px;max-width:none}
 .wl-cat-merge .wl-btn{padding:6px 10px;font-size:11.5px;border-radius:9px}
 .wl-cat-note{margin:11px 0 0;font-size:10.8px;line-height:1.65;color:var(--wl-sub)}
 .wl-cat-empty{padding:18px 14px;border:1px dashed var(--wl-line);border-radius:12px;text-align:center;font-size:12px;color:var(--wl-sub)}
@@ -226,6 +237,7 @@ window.__ModuleLoader__.load({
     }
     function CardViewIcon(props) { return h(Icon, props, h('rect', { x: 3, y: 4, width: 18, height: 7, rx: 2 }), h('rect', { x: 3, y: 14, width: 8, height: 6, rx: 2 }), h('rect', { x: 13, y: 14, width: 8, height: 6, rx: 2 })); }
     function ListViewIcon(props) { return h(Icon, props, h('path', { d: 'M8 6h13M8 12h13M8 18h13' }), h('circle', { cx: 3.5, cy: 6, r: .8, fill: 'currentColor', stroke: 'none' }), h('circle', { cx: 3.5, cy: 12, r: .8, fill: 'currentColor', stroke: 'none' }), h('circle', { cx: 3.5, cy: 18, r: .8, fill: 'currentColor', stroke: 'none' })); }
+    function MinimalViewIcon(props) { return h(Icon, props, h('path', { d: 'M4 6h16M4 10.5h16M4 15h16M4 19.5h11' })); }
     function FolderIcon(props) { return h(Icon, props, h('path', { d: 'M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z' })); }
     function BookIcon(props) { return h(Icon, props, h('path', { d: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20' }), h('path', { d: 'M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z' })); }
     function LayersIcon(props) { return h(Icon, props, h('path', { d: 'm12 2 10 5-10 5L2 7Z' }), h('path', { d: 'm2 12 10 5 10-5M2 17l10 5 10-5' })); }
@@ -235,6 +247,7 @@ window.__ModuleLoader__.load({
     function PlusIcon(props) { return h(Icon, props, h('path', { d: 'M12 5v14M5 12h14' })); }
     function InfoIcon(props) { return h(Icon, props, h('circle', { cx: 12, cy: 12, r: 9 }), h('path', { d: 'M12 11v5M12 8h.01' })); }
     function ChevronDownIcon(props) { return h(Icon, props, h('path', { d: 'm6 9 6 6 6-6' })); }
+    function ChevronRightIcon(props) { return h(Icon, props, h('path', { d: 'm9 6 6 6-6 6' })); }
     function TrashIcon(props) { return h(Icon, props, h('path', { d: 'M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5' })); }
 
     async function request(path, options = {}) {
@@ -271,6 +284,8 @@ window.__ModuleLoader__.load({
     const formatNumber = (value) => Number.isFinite(Number(value)) ? Number(value).toLocaleString('zh-CN') : '—';
     const IMPORT_ACTIVE_KEY = 'dsh-workspace-library.import.active';
     const IMPORT_DISMISSED_KEY = 'dsh-workspace-library.import.dismissed';
+    const QUALITY_ACTIVE_KEY = 'dsh-workspace-library.quality.active';
+    const QUALITY_DISMISSED_KEY = 'dsh-workspace-library.quality.dismissed';
     function readImportMarker(key) {
       try { return typeof window !== 'undefined' && window.localStorage ? window.localStorage.getItem(key) || '' : ''; } catch { return ''; }
     }
@@ -1036,6 +1051,9 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState('');
       const [manageError, setManageError] = useState('');
       const dialogRef = useRef(null);
+      const manageButtonRef = useRef(null);
+      const manageOpenRef = useRef(false);
+      manageOpenRef.current = manageOpen;
       const backdropReadyAt = useRef(Date.now() + 500);
       // The parent refreshes runtime status every few seconds and rebuilds
       // `collections`. Keep the open document (and its scroll position) tied
@@ -1058,12 +1076,23 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         const oldOverflow = document.body.style.overflow;
         document.body.style.overflow = 'hidden';
-        const onKey = (event) => { if (event.key === 'Escape') latestDialogProps.current.onClose(); };
+        const onKey = (event) => {
+          if (event.key !== 'Escape') return;
+          if (manageOpenRef.current) {
+            event.preventDefault();
+            event.stopPropagation();
+            setManageOpen(false); setConfirmDelete(false); setManageError('');
+            setTimeout(() => { try { manageButtonRef.current?.focus({ preventScroll: true }); } catch { /* optional */ } }, 0);
+          } else latestDialogProps.current.onClose();
+        };
         window.addEventListener('keydown', onKey);
         const timer = setTimeout(() => { try { dialogRef.current?.focus({ preventScroll: true }); } catch { /* optional */ } }, 0);
         return () => { clearTimeout(timer); document.body.style.overflow = oldOverflow; window.removeEventListener('keydown', onKey); };
       }, []);
-
+      const closeManage = () => {
+        setManageOpen(false); setConfirmDelete(false); setManageError('');
+        setTimeout(() => { try { manageButtonRef.current?.focus({ preventScroll: true }); } catch { /* optional */ } }, 0);
+      };
       const openOriginal = async () => {
         if (!detail || opening) return;
         setOpening(true); setMessage(null);
@@ -1101,26 +1130,33 @@ window.__ModuleLoader__.load({
         } catch (err) { setManageError(err.message || String(err)); setBusy(''); }
       };
 
-      const managePanel = manageOpen && detail ? h('div', { className: 'wl-manage-panel' },
-        h('h3', null, '管理文档'),
-        h('p', { className: 'wl-manage-note' }, '移动或删除只影响知识库中的 Markdown 文档及向量索引，不会删除磁盘上的原始文献。'),
-        otherCollections.length ? h('div', { className: 'wl-manage-row' },
-          h('label', { htmlFor: 'wl-move-target' }, '移动到集合'),
-          h('select', { id: 'wl-move-target', className: 'wl-select', value: target, onChange: (event) => setTarget(event.target.value), 'aria-label': '移动到集合', disabled: !!busy },
-            otherCollections.map((name) => h('option', { key: name, value: name }, name))),
-          h('button', { type: 'button', className: 'wl-btn primary', onClick: moveDocument, disabled: !target || !!busy },
-            busy === 'move' ? h('span', { className: 'wl-spin' }) : null, busy === 'move' ? '正在移动…' : '移动到该集合')) : null,
-        h('div', { className: 'wl-manage-row wl-manage-danger' },
-          !confirmDelete ? h('button', { type: 'button', className: 'wl-btn danger', onClick: () => setConfirmDelete(true), disabled: !!busy },
-            h(TrashIcon, { size: 14 }), '删除文献')
-            : h(React.Fragment, null,
-              h('button', { type: 'button', className: 'wl-btn danger-solid', onClick: deleteDocument, disabled: !!busy },
-                busy === 'delete' ? h('span', { className: 'wl-spin' }) : h(TrashIcon, { size: 14 }), busy === 'delete' ? '正在删除…' : '确认删除'),
-              h('button', { type: 'button', className: 'wl-btn ghost', onClick: () => setConfirmDelete(false), disabled: !!busy }, '取消'))),
-        confirmDelete ? h('p', { className: 'wl-manage-warning' }, `将从知识库永久删除《${detail.title}》及其向量索引；原始文件不会被删除，之后仍可重新导入。`) : null,
-        manageError ? h('div', { className: 'wl-msg err' }, `管理失败：${manageError}`) : null) : null;
+      const toggleManage = () => {
+        if (manageOpen) { closeManage(); return; }
+        setConfirmDelete(false); setManageError(''); setManageOpen(true);
+      };
 
-      return h('div', {
+      const managePanel = manageOpen && detail ? h('div', {
+        id: 'wl-manage-inline', className: 'wl-manage-inline', role: 'group', 'aria-label': '文档管理', 'aria-busy': busy ? 'true' : 'false',
+      },
+        confirmDelete ? h('div', { className: 'wl-manage-confirm', role: 'group', 'aria-label': '确认删除' },
+          h('span', { className: 'wl-manage-inline-warning' }, `确认从知识库删除《${detail.title}》并移除向量索引？原始文件保留。`),
+          h('div', { className: 'wl-manage-confirm-actions' },
+            h('button', { type: 'button', className: 'wl-btn danger-solid', onClick: deleteDocument, disabled: !!busy },
+              busy === 'delete' ? h('span', { className: 'wl-spin' }) : h(TrashIcon, { size: 13 }),
+              busy === 'delete' ? '正在删除…' : '确认删除'),
+            h('button', { type: 'button', className: 'wl-btn ghost', onClick: () => { setConfirmDelete(false); setManageError(''); }, disabled: !!busy }, '取消')))
+          : h(React.Fragment, null,
+            otherCollections.length ? h(React.Fragment, null,
+              h('select', { id: 'wl-move-target', className: 'wl-select', value: target, onChange: (event) => setTarget(event.target.value), 'aria-label': '移动到集合', disabled: !!busy },
+                otherCollections.map((name) => h('option', { key: name, value: name }, name))),
+              h('button', { type: 'button', className: 'wl-btn primary', onClick: moveDocument, disabled: !target || !!busy },
+                busy === 'move' ? h('span', { className: 'wl-spin' }) : null,
+                busy === 'move' ? '正在移动…' : '移动到该集合')) : null,
+            h('button', { type: 'button', className: 'wl-btn danger', onClick: () => { setConfirmDelete(true); setManageError(''); }, disabled: !!busy, title: '从知识库删除该文献；原始文件保留', 'aria-label': '删除文献' },
+              h(TrashIcon, { size: 13 }), '删除')),
+        manageError ? h('div', { className: 'wl-msg err wl-manage-inline-error', role: 'alert' }, `管理失败：${manageError}`) : null) : null;
+
+      const overlay = h('div', {
         className: 'wl-overlay', role: 'presentation',
         onMouseDown: (event) => { if (event.target === event.currentTarget && Date.now() >= backdropReadyAt.current) onClose(); },
       }, h('section', {
@@ -1173,18 +1209,20 @@ window.__ModuleLoader__.load({
             h('pre', { className: 'wl-excerpt' }, detail.text || '（空文档）'),
             detail.truncated ? h('p', { className: 'wl-excerpt-note' }, `已省略后续内容；完整正文共 ${formatNumber(detail.chars)} 字符，可在原始文件中阅读。`) : null),
           message ? h('div', { key: 'msg', className: `wl-msg ${message.ok ? 'ok' : 'err'}`, style: { marginTop: 15 } }, message.text) : null,
-          managePanel ? h('div', { key: 'manage' }, managePanel) : null,
         ] : null),
       h('footer', { className: 'wl-modal-foot' },
-        h('button', {
-          type: 'button', className: 'wl-btn ghost', disabled: !detail,
-          'aria-expanded': manageOpen ? 'true' : 'false', onClick: () => { setManageOpen((value) => !value); setConfirmDelete(false); setManageError(''); },
-        }, manageOpen ? '收起管理' : '管理'),
+        h('div', { className: 'wl-foot-manage' },
+          h('button', {
+            ref: manageButtonRef, type: 'button', className: 'wl-btn ghost wl-manage-trigger', disabled: !detail,
+            'aria-expanded': manageOpen ? 'true' : 'false', 'aria-controls': 'wl-manage-inline',
+            title: '移动到其他集合或删除该文献；原始文件保留', onClick: toggleManage,
+          }, '管理', h(ChevronRightIcon, { size: 14, className: 'wl-manage-caret', 'aria-hidden': 'true' })),
+          managePanel),
         h('div', { className: 'wl-foot-actions' },
-          h('button', { type: 'button', className: 'wl-btn ghost', onClick: onClose }, '关闭'),
           h('button', { type: 'button', className: 'wl-btn primary', disabled: !detail?.sourcePath || opening, onClick: openOriginal, title: detail?.sourcePath ? detail.sourcePath : '没有原始文件路径' },
             opening ? h('span', { className: 'wl-spin' }) : h(ExternalIcon, { size: 15 }),
             opening ? '正在打开…' : '打开原始文件')))));
+      return overlay;
     }
 
     function ImportDialog({ collections = [], onClose, onStart }) {
@@ -1361,7 +1399,21 @@ window.__ModuleLoader__.load({
       return null;
     }
 
-    function ListRow({ doc, openingId, onOpen, onOpenSource, onTag, onCollection, terms = [] }) {
+    function ListRow({ doc, openingId, onOpen, onOpenSource, onTag, onCollection, terms = [], minimal = false }) {
+      if (minimal) {
+        return h('article', {
+          className: 'wl-row wl-row-minimal', tabIndex: 0, role: 'button', 'aria-label': `查看文档详情：${doc.title}`,
+          onClick: () => onOpen(doc.id),
+          onKeyDown: (event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onOpen(doc.id); } },
+        },
+        h('h3', { className: 'wl-row-title', title: doc.title }, renderHighlightedText(doc.title, terms)),
+        h('div', { className: 'wl-row-side' },
+          doc.hasSource ? h('button', {
+            type: 'button', className: 'wl-arrow', title: '打开原始文件', 'aria-label': `打开原始文件：${doc.title}`,
+            disabled: openingId === doc.id,
+            onClick: (event) => { event.stopPropagation(); onOpenSource(doc); },
+          }, h(ExternalIcon, { size: 14 })) : null));
+      }
       const tags = keywordTags(doc, 5);
       const domainText = doc.domain ? shortDomain(doc.domain) : doc.collection;
       const abstract = doc.abstract || '该文档暂无摘要节录，点击可查看正文预览。';
@@ -1436,16 +1488,15 @@ window.__ModuleLoader__.load({
           ? '目录已刷新；当前语义/混合检索结果未重新运行，可重新检索查看新增，搜索与筛选保持不变。'
           : '当前列表已自动更新，你的搜索与筛选保持不变。')
           : refresh === 'error' ? '' : outcome === 'warning' ? '部分条目需要处理；已写入的文件仍可查看。' : '';
-      return h('div', { className: `wl-taskdock${open ? ' expanded' : ' collapsed'}`, role: 'region', 'aria-label': '后台导入任务' },
-        h('button', {
+      const pill = h('button', {
           type: 'button', className: `wl-taskpill${refreshFailed ? ' attention' : ''}`, 'aria-expanded': open ? 'true' : 'false', 'aria-controls': open ? 'wl-taskpanel' : undefined,
           onClick: onToggle, title: open ? '收起任务卡片' : '展开任务卡片',
         },
         running ? h('span', { className: 'wl-spin' }) : statusIcon,
         h('span', { className: 'wl-task-pill-label' }, pillLabel),
         // A dock anchored at the bottom opens upward (up arrow) and collapses downward (down arrow).
-        h(ChevronDownIcon, { size: 15, className: 'wl-task-pill-chevron', style: { transform: open ? 'rotate(0deg)' : 'rotate(180deg)' } })),
-        open ? h('section', { id: 'wl-taskpanel', className: 'wl-taskpanel', role: 'status', 'aria-live': 'polite' },
+        h(ChevronDownIcon, { size: 15, className: 'wl-task-pill-chevron', style: { transform: open ? 'rotate(0deg)' : 'rotate(180deg)' } }));
+      const panel = open ? h('section', { id: 'wl-taskpanel', className: 'wl-taskpanel', role: 'status', 'aria-live': 'polite' },
           h('div', { className: 'wl-task-head' },
             running ? h('span', { className: 'wl-task-status-icon' }, h('span', { className: 'wl-spin' })) : statusIcon,
             h('div', { className: 'wl-task-heading' },
@@ -1486,8 +1537,311 @@ window.__ModuleLoader__.load({
                   canView ? h('button', { type: 'button', className: 'wl-btn primary', onClick: () => onView(job) }, '查看新增') : null,
                   refresh === 'refreshing' ? h('button', { type: 'button', className: 'wl-btn primary', disabled: true }, h('span', { className: 'wl-spin' }), '正在更新知识库…') : null,
                   refresh === 'error' ? h('button', { type: 'button', className: 'wl-btn primary', onClick: onRetry }, '重试刷新') : null,
-                  h('button', { type: 'button', className: 'wl-btn ghost', title: refresh === 'refreshing' ? '关闭提示（列表仍在后台更新）' : '关闭任务提示', onClick: onDismiss }, '关闭'))))) : null
-      );
+                  h('button', { type: 'button', className: 'wl-btn ghost', title: refresh === 'refreshing' ? '关闭提示（列表仍在后台更新）' : '关闭任务提示', onClick: onDismiss }, '关闭'))))) : null;
+      return h('div', { className: `wl-taskdock${open ? ' expanded' : ' collapsed'}`, role: 'region', 'aria-label': '后台导入任务' },
+        pill, panel);
+    }
+
+    function qualityProgress(job) {
+      if (job?.status === 'done') return 100;
+      const value = Number(job?.progress);
+      return Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : 0;
+    }
+    function qualityPhaseLabel(job) {
+      const word = job?.kind === 'rollback' ? '回滚' : '规范化';
+      switch (job?.phase) {
+        case 'preparing': return `正在准备${word}`;
+        case 'backing_up': return '正在备份待修改文档';
+        case 'writing': return '正在写入规范化结果';
+        case 'restoring': return '正在恢复备份文档';
+        case 'embedding': return '正在更新语义索引';
+        case 'cache': return '正在重建浏览缓存';
+        case 'scanning': return '正在重新核对一致性';
+        default: return `正在${word}`;
+      }
+    }
+    function QualityTaskDock({ job, open, refresh = 'idle', refreshError = '', onToggle, onCollapse, onDismiss, onView, onRetry }) {
+      if (!job) return null;
+      const running = job.status === 'running';
+      const failed = job.status === 'error' || job.status === 'interrupted';
+      const kindLabel = job.kind === 'rollback' ? '回滚' : '规范化';
+      const progress = qualityProgress(job);
+      const phaseLabel = qualityPhaseLabel(job);
+      const refreshFailed = !running && !failed && refresh === 'error';
+      const outcome = running ? 'running' : failed ? 'error' : refreshFailed ? 'warning' : 'done';
+      const title = running
+        ? `后台处理中 · ${phaseLabel}`
+        : failed ? `后台${kindLabel}未完成`
+          : refreshFailed ? `后台${kindLabel}完成，但当前列表刷新失败` : `后台${kindLabel}完成`;
+      const sub = running
+        ? '可继续浏览、搜索或切换页面；收起或关闭本卡片都不会取消任务。'
+        : (job.message || (job.kind === 'rollback' ? '回滚结束' : '规范化结束'));
+      const current = String(job.message || phaseLabel).trim();
+      const doneCount = job.kind === 'rollback' ? job.restoredDocuments : job.changedDocuments;
+      let pillLabel;
+      if (running) {
+        pillLabel = job.total > 0 && job.processed > 0 ? `后台${kindLabel}中 · ${job.processed}/${job.total}` : `后台${kindLabel}中 · ${progress}%`;
+      } else if (refresh === 'refreshing') {
+        pillLabel = `后台${kindLabel}完成 · 正在更新当前列表`;
+      } else if (refreshFailed) {
+        pillLabel = `后台${kindLabel}完成 · 当前列表刷新失败`;
+      } else {
+        pillLabel = `${title}${doneCount ? ` · ${formatNumber(doneCount)} 篇` : ''}`;
+      }
+      const statusIcon = running ? h('span', { className: 'wl-spin' })
+        : h('span', { className: `wl-task-status-icon ${failed ? 'error' : refreshFailed ? 'warning' : 'done'}` }, h(failed ? CloseIcon : refreshFailed ? InfoIcon : CheckIcon, { size: 15 }));
+      const summary = job.kind === 'rollback'
+        ? `已回滚最近一次规范化，恢复 ${formatNumber(job.restoredDocuments || 0)} 篇文档的原字节。`
+        : `已应用规范化，${formatNumber(job.changedDocuments || 0)} 篇文档有改动。`;
+      const warnings = (Array.isArray(job.warnings) ? job.warnings : []).filter(Boolean);
+
+      const pill = h('button', {
+        type: 'button', className: `wl-taskpill${refreshFailed ? ' attention' : ''}`,
+        'aria-expanded': open ? 'true' : 'false', 'aria-controls': open ? 'wl-quality-taskpanel' : undefined,
+        onClick: onToggle, title: open ? '收起任务卡片' : '展开任务卡片',
+      },
+        running ? h('span', { className: 'wl-spin' }) : statusIcon,
+        h('span', { className: 'wl-task-pill-label' }, pillLabel),
+        h(ChevronDownIcon, { size: 15, className: 'wl-task-pill-chevron', style: { transform: open ? 'rotate(0deg)' : 'rotate(180deg)' } }));
+
+      let panel = null;
+      if (open) {
+        const head = h('div', { className: 'wl-task-head' },
+          running ? h('span', { className: 'wl-task-status-icon' }, h('span', { className: 'wl-spin' })) : statusIcon,
+          h('div', { className: 'wl-task-heading' },
+            h('strong', { className: 'wl-task-title' }, title),
+            h('div', { className: 'wl-task-sub' }, sub)),
+          h('button', {
+            type: 'button', className: 'wl-task-x', 'aria-label': running ? '收起后台任务' : '关闭后台任务提示',
+            title: running ? '收起任务卡片' : '关闭任务提示',
+            onClick: running ? onCollapse : onDismiss,
+          }, h(CloseIcon, { size: 15 })));
+        const bar = h('div', {
+          className: `wl-taskbar ${running ? '' : outcome}`.trim(), role: 'progressbar', 'aria-label': `${kindLabel}任务进度`,
+          'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': progress,
+        }, h('i', { style: { width: `${progress}%` } }));
+
+        const bodyChildren = [];
+        if (running) {
+          bodyChildren.push(h('div', { className: 'wl-task-current' }, h('strong', null, `${progress}%`),
+            ` ${current}${job.total > 0 ? `（已处理 ${formatNumber(job.processed || 0)} / ${formatNumber(job.total)} 篇）` : ''}`));
+        } else if (!failed) {
+          bodyChildren.push(h('div', { className: 'wl-task-current' }, summary, job.operationId ? ` 操作编号 ${job.operationId}。` : ''));
+          if (job.operationId) {
+            bodyChildren.push(h('div', { className: 'wl-task-current' }, job.kind === 'rollback'
+              ? '原文已恢复；索引与缓存已重新核对。' : '可重新打开质量账本查看或回滚最近一次操作。'));
+          }
+        }
+        if (warnings.length) bodyChildren.push(h('div', { className: 'wl-task-msg warn' }, h('strong', null, '需要留意'), warnings.join('；')));
+        if (job.error) bodyChildren.push(h('div', { className: 'wl-task-msg err', role: 'alert' }, h('strong', null, '任务提示'), job.error));
+        if (refresh === 'error') {
+          bodyChildren.push(h('div', { className: 'wl-task-msg err', role: 'alert' }, h('strong', null, '当前列表自动刷新失败'),
+            `${refreshError || '未知错误'}。任务结果保存在本地；请点“重试刷新”更新列表，或打开质量账本查看当前状态。`));
+        }
+
+        const actionChildren = [];
+        if (running) {
+          actionChildren.push(h('span', { className: 'wl-task-hint' }, '收起或关闭本卡片都不会中止任务。'));
+          actionChildren.push(h('button', { type: 'button', className: 'wl-btn ghost', onClick: onCollapse }, '收起'));
+        } else {
+          if (refresh === 'refreshing') actionChildren.push(h('button', { type: 'button', className: 'wl-btn primary', disabled: true }, h('span', { className: 'wl-spin' }), '正在更新当前列表…'));
+          if (refresh === 'error') actionChildren.push(h('button', { type: 'button', className: 'wl-btn primary', onClick: onRetry }, '重试刷新'));
+          actionChildren.push(h('button', { type: 'button', className: 'wl-btn ghost', onClick: () => onView(job) }, '查看质量账本'));
+          actionChildren.push(h('button', { type: 'button', className: 'wl-btn ghost', onClick: onDismiss }, '关闭'));
+        }
+        const body = h('div', { className: 'wl-taskbody' }, ...bodyChildren, h('div', { className: 'wl-task-actions' }, ...actionChildren));
+        panel = h('section', { id: 'wl-quality-taskpanel', className: 'wl-taskpanel', role: 'status', 'aria-live': 'polite' }, head, bar, body);
+      }
+      return h('div', { className: `wl-taskdock${open ? ' expanded' : ' collapsed'}`, role: 'region', 'aria-label': `后台${kindLabel}任务` }, pill, panel);
+    }
+
+    function qualityDate(value) {
+      if (!value) return '尚未生成';
+      const date = new Date(value);
+      return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('zh-CN', { hour12: false });
+    }
+    function qualityIssueText(issue) {
+      if (!issue) return '';
+      if (typeof issue === 'string') return issue;
+      return issue.title || issue.message || issue.label || issue.code || issue.kind || '需要人工核对';
+    }
+    function QualityPanel({ onClose, onChanged, job = null, reloadKey = 0, onApply, onRollback }) {
+      const [quality, setQuality] = useState(null);
+      const [loading, setLoading] = useState(true);
+      const [error, setError] = useState('');
+      const [busy, setBusy] = useState('');
+      const [message, setMessage] = useState('');
+      const [ruleIds, setRuleIds] = useState(null);
+      const [preview, setPreview] = useState(null);
+      const [showDiff, setShowDiff] = useState(false);
+      const mounted = useRef(true);
+      const backgroundRunning = job?.status === 'running';
+      const locked = !!busy || backgroundRunning;
+      const acceptQuality = (next, selectDefaults = false) => {
+        if (!next) return;
+        setQuality(next);
+        if (selectDefaults) setRuleIds((current) => current ?? (next.safeRuleIds || []));
+      };
+      useEffect(() => {
+        let live = true;
+        mounted.current = true;
+        (async () => {
+          try {
+            const result = await request('/quality');
+            if (!live) return;
+            acceptQuality(result, true);
+          } catch (err) {
+            if (live) setError(err.message || String(err));
+          } finally { if (live) setLoading(false); }
+        })();
+        return () => { live = false; mounted.current = false; };
+      }, [reloadKey]);
+      const reload = async (refresh = true) => {
+        setBusy('refresh'); setError(''); setMessage('');
+        try {
+          const result = await request(`/quality${refresh ? '?refresh=1' : ''}`);
+          acceptQuality(result, true);
+          setPreview(null);
+          setMessage(refresh ? '已重新扫描全库文本并更新质量账本。' : '已更新质量账本。');
+        } catch (err) { setError(err.message || String(err)); }
+        finally { setBusy(''); }
+      };
+      const toggleRule = (id, checked) => {
+        setRuleIds((current) => {
+          const base = Array.isArray(current) ? current : [];
+          return checked ? [...new Set([...base, id])] : base.filter((item) => item !== id);
+        });
+        setPreview(null); setMessage('');
+      };
+      const runPreview = async () => {
+        if (!Array.isArray(ruleIds) || ruleIds.length === 0) { setError('请至少选择一条规范化规则'); return; }
+        setBusy('preview'); setError(''); setMessage('');
+        try {
+          const result = await request('/quality-preview', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ ruleIds, includeDiff: true, diffLimit: 8 }),
+          });
+          setPreview(result);
+          setShowDiff(false);
+        } catch (err) { setError(err.message || String(err)); }
+        finally { setBusy(''); }
+      };
+      const runApply = async () => {
+        if (!preview || Number(preview.changedDocuments || 0) === 0) return;
+        if (backgroundRunning) { setMessage('已有后台质量任务正在处理，请等待右下角任务完成后继续。'); return; }
+        setBusy('apply'); setError(''); setMessage('');
+        try {
+          if (typeof onApply !== 'function') throw new Error('后台任务入口不可用，请刷新页面后重试');
+          await onApply(ruleIds);
+          setPreview(null);
+        } catch (err) { setError(err.message || String(err)); }
+        finally { if (mounted.current) setBusy(''); }
+      };
+      const runRollback = async () => {
+        if (backgroundRunning) { setMessage('已有后台质量任务正在处理，请等待右下角任务完成后继续。'); return; }
+        setBusy('rollback'); setError(''); setMessage('');
+        try {
+          setPreview(null);
+          if (typeof onRollback !== 'function') throw new Error('后台任务入口不可用，请刷新页面后重试');
+          await onRollback();
+        } catch (err) { setError(err.message || String(err)); }
+        finally { if (mounted.current) setBusy(''); }
+      };
+      const resolvePending = async (item, action) => {
+        setBusy(`pending:${item.id}:${action}`); setError(''); setMessage('');
+        try {
+          const result = await request('/quality-pending', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ id: item.id, action }),
+          });
+          if (result.overview) setQuality(result.overview);
+          if (action === 'discard') setMessage(`已舍弃待审导入《${item.title || item.source}》的记录，未写入知识库。`);
+          else if (action === 'accept') setMessage(`已接受风险并入库《${item.title || item.source}》；写入前仍会应用安全规则，原文未改。`);
+          else setMessage(`已重新抽取并处理《${item.title || item.source}》。`);
+          if (typeof onChanged === 'function') onChanged();
+        } catch (err) { setError(err.message || String(err)); }
+        finally { setBusy(''); }
+      };
+      const safeRules = Array.isArray(quality?.rules) ? quality.rules.filter((rule) => (quality.safeRuleIds || []).includes(rule.id)) : [];
+      const selectedCount = Array.isArray(ruleIds) ? ruleIds.length : 0;
+      const totals = quality?.totals || {};
+      const checks = Array.isArray(quality?.checks) ? quality.checks : [];
+      const failedChecks = checks.filter((check) => !check.ok).length;
+      const groups = Array.isArray(quality?.issueGroups) ? quality.issueGroups.filter((group) => Number(group.documents || 0) > 0 || Number(group.occurrences || 0) > 0) : [];
+      const pending = Array.isArray(quality?.pendingList) ? quality.pendingList : [];
+      const latest = quality?.latestAppliedOperation || null;
+      const previewDocs = Array.isArray(preview?.documents) ? preview.documents : [];
+      return h('div', {
+        className: 'wl-overlay', role: 'presentation',
+        onMouseDown: (event) => { if (event.target === event.currentTarget) onClose(); },
+      }, h('section', { className: 'wl-modal wl-quality', role: 'dialog', 'aria-modal': 'true', 'aria-label': '全库质量账本' },
+        h('header', { className: 'wl-modal-head' },
+          h('div', { className: 'wl-modal-badges' },
+            h('span', { className: 'wl-badge' }, '全库质量账本'),
+            quality?.rulesVersion ? h('span', { className: 'wl-badge neutral' }, `规则 ${quality.rulesVersion}`) : null,
+            failedChecks ? h('span', { className: 'wl-badge' }, `${failedChecks} 项一致性检查未通过`) : (quality ? h('span', { className: 'wl-badge neutral' }, '缓存与索引一致') : null)),
+          h('h2', null, '全库质量账本'),
+          h('button', { type: 'button', className: 'wl-close', 'aria-label': '关闭质量账本', title: '关闭', onClick: onClose }, h(CloseIcon, { size: 16 }))),
+        h('div', { className: 'wl-modal-body' },
+          h('p', { className: 'wl-quality-intro' }, '这里只检查并规范化 Markdown 文本：不改原始 PDF、不改导入清单、不猜公式符号。应用前可预览，应用前会先逐字节备份，应用后可回滚最近一次；所有质量信息都只是文本层面的提示，不代表内容真实或正确。'),
+          backgroundRunning ? h('div', { className: 'wl-msg ok', role: 'status' }, `后台${job.kind === 'rollback' ? '回滚' : '规范化'}正在进行（${qualityProgress(job)}%）：可以关闭本窗口继续浏览、搜索或切换页面，进度见右下角任务卡片。关闭本窗口不会中止任务。`) : null,
+          error ? h('div', { className: 'wl-msg err', role: 'alert' }, `质量操作未完成：${error}`) : null,
+          message ? h('div', { className: 'wl-msg ok', role: 'status' }, message) : null,
+          loading ? h('div', { className: 'wl-quality-empty' }, h('span', { className: 'wl-spin' }), ' 正在读取质量账本…')
+            : !quality ? h('div', { className: 'wl-quality-empty' }, '还没有可用的质量账本。可以点击下方“重新扫描”。')
+              : h(React.Fragment, null,
+                h('div', { className: 'wl-quality-grid' },
+                  h('div', { className: 'wl-quality-tile' }, h('b', null, formatNumber(totals.documents)), h('span', null, '全部文档')),
+                  h('div', { className: 'wl-quality-tile' }, h('b', null, formatNumber(totals.cleanDocuments)), h('span', null, '无提示项')),
+                  h('div', { className: 'wl-quality-tile' }, h('b', null, formatNumber(totals.noticeDocuments)), h('span', null, '仅可自动提示')),
+                  h('div', { className: 'wl-quality-tile' }, h('b', null, formatNumber(totals.reviewDocuments)), h('span', null, '需人工复核')),
+                  h('div', { className: 'wl-quality-tile' }, h('b', null, formatNumber(pending.length || totals.pending || 0)), h('span', null, '待审导入'))),
+                h('div', { className: 'wl-quality-foot-note' }, `账本生成于 ${qualityDate(quality.generatedAt)} · 扫描规则 v${quality.rulesVersion || '—'} · 一致性检查 ${checks.length - failedChecks}/${checks.length} 通过`),
+                pending.length ? h('div', { className: 'wl-quality-section' },
+                  h('h3', null, `待审导入（${pending.length}）`),
+                  h('div', { className: 'wl-quality-pending' }, pending.map((item) => h('div', { className: 'wl-quality-pending-row', key: item.id },
+                    h('strong', null, item.title || item.source || item.id),
+                    h('small', null, `${item.collection || '未指定集合'} · ${item.source || '未知来源'}`),
+                    Array.isArray(item.issues) && item.issues.length ? h('small', null, `原因：${item.issues.map(qualityIssueText).filter(Boolean).join('；')}`) : null,
+                    h('div', { className: 'wl-quality-pending-actions' },
+                      h('button', { type: 'button', className: 'wl-btn primary', disabled: locked, onClick: () => resolvePending(item, 'accept') }, busy === `pending:${item.id}:accept` ? '入库中…' : '接受风险并入库'),
+                      h('button', { type: 'button', className: 'wl-btn ghost', disabled: locked, onClick: () => resolvePending(item, 'retry_ocr') }, busy === `pending:${item.id}:retry_ocr` ? '重试中…' : '重新 OCR'),
+                      h('button', { type: 'button', className: 'wl-btn danger', disabled: locked, onClick: () => resolvePending(item, 'discard') }, busy === `pending:${item.id}:discard` ? '处理中…' : '舍弃')))))) : null,
+                h('div', { className: 'wl-quality-section' },
+                  h('h3', null, '文本质量分布（提示项，不是内容准确性结论）'),
+                  groups.length ? h('div', { className: 'wl-quality-groups' }, groups.map((group) => h('div', { className: 'wl-quality-row', key: group.id },
+                    h('div', { className: 'wl-quality-name' }, group.label || group.id, h('span', { className: 'wl-quality-hint' }, group.hint || ''), h('span', { className: 'wl-quality-hint' }, `严重度：${group.severity === 'review' ? '需人工复核' : '提示'}`)),
+                    h('span', { className: 'wl-quality-num' }, `${formatNumber(group.documents)} 篇 · ${formatNumber(group.occurrences)} 处`)))) : h('div', { className: 'wl-quality-empty' }, '当前没有命中的质量提示项。'),
+                  checks.length ? h('div', { className: 'wl-quality-section' },
+                    h('h3', null, '缓存与索引一致性检查'),
+                    h('div', { className: 'wl-quality-checks' }, checks.map((check) => h('div', { className: 'wl-quality-row', key: check.id },
+                      h('span', { className: 'wl-quality-name' }, check.label || check.id),
+                      h('span', { className: `wl-quality-num ${check.ok ? 'ok' : 'bad'}` }, check.ok ? '通过' : `未通过：期望 ${check.expected ?? '—'}，实际 ${check.actual ?? '—'}`))))) : null),
+                h('div', { className: 'wl-quality-section' },
+                  h('h3', null, '安全规范化（只处理确定性字符问题）'),
+                  safeRules.map((rule) => h('label', { className: 'wl-quality-rule', key: rule.id },
+                    h('input', { type: 'checkbox', checked: Array.isArray(ruleIds) && ruleIds.includes(rule.id), disabled: locked, onChange: (event) => toggleRule(rule.id, event.target.checked) }),
+                    h('div', null, h('strong', null, rule.label || rule.id), h('span', null, rule.description || '')))),
+                  h('div', { className: 'wl-quality-actions' },
+                    h('button', { type: 'button', className: 'wl-btn', disabled: locked || selectedCount === 0, onClick: runPreview, title: '先逐篇预览，不改动任何文件' }, busy === 'preview' ? h('span', { className: 'wl-spin' }) : null, busy === 'preview' ? '正在预览…' : '预览修改'),
+                    h('button', { type: 'button', className: 'wl-btn primary', disabled: locked || !preview || Number(preview.changedDocuments || 0) === 0, onClick: runApply, title: backgroundRunning ? '后台任务运行中，请稍候' : preview ? '备份后在后台应用，不阻塞界面' : '请先预览修改' }, busy === 'apply' ? h('span', { className: 'wl-spin' }) : null, busy === 'apply' ? '正在启动后台任务…' : backgroundRunning ? '后台运行中…' : '应用规范化'),
+                    h('button', { type: 'button', className: 'wl-btn ghost', disabled: locked, onClick: () => reload(true), title: '重新检查全库 Markdown 与缓存/索引' }, busy === 'refresh' ? '扫描中…' : '重新扫描')),
+                  preview ? h('div', { className: 'wl-quality-section wl-quality-preview' },
+                    h('h3', null, `预览：${formatNumber(preview.changedDocuments)} 篇将改动，共 ${formatNumber(preview.totalChanges)} 处`),
+                    h('div', { className: 'wl-quality-foot-note' }, `扫描 ${formatNumber(preview.scannedDocuments)} 篇；预览不写入、不重嵌、不改清单。列出前 ${Math.min(previewDocs.length, 30)} 篇。`),
+                    previewDocs.length ? h('div', { className: 'wl-quality-changes' }, previewDocs.slice(0, 30).map((row) => h('div', { className: 'wl-quality-row', key: row.rel },
+                      h('div', { className: 'wl-quality-name' }, row.rel, h('span', { className: 'wl-quality-hint' }, `${formatNumber(row.totalChanges)} 处修改 · ${(row.applied || []).map((item) => item.label || item.id).join('、')}${row.diff && showDiff && Array.isArray(row.diff.changedLines) ? '' : ''}`),
+                        showDiff && row.diff && Array.isArray(row.diff.changedLines) && row.diff.changedLines.length ? h('div', { className: 'wl-quality-diff' }, row.diff.changedLines.slice(0, 2).map((line) => `L${line.line}\n− ${line.before}\n+ ${line.after}`).join('\n\n')) : null),
+                      h('span', { className: 'wl-quality-num' }, `${formatNumber(row.bytesBefore)} → ${formatNumber(row.bytesAfter)} B`)))) : h('div', { className: 'wl-quality-empty' }, '按当前规则没有需要修改的文档。'),
+                    previewDocs.some((row) => row.diff) ? h('div', { className: 'wl-quality-actions' }, h('button', { type: 'button', className: 'wl-btn ghost', onClick: () => setShowDiff((value) => !value) }, showDiff ? '收起逐行差异' : '展开逐行差异（最多前 8 篇）')) : null,
+                    preview.truncated ? h('p', { className: 'wl-quality-foot-note' }, '改动文档超过 200 篇，界面只列出前 200 篇；应用会处理全部符合规则的文件。') : null) : null,
+                  latest ? h('div', { className: 'wl-quality-section' },
+                    h('h3', null, '最近一次已应用的规范化'),
+                    h('div', { className: 'wl-quality-foot-note', style: { marginBottom: '7px' } }, `操作 ${latest.id} · ${qualityDate(latest.appliedAt || latest.startedAt)} · ${formatNumber(latest.changedDocuments)} 篇${latest.rulesVersion ? ` · 规则 v${latest.rulesVersion}` : ''}`),
+                    h('button', { type: 'button', className: 'wl-btn danger', disabled: locked, onClick: runRollback, title: '把最近一次规范化改动逐字节恢复到应用前，并重嵌和刷新账本' }, busy === 'rollback' ? h('span', { className: 'wl-spin' }) : null, busy === 'rollback' ? '正在启动后台任务…' : backgroundRunning ? '后台运行中…' : '回滚最近一次规范化')) : h('div', { className: 'wl-quality-foot-note', style: { marginTop: '13px' } }, '尚未应用过规范化操作。')))),
+        h('footer', { className: 'wl-modal-foot' },
+          h('span', { className: 'wl-foot-hint' }, '质量账本只描述可观察的文本与索引状态，不判断论文内容对错。'),
+          h('button', { type: 'button', className: 'wl-btn ghost', onClick: onClose }, '关闭'))));
     }
 
     function KnowledgeBrowser() {
@@ -1513,6 +1867,12 @@ window.__ModuleLoader__.load({
       const [importRefreshError, setImportRefreshError] = useState('');
       const [detailsOpen, setDetailsOpen] = useState(false);
       const [classificationOpen, setClassificationOpen] = useState(false);
+      const [qualityOpen, setQualityOpen] = useState(false);
+      const [qualityJob, setQualityJob] = useState(null);
+      const [qualityTaskOpen, setQualityTaskOpen] = useState(false);
+      const [qualityRefresh, setQualityRefresh] = useState('idle');
+      const [qualityRefreshError, setQualityRefreshError] = useState('');
+      const [qualityReloadKey, setQualityReloadKey] = useState(0);
       const [searchMode, setSearchMode] = useState('keyword');
       const [searchResult, setSearchResult] = useState(null);
       const [searching, setSearching] = useState(false);
@@ -1530,6 +1890,9 @@ window.__ModuleLoader__.load({
       const importJobRef = useRef(null);
       const importEpoch = useRef(0);
       const importRefreshJob = useRef('');
+      const qualityJobRef = useRef(null);
+      const qualityEpoch = useRef(0);
+      const qualityRefreshJob = useRef('');
       const mountedRef = useRef(false);
 
       const showToast = useCallback((text) => {
@@ -1722,6 +2085,198 @@ window.__ModuleLoader__.load({
         setImportOpen(false);
       }, [adoptImportJob]);
 
+      const adoptQualityJob = useCallback((next) => {
+        qualityJobRef.current = next;
+        setQualityJob(next);
+      }, []);
+      const dismissQualityTask = useCallback((job) => {
+        if (job) writeImportMarker(QUALITY_DISMISSED_KEY, job.id);
+        writeImportMarker(QUALITY_ACTIVE_KEY, '');
+        qualityJobRef.current = null;
+        setQualityJob(null);
+        setQualityTaskOpen(false);
+        setQualityRefresh('idle'); setQualityRefreshError('');
+      }, []);
+
+      // A normalization/rollback task keeps running on the server even if the
+      // user closes the panel, switches pages or reloads this window. Reattach
+      // to the current job and restore its dock card without blocking the page.
+      useEffect(() => {
+        let live = true;
+        let timer = null;
+        let attempt = 0;
+        const epoch = ++qualityEpoch.current;
+        const delays = [0, 400, 900, 1800, 3000, 5000];
+        const interrupted = (activeId, job = null) => ({
+          id: `interrupted:${activeId}`,
+          kind: job?.kind === 'rollback' ? 'rollback' : 'apply',
+          status: 'interrupted', phase: 'interrupted', progress: 0,
+          message: '后台质量任务状态已丢失，无法确认这次处理的结果。',
+          error: 'DSH 服务可能已重启，或任务在页面离开期间结束。请打开质量账本查看当前一致性；这次操作不会自动重试。',
+        });
+        const recover = async () => {
+          try {
+            const result = await request('/quality-current');
+            if (!live || epoch !== qualityEpoch.current) return;
+            const job = result?.job;
+            if (job) {
+              if (job.status === 'running') {
+                writeImportMarker(QUALITY_ACTIVE_KEY, job.id);
+                adoptQualityJob(job); setQualityTaskOpen(false);
+              } else if (readImportMarker(QUALITY_DISMISSED_KEY) !== job.id && readImportMarker(QUALITY_DISMISSED_KEY) !== `interrupted:${job.id}`) {
+                writeImportMarker(QUALITY_ACTIVE_KEY, '');
+                adoptQualityJob(job); setQualityTaskOpen(true);
+              } else {
+                attempt += 1;
+                if (attempt < delays.length) timer = setTimeout(recover, delays[attempt] - delays[attempt - 1]);
+              }
+              return;
+            }
+            const activeId = readImportMarker(QUALITY_ACTIVE_KEY);
+            if (activeId) {
+              const pendingAt = activeId.startsWith('pending:') ? Number(activeId.slice('pending:'.length)) : NaN;
+              if (Number.isFinite(pendingAt) && Date.now() - pendingAt < 15000) {
+                attempt += 1;
+                if (attempt < delays.length) { timer = setTimeout(recover, delays[attempt] - delays[attempt - 1]); return; }
+              }
+              writeImportMarker(QUALITY_ACTIVE_KEY, '');
+              adoptQualityJob(interrupted(activeId)); setQualityTaskOpen(true);
+              return;
+            }
+            attempt += 1;
+            if (attempt < delays.length) timer = setTimeout(recover, delays[attempt] - delays[attempt - 1]);
+          } catch {
+            if (!live || epoch !== qualityEpoch.current) return;
+            attempt += 1;
+            if (attempt < delays.length) timer = setTimeout(recover, delays[attempt] - delays[attempt - 1]);
+          }
+        };
+        timer = setTimeout(recover, 0);
+        return () => { live = false; if (timer) clearTimeout(timer); qualityEpoch.current += 1; };
+      }, [adoptQualityJob]);
+
+      // Poll only updates the job card; the reader can search, filter and close
+      // the quality panel while the server is still working.
+      useEffect(() => {
+        const job = qualityJob;
+        if (!job || job.status !== 'running' || !job.id || String(job.id).startsWith('interrupted:')) return undefined;
+        let live = true;
+        let timer = null;
+        const tick = async () => {
+          try {
+            const next = await request(`/quality-status?id=${encodeURIComponent(job.id)}`);
+            if (!live) return;
+            adoptQualityJob(next);
+            if (next.status === 'running') {
+              writeImportMarker(QUALITY_ACTIVE_KEY, next.id);
+              timer = setTimeout(tick, 800);
+            } else {
+              writeImportMarker(QUALITY_ACTIVE_KEY, '');
+            }
+          } catch (err) {
+            if (!live) return;
+            if (err?.status === 404) {
+              writeImportMarker(QUALITY_ACTIVE_KEY, '');
+              adoptQualityJob({
+                id: `interrupted:${job.id}`, kind: job.kind, status: 'interrupted', phase: 'interrupted', progress: 0,
+                message: '后台质量任务状态已丢失，无法确认这次处理的结果。',
+                error: 'DSH 服务可能已重启，或任务在页面离开期间结束。请打开质量账本查看当前一致性；这次操作不会自动重试。',
+              });
+              setQualityTaskOpen(true);
+              return;
+            }
+            timer = setTimeout(tick, 1500);
+          }
+        };
+        timer = setTimeout(tick, 500);
+        return () => { live = false; if (timer) clearTimeout(timer); };
+      }, [qualityJob?.id, qualityJob?.status, adoptQualityJob]);
+
+      const refreshAfterQuality = useCallback(async (job) => {
+        if (!job || job.status === 'running' || !job.id) return;
+        if (String(job.id).startsWith('interrupted:') && !job.kind) return;
+        if (qualityRefreshJob.current === job.id) return;
+        qualityRefreshJob.current = job.id;
+        setQualityRefresh('refreshing'); setQualityRefreshError('');
+        try {
+          const overview = await request('/refresh', { method: 'POST' });
+          if (qualityRefreshJob.current !== job.id) return;
+          if (!mountedRef.current) return;
+          setData(overview);
+          setQualityReloadKey((value) => value + 1);
+          setQualityRefresh('done');
+        } catch (err) {
+          if (qualityRefreshJob.current !== job.id) return;
+          qualityRefreshJob.current = '';
+          if (!mountedRef.current) return;
+          setQualityRefresh('error'); setQualityRefreshError(err?.message || String(err));
+        }
+      }, []);
+
+      // A finished (or failed) task updates the catalogue and refreshes an open
+      // quality panel once; it never cancels a search or moves reader controls.
+      useEffect(() => {
+        if (!qualityJob || qualityJob.status === 'running') return;
+        refreshAfterQuality(qualityJob);
+      }, [qualityJob?.id, qualityJob?.status, refreshAfterQuality]);
+
+      const beginQualityTask = useCallback(async (kind, payload = {}) => {
+        if (qualityJobRef.current?.status === 'running') {
+          setQualityTaskOpen(true);
+          throw new Error('已有后台质量任务正在处理，请先等待右下角任务完成后继续。');
+        }
+        qualityEpoch.current += 1;
+        const pendingId = `pending:${Date.now()}`;
+        writeImportMarker(QUALITY_ACTIVE_KEY, pendingId);
+        let started;
+        try {
+          started = await request(kind === 'rollback' ? '/quality-rollback' : '/quality-apply', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(kind === 'rollback' ? {} : { ruleIds: payload.ruleIds || [] }),
+            timeoutMs: 20000,
+          });
+        } catch (err) {
+          if (err?.status === 409) {
+            try {
+              const result = await request('/quality-current');
+              if (result?.job?.id) {
+                const attached = result.job;
+                writeImportMarker(QUALITY_DISMISSED_KEY, '');
+                writeImportMarker(QUALITY_ACTIVE_KEY, attached.status === 'running' ? attached.id : '');
+                qualityRefreshJob.current = '';
+                adoptQualityJob(attached); setQualityTaskOpen(true);
+                setQualityRefresh('idle'); setQualityRefreshError(''); setQualityOpen(false);
+                return;
+              }
+            } catch { /* surface the original conflict below */ }
+          }
+          if (readImportMarker(QUALITY_ACTIVE_KEY) === pendingId) writeImportMarker(QUALITY_ACTIVE_KEY, '');
+          throw err;
+        }
+        qualityRefreshJob.current = '';
+        writeImportMarker(QUALITY_ACTIVE_KEY, started.id);
+        writeImportMarker(QUALITY_DISMISSED_KEY, '');
+        adoptQualityJob(started);
+        setQualityTaskOpen(true);
+        setQualityRefresh('idle'); setQualityRefreshError('');
+        setQualityOpen(false);
+      }, [adoptQualityJob]);
+
+      const closeQualityTask = () => {
+        if (!qualityJob) { setQualityTaskOpen(false); return; }
+        if (qualityJob.status === 'running') { setQualityTaskOpen(false); return; }
+        dismissQualityTask(qualityJob);
+      };
+      const retryQualityRefresh = () => {
+        if (!qualityJob || qualityJob.status === 'running' || qualityRefresh === 'refreshing') return;
+        qualityRefreshJob.current = '';
+        refreshAfterQuality(qualityJob);
+      };
+      const viewQuality = (job = qualityJob) => {
+        if (job && job.status !== 'running') dismissQualityTask(job);
+        setQualityOpen(true);
+      };
+
       const closeImportTask = () => {
         if (!importJob) { setTaskOpen(false); return; }
         if (importJob.state === 'running') { setTaskOpen(false); return; }
@@ -1793,7 +2348,7 @@ window.__ModuleLoader__.load({
           setData(result);
           if (result?.metadata) setMetadataState(result.metadata);
           if (result?.autoClassification) setAutoClassificationState(result.autoClassification);
-          if (result?.preferences?.view === 'card' || result?.preferences?.view === 'list') setView(result.preferences.view);
+          if (['card', 'list', 'minimal'].includes(result?.preferences?.view)) setView(result.preferences.view);
         }
         catch (err) { setError(err.message || String(err)); }
       }, []);
@@ -2136,15 +2691,22 @@ window.__ModuleLoader__.load({
         onToggle: () => setTaskOpen((value) => !value), onCollapse: () => setTaskOpen(false), onDismiss: closeImportTask,
         onView: viewImported, onRetry: retryImportRefresh,
       });
+      const renderQualityDock = () => h(QualityTaskDock, {
+        job: qualityJob, open: qualityTaskOpen, refresh: qualityRefresh, refreshError: qualityRefreshError,
+        onToggle: () => setQualityTaskOpen((value) => !value), onCollapse: () => setQualityTaskOpen(false), onDismiss: closeQualityTask,
+        onView: viewQuality, onRetry: retryQualityRefresh,
+      });
+      const renderTaskDocks = () => (importJob || qualityJob)
+        ? h('div', { className: 'wl-taskstack' }, renderImportDock(), renderQualityDock()) : null;
       if (error) return h(React.Fragment, null, h('div', { className: 'wl-root' }, h('div', { className: 'wl-shell' },
         h('div', { className: 'wl-runtime wl-runtime-top', role: 'status', 'aria-live': 'polite', 'aria-label': '本地 AI 运行状态' },
           h(RuntimeStatus, { error })),
         h('div', { className: 'wl-errorbox' }, h('h2', null, '知识库暂时无法加载'), h('p', null, error),
-          h('button', { type: 'button', className: 'wl-btn primary', onClick: load }, '重试')))), renderImportDock());
+          h('button', { type: 'button', className: 'wl-btn primary', onClick: load }, '重试')))), renderTaskDocks());
       if (!data) return h(React.Fragment, null, h('div', { className: 'wl-root' }, h('div', { className: 'wl-shell' },
         h('div', { className: 'wl-runtime wl-runtime-top', role: 'status', 'aria-live': 'polite', 'aria-label': '本地 AI 运行状态' },
           h(RuntimeStatus, { loading: true })),
-        h('div', { className: 'wl-status-page' }, h('span', { className: 'wl-spin', style: { width: 20, height: 20 } }), '正在打开工作区知识库…'))), renderImportDock());
+        h('div', { className: 'wl-status-page' }, h('span', { className: 'wl-spin', style: { width: 20, height: 20 } }), '正在打开工作区知识库…'))), renderTaskDocks());
 
       const statCards = [
         { label: '知识文档', value: formatNumber(totals.documents), note: `${totals.collections || 0} 个集合 · ${formatBytes(totals.bytes)}` },
@@ -2216,22 +2778,35 @@ window.__ModuleLoader__.load({
               h('p', { className: 'wl-hero-sub' }, '在一个安静的地方，检索、浏览并打开你沉淀下来的文献、手册与研究资料。')),
             h('div', { className: 'wl-hero-actions' },
               h('button', {
-                type: 'button', className: 'wl-btn primary wl-refresh',
+                type: 'button', className: 'wl-btn primary wl-refresh wl-hero-action',
                 onClick: () => { if (importJob?.state === 'running') setTaskOpen(true); else setImportOpen(true); },
                 title: importJob?.state === 'running' ? '后台导入正在进行，点击展开任务卡片' : '从本地文件或文件夹新增知识',
               },
-                h(PlusIcon, { size: 15 }), '新增知识'),
+                h('span', { className: 'wl-action-icon', 'aria-hidden': 'true' }, h(PlusIcon, { size: 15 })),
+                h('span', { className: 'wl-action-label' }, '新增知识')),
               h('button', {
-                type: 'button', className: 'wl-btn ghost wl-classification-manage',
+                type: 'button', className: 'wl-btn ghost wl-classification-manage wl-hero-action',
                 title: '新建、改名、删除或合并文献分类；归类只写知识库覆盖层，不改原始文件和磁盘目录',
                 onClick: () => setClassificationOpen(true),
-              }, h(FolderIcon, { size: 15 }), '分类管理'),
+              },
+                h('span', { className: 'wl-action-icon', 'aria-hidden': 'true' }, h(FolderIcon, { size: 15 })),
+                h('span', { className: 'wl-action-label' }, '分类管理')),
               h('button', {
-                type: 'button', className: 'wl-btn ghost wl-detailstoggle', 'aria-label': '知识详情',
+                type: 'button', className: 'wl-btn ghost wl-quality-open wl-hero-action',
+                title: '查看全库质量账本：只检查和规范化 Markdown 文本，不动原始 PDF；应用前可预览，应用后可回滚',
+                onClick: () => setQualityOpen(true),
+              },
+                h('span', { className: 'wl-action-icon', 'aria-hidden': 'true' }, h(CheckIcon, { size: 15 })),
+                h('span', { className: 'wl-action-label' }, '质量账本'),
+                Number(data?.quality?.pending || 0) > 0 ? h('span', { className: 'wl-quality-count' }, formatNumber(data.quality.pending)) : null),
+              h('button', {
+                type: 'button', className: 'wl-btn ghost wl-detailstoggle wl-hero-action', 'aria-label': '知识详情',
                 'aria-expanded': detailsOpen, 'aria-controls': 'wl-knowledge-details',
                 title: detailsOpen ? '隐藏知识详情卡片' : '展开知识详情卡片',
                 onClick: () => setDetailsOpen((open) => !open),
-              }, h(InfoIcon, { size: 15 }), '知识详情', h(ChevronDownIcon, { size: 14, className: 'wl-details-chevron' })))),
+              },
+                h('span', { className: 'wl-action-icon', 'aria-hidden': 'true' }, h(InfoIcon, { size: 15 })),
+                h('span', { className: 'wl-action-label' }, '知识详情')))),
           h('div', { className: 'wl-runtime', role: 'status', 'aria-live': 'polite', 'aria-label': '本地 AI 运行状态' },
             h(RuntimeStatus, { runtime, loading: reloading }),
             h('span', { className: 'wl-runtime-pill', title: `目录生成于 ${data.generatedAt || ''}` }, h(CheckIcon, { size: 12 }), `${formatNumber(totals.withSource)} 篇可打开原始文件`))),
@@ -2297,7 +2872,12 @@ window.__ModuleLoader__.load({
                 type: 'button', className: `wl-layoutbtn${view === 'list' ? ' active' : ''}`,
                 'aria-pressed': view === 'list', title: '列表视图', 'aria-label': '列表视图',
                 disabled: viewSaving, onClick: () => changeView('list'),
-              }, h(ListViewIcon, { size: 14 }), h('span', null, '列表'))))),
+              }, h(ListViewIcon, { size: 14 }), h('span', null, '列表')),
+              h('button', {
+                type: 'button', className: `wl-layoutbtn${view === 'minimal' ? ' active' : ''}`,
+                'aria-pressed': view === 'minimal', title: '极简视图', 'aria-label': '极简视图',
+                disabled: viewSaving, onClick: () => changeView('minimal'),
+              }, h(MinimalViewIcon, { size: 14 }), h('span', null, '极简'))))),
         searchResult && searchResult.warning ? h('div', { className: 'wl-searchwarning', role: 'status' },
           h('strong', null, '检索提示'), h('span', null, searchResult.warning)) : null,
         isRemoteMode && !searchResult ? (
@@ -2312,8 +2892,8 @@ window.__ModuleLoader__.load({
                   h('p', null, searchMode === 'semantic'
                     ? '输入自然语言问题后按回车或点击搜索。语义检索会在当前集合、标签与格式范围内按语义相似度返回最相关的文档。'
                     : '输入关键词或自然语言问题后按回车或点击搜索。混合检索融合全文关键词、语义相似度与重排结果。')))
-        ) : shown.length ? (view === 'list' ? h('div', { className: 'wl-list', 'aria-label': '知识文档列表' }, shown.map((doc) => h(ListRow, {
-          key: doc.id, doc, openingId, terms: highlightTerms, onOpen: setSelectedId, onOpenSource: openFromCard, onTag: browseByTag, onCollection: browseByCollection,
+        ) : shown.length ? (view === 'list' || view === 'minimal' ? h('div', { className: view === 'minimal' ? 'wl-list wl-list-minimal' : 'wl-list', 'aria-label': view === 'minimal' ? '极简文档列表' : '知识文档列表' }, shown.map((doc) => h(ListRow, {
+          key: doc.id, doc, openingId, terms: highlightTerms, onOpen: setSelectedId, onOpenSource: openFromCard, onTag: browseByTag, onCollection: browseByCollection, minimal: view === 'minimal',
         }))) : h('div', { className: 'wl-grid' }, shown.map((doc) => h('article', {
           key: doc.id, className: 'wl-card', tabIndex: 0, role: 'button', 'aria-label': `查看文档详情：${doc.title}`,
           onClick: () => setSelectedId(doc.id),
@@ -2364,8 +2944,12 @@ window.__ModuleLoader__.load({
         classificationOpen ? h(ClassificationManager, {
           data, onClose: () => setClassificationOpen(false), onChanged: applyMetadataOverview,
         }) : null,
+        qualityOpen ? h(QualityPanel, {
+          onClose: () => setQualityOpen(false), job: qualityJob, reloadKey: qualityReloadKey,
+          onApply: (ruleIds) => beginQualityTask('apply', { ruleIds }), onRollback: () => beginQualityTask('rollback', {}),
+        }) : null,
         importOpen ? h(ImportDialog, { collections: collectionTabs, onClose: () => setImportOpen(false), onStart: beginImport }) : null,
-        renderImportDock(),
+        renderTaskDocks(),
         toast ? h('div', { className: 'wl-toast', role: 'status' }, toast) : null));
     }
 
@@ -2373,7 +2957,7 @@ window.__ModuleLoader__.load({
     return {
       name: 'dsh-workspace-library',
       inject: ['slots'],
-      __test: { runtimePills, applyRuntimeHeartbeat, queryHighlightTerms, highlightSegments, renderHighlightedText, matchKindForDoc, importSummaryParts, importOutcome, importProgress, ImportTaskDock },
+      __test: { runtimePills, applyRuntimeHeartbeat, queryHighlightTerms, highlightSegments, renderHighlightedText, matchKindForDoc, importSummaryParts, importOutcome, importProgress, ImportTaskDock, QualityTaskDock },
       apply(ctx) {
         ensureStyle();
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({

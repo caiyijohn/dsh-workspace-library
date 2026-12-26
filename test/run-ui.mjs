@@ -91,6 +91,8 @@ function createHarness(initialOverview, routes = {}) {
       if (entry.path === '/leave') return jsonResponse(200, { ok: true });
       if (entry.path === '/import-current') return jsonResponse(200, { job: null });
       if (entry.path === '/import-status') return jsonResponse(404, { error: '任务不存在' });
+      if (entry.path === '/quality-current') return jsonResponse(200, { job: null });
+      if (entry.path === '/quality-status') return jsonResponse(404, { error: '任务不存在' });
       throw new Error(`unexpected mock request: ${entry.method} ${entry.path}`);
     }
     return handler;
@@ -243,6 +245,7 @@ function createHarness(initialOverview, routes = {}) {
     await settle();
   };
   rt.advance = advance; rt.waitFor = waitFor;
+  rt.fireKey = (key) => { const handler = listeners.get('keydown'); if (handler) handler({ key, preventDefault() {}, stopPropagation() {} }); };
   Object.defineProperty(rt, 'tree', { get() { return rootInstance?.rendered; } });
   return rt;
 }
@@ -330,6 +333,11 @@ await check('background import closes the dialog on acceptance, survives remount
     assert.ok(!byClass(rt.tree, 'wl-overlay'), 'no blocking overlay while the job runs');
     assert.ok(textOf(byClass(rt.tree, 'wl-taskpill')).includes('后台处理中'));
     assert.equal(byClass(rt.tree, 'wl-task-pill-chevron').props.style.transform, 'rotate(0deg)', 'expanded bottom dock points down to collapse');
+    const importDock = byClass(rt.tree, 'wl-taskdock');
+    const importPill = byClass(rt.tree, 'wl-taskpill');
+    const importPanel = byClass(rt.tree, 'wl-taskpanel');
+    assert.ok(importDock.children.includes(importPill) && importDock.children.includes(importPanel), 'the expanded import panel is a sibling of the pill, not nested inside its button');
+    assert.ok(!walk(importPill).includes(importPanel), 'the expanded task panel is never a descendant of the pill button');
 
     // The reader can keep searching while processing is underway.
     searchInput(rt.tree).props.onChange({ target: { value: 'Blueberry garden' } });
@@ -1412,6 +1420,638 @@ await check('automatic classification progress polls to completion without clear
     assert.equal(byClass(retry.tree, 'wl-autobanner'), undefined, 'the success banner is removed after a retry succeeds');
     assert.equal(retry.error, null);
   } finally { await retry.unmount(); }
+});
+
+await check('quality ledger runs apply and rollback in a non-blocking background dock and keeps reader state', async () => {
+  const rules = [
+    { id: 'control_chars', label: '移除 C0/C1 控制字符', description: '删除不可见控制码' },
+    { id: 'zero_width', label: '移除零宽与软连字符', description: '删除零宽等不可见字符' },
+    { id: 'template_pua', label: '移除模板装饰 PUA', description: '只删除已确认的模板字符' },
+    { id: 'cjk_spaces', label: '清理中文之间的多余空格', description: '跳过代码围栏' },
+    { id: 'crlf', label: '统一换行为 LF', description: '保留行尾两空格' },
+  ];
+  const safeRuleIds = rules.map((rule) => rule.id);
+  const makeQuality = (overrides = {}) => ({
+    generatedAt: '2026-12-26T15:20:00.000Z', rulesVersion: 'quality-rules-1.0', rules, safeRuleIds,
+    totals: { documents: 30, cleanDocuments: 24, noticeDocuments: 4, reviewDocuments: 2, pending: 1 },
+    checks: [
+      { id: 'documents', label: 'Markdown 文档数', ok: true, expected: 30, actual: 30 },
+      { id: 'bytes', label: 'Markdown 字节数', ok: true, expected: 1000, actual: 1000 },
+    ],
+    issueGroups: [
+      { id: 'cjk_spaces', label: '中文之间多余空格', hint: '提示项', severity: 'notice', documents: 3, occurrences: 7 },
+      { id: 'private_use', label: '私有区字符', hint: '需要核对', severity: 'review', documents: 2, occurrences: 12 },
+    ],
+    pendingList: [{
+      id: 'pending-1', source: 'D:\\\\待审\\\\bad.txt', collection: '测试集合', title: '待审样本文档',
+      issues: [{ code: 'private_use', severity: 'high', title: '公式/符号区存在大量私有区字符', count: 60 }],
+    }],
+    latestAppliedOperation: null, operations: [],
+    ...overrides,
+  });
+  const q1 = makeQuality();
+  const q2 = makeQuality({ totals: { documents: 30, cleanDocuments: 23, noticeDocuments: 5, reviewDocuments: 2, pending: 0 }, pendingList: [] });
+  const q3 = makeQuality({
+    totals: { documents: 30, cleanDocuments: 24, noticeDocuments: 5, reviewDocuments: 1, pending: 0 }, pendingList: [],
+    latestAppliedOperation: { id: 'op-quality-1', appliedAt: '2026-12-26T15:21:00.000Z', changedDocuments: 1, rulesVersion: 'quality-rules-1.0' },
+  });
+  const q4 = makeQuality({ totals: q3.totals, pendingList: [], latestAppliedOperation: null });
+  const preview = {
+    ruleIds: safeRuleIds, scannedDocuments: 30, changedDocuments: 1, totalChanges: 2, countsByRule: { cjk_spaces: 2 },
+    documents: [{
+      rel: '文献/alpha.md', totalChanges: 2, bytesBefore: 40, bytesAfter: 38,
+      applied: [{ id: 'cjk_spaces', label: '清理中文之间的多余空格', count: 2 }],
+      diff: { changedLines: [{ line: 3, before: '中文 空格 示例', after: '中文空格示例' }], totalChangedLines: 1, truncated: false },
+    }],
+    truncated: false,
+  };
+  let quality = q1;
+  const pendingCalls = [];
+  const previewCalls = [];
+  const applyCalls = [];
+  const rollbackBodies = [];
+  const refreshCalls = [];
+  const applyJobId = 'job-quality-apply-1';
+  const rollbackJobId = 'job-quality-rollback-1';
+  const makeJob = (id, kind, overrides = {}) => ({
+    id, kind, status: 'running', phase: kind === 'rollback' ? 'restoring' : 'writing',
+    progress: 10, total: 30, processed: 3, changedDocuments: 0, restoredDocuments: 0,
+    operationId: null, message: '', warnings: [], ...overrides,
+  });
+  const startApplyJob = makeJob(applyJobId, 'apply', { message: '正在写入规范化结果' });
+  const progressApplyOne = { ...startApplyJob, progress: 40, processed: 12 };
+  const progressApplyTwo = { ...startApplyJob, progress: 70, processed: 21 };
+  const doneApplyJob = {
+    ...startApplyJob, status: 'done', phase: 'done', progress: 100, processed: 30,
+    changedDocuments: 1, operationId: 'op-quality-1', message: '规范化完成：1 篇文档已更新',
+  };
+  const startRollbackJob = makeJob(rollbackJobId, 'rollback', { progress: 35, processed: 10, operationId: 'op-quality-1', message: '正在恢复备份文档' });
+  const progressRollbackOne = { ...startRollbackJob, phase: 'embedding', progress: 55, processed: 16, message: '正在更新语义索引' };
+  const doneRollbackJob = {
+    ...startRollbackJob, status: 'done', phase: 'done', progress: 100, processed: 30,
+    restoredDocuments: 1, message: '回滚完成：1 篇文档已恢复',
+  };
+  let applyPolls = 0;
+  let rollbackPolls = 0;
+  const base = { ...overview('base', [{ ...oldDoc }, { ...newDoc }]), quality: { pending: 1 } };
+  const refreshed = overview('after-quality', [{ ...oldDoc }, { ...newDoc }]);
+  const routes = {
+    '/quality': () => jsonResponse(200, quality),
+    '/quality-preview': (entry) => { previewCalls.push(entry.body); return jsonResponse(200, { ...preview, ruleIds: entry.body.ruleIds }); },
+    '/quality-pending': (entry) => {
+      pendingCalls.push(entry.body); quality = q2;
+      return jsonResponse(200, { pendingId: entry.body.id, discarded: false, overview: q2 });
+    },
+    '/quality-apply': (entry) => {
+      applyCalls.push(entry.body); quality = q3;
+      return jsonResponse(200, startApplyJob);
+    },
+    '/quality-rollback': (entry) => {
+      rollbackBodies.push(entry.body); quality = q4;
+      return jsonResponse(200, startRollbackJob);
+    },
+    '/quality-status': (entry) => {
+      const id = new URLSearchParams(entry.query).get('id');
+      if (id === applyJobId) {
+        applyPolls += 1;
+        return jsonResponse(200, applyPolls === 1 ? progressApplyOne : applyPolls === 2 ? progressApplyTwo : doneApplyJob);
+      }
+      if (id === rollbackJobId) {
+        rollbackPolls += 1;
+        return jsonResponse(200, rollbackPolls === 1 ? progressRollbackOne : doneRollbackJob);
+      }
+      return jsonResponse(404, { error: '任务不存在' });
+    },
+    '/refresh': () => { refreshCalls.push(1); return jsonResponse(200, refreshed); },
+  };
+  const rt = createHarness(base, routes);
+  const panel = () => byClass(rt.tree, 'wl-quality');
+  const dock = () => byClass(rt.tree, 'wl-taskdock');
+  const btn = (label) => button(panel(), label);
+  try {
+    await rt.mount();
+    await rt.waitFor(() => searchInput(rt.tree), 'initial catalogue');
+    await rt.waitFor(() => walk(rt.tree).some((node) => node.type === 'button' && textOf(node).includes('质量账本')), 'quality trigger');
+    const trigger = walk(rt.tree).find((node) => node.type === 'button' && textOf(node).includes('质量账本'));
+    assert.ok(textOf(trigger).includes('1'), 'the hero button shows the pending-import count');
+    trigger.props.onClick();
+    await rt.waitFor(() => panel() && textOf(panel()).includes('待审导入（1）'), 'quality panel with pending import');
+    assert.ok(textOf(panel()).includes('规则 quality-rules-1.0'));
+    assert.ok(textOf(panel()).includes('一致性检查 2/2 通过'));
+    assert.ok(textOf(panel()).includes('中文之间多余空格'));
+    assert.ok(textOf(panel()).includes('3 篇 · 7 处'));
+    assert.ok(textOf(panel()).includes('公式/符号区存在大量私有区字符'), 'pending reasons prefer the human-readable issue title');
+    assert.ok(!textOf(panel()).includes('原因：private_use'));
+    const ruleInputs = walk(panel()).filter((node) => node.type === 'input' && node.props && node.props.type === 'checkbox');
+    assert.equal(ruleInputs.length, 5);
+    assert.ok(ruleInputs.every((input) => input.props.checked === true), 'safe rules are selected by default');
+    assert.equal(btn('应用规范化').props.disabled, true, 'apply is disabled until a preview exists');
+    assert.equal(btn('回滚最近一次规范化'), undefined);
+
+    btn('接受风险并入库').props.onClick();
+    await rt.waitFor(() => textOf(panel()).includes('已接受风险并入库《待审样本文档》'), 'pending accept confirmation');
+    assert.deepEqual(pendingCalls, [{ id: 'pending-1', action: 'accept' }]);
+    assert.ok(!textOf(panel()).includes('待审导入（'), 'the pending section disappears after it is resolved');
+
+    btn('预览修改').props.onClick();
+    await rt.waitFor(() => textOf(panel()).includes('预览：1 篇将改动，共 2 处'), 'preview summary');
+    assert.deepEqual(previewCalls.at(-1), { ruleIds: safeRuleIds, includeDiff: true, diffLimit: 8 });
+    assert.ok(textOf(panel()).includes('文献/alpha.md'));
+    assert.equal(btn('应用规范化').props.disabled, false);
+    btn('展开逐行差异（最多前 8 篇）').props.onClick();
+    await rt.waitFor(() => textOf(panel()).includes('− 中文 空格 示例') && textOf(panel()).includes('+ 中文空格示例'), 'expanded line diff');
+
+    const crlfLabel = allByClass(panel(), 'wl-quality-rule').find((node) => textOf(node).includes('统一换行为 LF'));
+    const crlfInput = walk(crlfLabel).find((node) => node.type === 'input');
+    crlfInput.props.onChange({ target: { checked: false } });
+    await rt.waitFor(() => !textOf(panel()).includes('预览：1 篇将改动'), 'preview cleared after rule toggle');
+    assert.equal(btn('应用规范化').props.disabled, true, 'changing rules invalidates the old preview');
+    btn('预览修改').props.onClick();
+    await rt.waitFor(() => textOf(panel()).includes('预览：1 篇将改动，共 2 处'), 'second preview after rule toggle');
+    assert.deepEqual(previewCalls.at(-1).ruleIds, ['control_chars', 'zero_width', 'template_pua', 'cjk_spaces']);
+
+    // Apply returns a running job immediately. The modal closes and the page
+    // stays usable while the polled task advances in the bottom-right dock.
+    btn('应用规范化').props.onClick();
+    await rt.waitFor(() => !panel() && dock(), 'quality modal closes and background dock opens');
+    assert.equal(byClass(rt.tree, 'wl-overlay'), undefined, 'no modal overlay remains while applying');
+    assert.deepEqual(applyCalls, [{ ruleIds: ['control_chars', 'zero_width', 'template_pua', 'cjk_spaces'] }]);
+    assert.equal(rt.storage.get('dsh-workspace-library.quality.active'), applyJobId);
+    assert.ok(textOf(dock()).includes('后台处理中 · 正在写入规范化结果'));
+    assert.ok(textOf(byClass(rt.tree, 'wl-taskpill')).includes('后台规范化中 · 3/30'));
+    assert.ok(textOf(dock()).includes('10%'));
+    assert.ok(textOf(dock()).includes('已处理 3 / 30 篇'));
+
+    searchInput(rt.tree).props.onChange({ target: { value: 'Blueberry' } });
+    await rt.advance(10);
+    assert.equal(searchInput(rt.tree).props.value, 'Blueberry', 'search remains usable while the quality task runs');
+    assert.ok(textOf(rt.tree).includes('Blueberry garden notes'));
+    assert.ok(!textOf(rt.tree).includes('Orchard notes'));
+
+    await rt.advance(500);
+    await rt.waitFor(() => textOf(byClass(rt.tree, 'wl-taskpill')).includes('12/30'), 'first quality progress poll');
+    assert.ok(textOf(dock()).includes('40%'));
+
+    await rt.advance(800);
+    await rt.waitFor(() => textOf(byClass(rt.tree, 'wl-taskpill')).includes('21/30'), 'second quality progress poll');
+    assert.ok(textOf(dock()).includes('70%'));
+
+    button(dock(), '收起').props.onClick();
+    await rt.advance(1);
+    assert.equal(byClass(rt.tree, 'wl-taskpanel'), undefined, 'running dock can be collapsed');
+    assert.ok(byClass(rt.tree, 'wl-taskpill'));
+    assert.equal(rt.storage.get('dsh-workspace-library.quality.active'), applyJobId, 'collapsing the dock does not cancel the task');
+
+    await rt.advance(800);
+    await rt.waitFor(() => textOf(byClass(rt.tree, 'wl-taskpill')).includes('后台规范化完成 · 1 篇'), 'completed quality pill after refresh');
+    assert.ok(refreshCalls.length === 1, 'a completed quality task refreshes the catalogue once');
+    assert.equal(byClass(rt.tree, 'wl-taskpanel'), undefined, 'completion does not pop the collapsed card open');
+    assert.equal(rt.storage.get('dsh-workspace-library.quality.active'), undefined);
+    assert.equal(searchInput(rt.tree).props.value, 'Blueberry', 'completion refresh keeps the reader query');
+    assert.ok(!textOf(rt.tree).includes('Orchard notes'), 'the active filter still applies after refresh');
+
+    byClass(rt.tree, 'wl-taskpill').props.onClick();
+    await rt.waitFor(() => textOf(dock()).includes('已应用规范化，1 篇文档有改动'), 'completed quality dock');
+    assert.ok(textOf(dock()).includes('操作编号 op-quality-1'));
+    assert.equal(byClass(rt.tree, 'wl-task-pill-chevron').props.style.transform, 'rotate(0deg)');
+    searchInput(rt.tree).props.onChange({ target: { value: '' } });
+    await rt.advance(10);
+    assert.ok(textOf(rt.tree).includes('Orchard notes'));
+
+    button(dock(), '查看质量账本').props.onClick();
+    await rt.waitFor(() => panel() && textOf(panel()).includes('最近一次已应用的规范化'), 'quality panel after background completion');
+    assert.ok(textOf(panel()).includes('操作 op-quality-1'));
+    assert.equal(dock(), undefined, 'the completed dock hands off to the quality ledger');
+    assert.equal(btn('回滚最近一次规范化').props.disabled, false);
+
+    btn('回滚最近一次规范化').props.onClick();
+    await rt.waitFor(() => !panel() && dock(), 'rollback dock opens and quality modal closes');
+    assert.deepEqual(rollbackBodies, [{}]);
+    assert.ok(textOf(dock()).includes('后台处理中 · 正在恢复备份文档'));
+    assert.ok(textOf(byClass(rt.tree, 'wl-taskpill')).includes('后台回滚中 · 10/30'));
+    assert.ok(textOf(dock()).includes('35%'));
+
+    await rt.advance(500);
+    await rt.waitFor(() => textOf(byClass(rt.tree, 'wl-taskpill')).includes('16/30'), 'rollback progress poll');
+    assert.ok(textOf(dock()).includes('正在更新语义索引'));
+
+    await rt.advance(800);
+    await rt.waitFor(() => textOf(byClass(rt.tree, 'wl-taskpill')).includes('后台回滚完成 · 1 篇'), 'completed rollback pill after refresh');
+    assert.ok(refreshCalls.length === 2, 'rollback completion refreshes the catalogue once');
+    assert.ok(textOf(dock()).includes('已回滚最近一次规范化，恢复 1 篇文档的原字节'));
+    assert.ok(textOf(dock()).includes('操作编号 op-quality-1'));
+
+    button(dock(), '查看质量账本').props.onClick();
+    await rt.waitFor(() => panel() && textOf(panel()).includes('尚未应用过规范化操作。'), 'quality panel after rollback');
+    assert.equal(btn('回滚最近一次规范化'), undefined, 'rollback button disappears when no applied operation remains');
+    assert.equal(dock(), undefined);
+    assert.equal(rt.error, null);
+  } finally { await rt.unmount(); }
+});
+
+await check('a running quality task reattaches after a page remount and stays dismissed once closed', async () => {
+  let statusCalls = 0;
+  let refreshes = 0;
+  let currentJob = {
+    id: 'job-resume', kind: 'apply', status: 'running', phase: 'backing_up', progress: 20, total: 30,
+    processed: 6, changedDocuments: 0, operationId: null, message: '正在备份待修改文档', warnings: [],
+  };
+  const routes = {
+    '/quality-current': () => jsonResponse(200, { job: currentJob }),
+    '/quality-status': () => {
+      statusCalls += 1;
+      if (statusCalls === 1) return jsonResponse(200, { ...currentJob, phase: 'scanning', progress: 80, processed: 24, message: '正在重新核对一致性' });
+      currentJob = { ...currentJob, status: 'done', phase: 'done', progress: 100, processed: 30, changedDocuments: 1, operationId: 'op-resume-1', message: '规范化完成：1 篇文档已更新' };
+      return jsonResponse(200, currentJob);
+    },
+    '/refresh': () => { refreshes += 1; return jsonResponse(200, overview(`resume-${refreshes}`, [oldDoc, newDoc])); },
+  };
+  const rt = createHarness(overview('old', [oldDoc]), routes);
+  try {
+    await rt.mount();
+    await rt.waitFor(() => byClass(rt.tree, 'wl-taskpill'), 'reattached quality pill');
+    assert.equal(byClass(rt.tree, 'wl-taskpanel'), undefined, 'reattached running task starts collapsed');
+    assert.ok(textOf(byClass(rt.tree, 'wl-taskpill')).includes('后台规范化中 · 6/30'));
+    assert.equal(rt.storage.get('dsh-workspace-library.quality.active'), 'job-resume');
+
+    byClass(rt.tree, 'wl-taskpill').props.onClick();
+    await rt.advance(1);
+    assert.ok(byClass(rt.tree, 'wl-taskpanel'));
+    assert.ok(textOf(byClass(rt.tree, 'wl-taskpanel')).includes('后台处理中 · 正在备份待修改文档'));
+    byClass(rt.tree, 'wl-task-x').props.onClick();
+    await rt.advance(1);
+    assert.equal(byClass(rt.tree, 'wl-taskpanel'), undefined, 'a running task can be collapsed from its card');
+    assert.equal(rt.storage.get('dsh-workspace-library.quality.active'), 'job-resume');
+
+    await rt.advance(500);
+    await rt.waitFor(() => textOf(byClass(rt.tree, 'wl-taskpill')).includes('24/30'), 'recovered quality progress');
+    assert.ok(textOf(byClass(rt.tree, 'wl-taskpill')).includes('后台规范化中'));
+    await rt.advance(800);
+    await rt.waitFor(() => textOf(byClass(rt.tree, 'wl-taskpill')).includes('后台规范化完成 · 1 篇'), 'recovered quality completion');
+    assert.equal(refreshes, 1);
+    assert.equal(byClass(rt.tree, 'wl-task-pill-chevron').props.style.transform, 'rotate(180deg)', 'collapsed after completion');
+    byClass(rt.tree, 'wl-taskpill').props.onClick();
+    await rt.waitFor(() => textOf(byClass(rt.tree, 'wl-taskpanel')).includes('已应用规范化'), 'expanded completed dock');
+    button(rt.tree, '关闭').props.onClick();
+    await rt.advance(1);
+    assert.equal(byClass(rt.tree, 'wl-taskdock'), undefined, 'closing terminal dock hides it');
+    assert.equal(rt.storage.get('dsh-workspace-library.quality.dismissed'), 'job-resume');
+
+    await rt.unmount();
+    await rt.mount();
+    await rt.advance(250);
+    assert.equal(byClass(rt.tree, 'wl-taskdock'), undefined, 'a dismissed quality result is not replayed on the next visit');
+    assert.equal(rt.error, null);
+  } finally { await rt.unmount(); }
+});
+
+await check('a missing quality job status becomes an explicit interrupted notice and never fakes success', async () => {
+  let refreshes = 0;
+  const running = {
+    id: 'job-gone', kind: 'apply', status: 'running', phase: 'writing', progress: 60, total: 30,
+    processed: 18, changedDocuments: 0, operationId: null, message: '正在写入规范化结果', warnings: [],
+  };
+  const routes = {
+    '/quality-current': () => jsonResponse(200, { job: running }),
+    '/quality-status': () => jsonResponse(404, { error: '任务不存在' }),
+    '/refresh': () => { refreshes += 1; return jsonResponse(200, overview('interrupted', [oldDoc, newDoc])); },
+  };
+  const rt = createHarness(overview('old', [oldDoc]), routes);
+  try {
+    await rt.mount();
+    await rt.waitFor(() => byClass(rt.tree, 'wl-taskpill'), 'quality pill before status loss');
+    await rt.advance(500);
+    await rt.waitFor(() => textOf(rt.tree).includes('后台规范化未完成'), 'interrupted quality dock');
+    const dock = byClass(rt.tree, 'wl-taskdock');
+    assert.ok(dock);
+    assert.ok(textOf(dock).includes('任务状态已丢失，无法确认这次处理的结果。'));
+    assert.ok(textOf(dock).includes('不会自动重试'));
+    assert.ok(!textOf(dock).includes('已应用规范化'));
+    assert.equal(refreshes, 1, 'an interrupted job still refreshes the catalogue to show actual disk state');
+    assert.equal(rt.storage.get('dsh-workspace-library.quality.active'), undefined);
+    searchInput(rt.tree).props.onChange({ target: { value: 'Orchard' } });
+    await rt.advance(10);
+    assert.equal(searchInput(rt.tree).props.value, 'Orchard', 'page stays interactive after an interrupted task');
+    assert.ok(textOf(rt.tree).includes('Orchard notes'));
+    assert.equal(rt.error, null);
+  } finally { await rt.unmount(); }
+});
+
+await check('document management is an inline footer area: no second dialog, no drawer, Escape closes only the panel', async () => {
+  const base = {
+    id: '文献/orchard.md', path: '文献/orchard.md', title: 'Orchard notes', authors: ['旧作者'],
+    collection: '测试集合', domain: '农业', format: 'PDF', updatedAt: '2026-12-24T07:00:00Z', hasSource: true,
+    sourcePath: 'D:\\fixtures\\orchard.pdf', abstract: 'Abstract', abstractSource: 'source-abstract',
+    text: 'Preview body', chars: 120, pages: 2, chunks: 1, indexed: true, truncated: false, previewChars: 120,
+  };
+  const detail = () => ({ ...base, metadata: { fields: {}, manualFields: [], available: false } });
+  const routes = { '/document': () => jsonResponse(200, detail()) };
+  const rt = createHarness(overview('inline', [base]), routes);
+  try {
+    await rt.mount();
+    await rt.waitFor(() => byClass(rt.tree, 'wl-card'), 'catalogue card');
+    byClass(rt.tree, 'wl-card').props.onClick();
+    await rt.waitFor(() => byClass(rt.tree, 'wl-biblio') && button(rt.tree, '管理'), 'document detail modal');
+    assert.equal(byClass(rt.tree, 'wl-drawer-layer'), undefined);
+    assert.equal(byId(rt.tree, 'wl-manage-inline'), undefined);
+    assert.equal(button(rt.tree, '管理文档'), undefined);
+    assert.equal(button(rt.tree, '关闭'), undefined, 'the footer close button is removed; the header close icon remains');
+    assert.ok(byClass(rt.tree, 'wl-close'), 'the header close icon remains available');
+    let trigger = button(rt.tree, '管理');
+    assert.ok(trigger, 'a compact 管理 button replaces 管理文档');
+    assert.equal(trigger.props['aria-expanded'], 'false');
+    assert.equal(trigger.props['aria-controls'], 'wl-manage-inline');
+    assert.equal(trigger.props['aria-haspopup'], undefined);
+
+    trigger.props.onClick();
+    await rt.advance(20);
+    const foot = byClass(rt.tree, 'wl-modal-foot');
+    const modal = byClass(rt.tree, 'wl-modal');
+    const inline = byId(rt.tree, 'wl-manage-inline');
+    assert.ok(inline, 'inline management area opens');
+    assert.ok(walk(foot).includes(inline), 'management controls live inside the modal footer in normal flow');
+    assert.ok(walk(modal).includes(inline), 'management controls stay inside the one existing dialog');
+    assert.equal(byClass(rt.tree, 'wl-drawer-layer'), undefined, 'no drawer backdrop is rendered');
+    assert.equal(byId(rt.tree, 'wl-manage-drawer'), undefined, 'no management drawer is rendered');
+    const dialogs = walk(rt.tree).filter((node) => node.props && node.props.role === 'dialog');
+    assert.equal(dialogs.length, 1, 'opening 管理 never creates a second dialog');
+    assert.equal(button(rt.tree, '管理').props['aria-expanded'], 'true');
+    const select = byId(rt.tree, 'wl-move-target');
+    assert.ok(select, 'destination selector is inline');
+    assert.deepEqual(select.children.map((option) => textOf(option)), ['文献'], 'the other collection is offered');
+    assert.ok(button(rt.tree, '移动到该集合'));
+    assert.ok(button(rt.tree, '删除'));
+    assert.ok(button(rt.tree, '打开原始文件'));
+    const order = textOf(foot).replace(/\s+/g, '');
+    assert.ok(order.indexOf('管理') < order.indexOf('移动到该集合') && order.indexOf('移动到该集合') < order.indexOf('删除') && order.indexOf('删除') < order.indexOf('打开原始文件'), 'visual order: 管理 -> move/delete controls -> 打开原始文件');
+    assert.equal(rt.requests.filter((item) => ['/move', '/delete'].includes(item.path)).length, 0, 'opening the inline area never mutates data');
+
+    // Escape closes only the inline area; the document detail modal stays open.
+    rt.fireKey('Escape');
+    await rt.advance(20);
+    assert.equal(byId(rt.tree, 'wl-manage-inline'), undefined, 'Escape closes the inline management area');
+    assert.ok(byClass(rt.tree, 'wl-modal'), 'Escape must not close the document detail modal too');
+    assert.equal(button(rt.tree, '管理').props['aria-expanded'], 'false');
+    assert.equal(rt.requests.filter((item) => item.path === '/document').length, 1, 'closing the inline area does not reload detail');
+
+    // The same button toggles the area closed and keeps the document open.
+    button(rt.tree, '管理').props.onClick();
+    await rt.advance(20);
+    assert.ok(byId(rt.tree, 'wl-manage-inline'));
+    button(rt.tree, '管理').props.onClick();
+    await rt.advance(20);
+    assert.equal(byId(rt.tree, 'wl-manage-inline'), undefined);
+    assert.ok(byClass(rt.tree, 'wl-modal'));
+
+    // Delete asks for an inline second confirmation; cancel never calls /delete.
+    button(rt.tree, '管理').props.onClick();
+    await rt.advance(20);
+    button(rt.tree, '删除').props.onClick();
+    await rt.advance(20);
+    assert.ok(textOf(byId(rt.tree, 'wl-manage-inline')).includes('确认从知识库删除《Orchard notes》并移除向量索引？原始文件保留。'));
+    assert.ok(button(rt.tree, '确认删除'));
+    assert.ok(button(rt.tree, '取消'));
+    assert.equal(button(rt.tree, '移动到该集合'), undefined, 'move controls give way to the inline delete confirmation');
+    assert.equal(rt.requests.filter((item) => item.path === '/delete').length, 0);
+    button(rt.tree, '取消').props.onClick();
+    await rt.advance(20);
+    assert.ok(button(rt.tree, '删除'));
+    assert.equal(button(rt.tree, '确认删除'), undefined);
+    assert.equal(rt.requests.filter((item) => ['/move', '/delete'].includes(item.path)).length, 0);
+    assert.equal(rt.error, null);
+  } finally { await rt.unmount(); }
+});
+
+await check('inline footer move action calls /move with the chosen collection and closes the document through onManaged', async () => {
+  const base = {
+    id: '文献/orchard.md', path: '文献/orchard.md', title: 'Orchard notes', authors: [],
+    collection: '测试集合', domain: '农业', format: 'PDF', updatedAt: '2026-12-24T07:00:00Z', hasSource: true,
+    sourcePath: 'D:\\fixtures\\orchard.pdf', text: 'Preview body', chars: 120, pages: 2, chunks: 1, indexed: true, truncated: false, previewChars: 120,
+  };
+  const detail = () => ({ ...base, abstract: 'Abstract', abstractSource: 'source-abstract', metadata: { fields: {}, manualFields: [], available: false } });
+  const movedDoc = { ...base, collection: '文献' };
+  const routes = {
+    '/document': () => jsonResponse(200, detail()),
+    '/move': () => jsonResponse(200, { overview: overview('after-move', [movedDoc]), from: '测试集合', to: '文献', title: base.title, index: { updated: true } }),
+  };
+  const rt = createHarness(overview('before-move', [base]), routes);
+  try {
+    await rt.mount();
+    await rt.waitFor(() => byClass(rt.tree, 'wl-card'), 'catalogue card');
+    byClass(rt.tree, 'wl-card').props.onClick();
+    await rt.waitFor(() => byClass(rt.tree, 'wl-biblio') && button(rt.tree, '管理'), 'document detail modal');
+    button(rt.tree, '管理').props.onClick();
+    await rt.advance(20);
+    byId(rt.tree, 'wl-move-target').props.onChange({ target: { value: '文献' } });
+    await rt.advance(20);
+    button(rt.tree, '移动到该集合').props.onClick();
+    await rt.waitFor(() => !byClass(rt.tree, 'wl-modal'), 'document modal closes after a successful move');
+    assert.equal(rt.requests.filter((item) => item.path === '/move').length, 1);
+    const moved = rt.requests.find((item) => item.path === '/move');
+    assert.deepEqual(moved.body, { id: '文献/orchard.md', target: '文献' });
+    assert.equal(rt.requests.filter((item) => item.path === '/delete').length, 0);
+    assert.ok(textOf(rt.tree).includes('已将《Orchard notes》移动到集合「文献」'));
+    assert.equal(rt.error, null);
+  } finally { await rt.unmount(); }
+});
+
+await check('inline footer delete confirms then calls /delete once and closes the document through onManaged', async () => {
+  const base = {
+    id: '文献/orchard.md', path: '文献/orchard.md', title: 'Orchard notes', authors: [],
+    collection: '测试集合', domain: '农业', format: 'PDF', updatedAt: '2026-12-24T07:00:00Z', hasSource: true,
+    sourcePath: 'D:\\fixtures\\orchard.pdf', text: 'Preview body', chars: 120, pages: 2, chunks: 1, indexed: true, truncated: false, previewChars: 120,
+  };
+  const detail = () => ({ ...base, abstract: 'Abstract', abstractSource: 'source-abstract', metadata: { fields: {}, manualFields: [], available: false } });
+  const routes = {
+    '/document': () => jsonResponse(200, detail()),
+    '/delete': () => jsonResponse(200, { overview: overview('after-delete', []), from: '测试集合', title: base.title, index: { removed: true } }),
+  };
+  const rt = createHarness(overview('before-delete', [base]), routes);
+  try {
+    await rt.mount();
+    await rt.waitFor(() => byClass(rt.tree, 'wl-card'), 'catalogue card');
+    byClass(rt.tree, 'wl-card').props.onClick();
+    await rt.waitFor(() => byClass(rt.tree, 'wl-biblio') && button(rt.tree, '管理'), 'document detail modal');
+    button(rt.tree, '管理').props.onClick();
+    await rt.advance(20);
+    button(rt.tree, '删除').props.onClick();
+    await rt.advance(20);
+    assert.equal(rt.requests.filter((item) => item.path === '/delete').length, 0, 'first click only opens the inline confirmation');
+    button(rt.tree, '确认删除').props.onClick();
+    await rt.waitFor(() => !byClass(rt.tree, 'wl-modal'), 'document modal closes after a successful delete');
+    assert.equal(rt.requests.filter((item) => item.path === '/delete').length, 1);
+    assert.deepEqual(rt.requests.find((item) => item.path === '/delete').body, { id: '文献/orchard.md' });
+    assert.equal(rt.requests.filter((item) => item.path === '/move').length, 0);
+    assert.ok(textOf(rt.tree).includes('已从知识库删除《Orchard notes》，原始文件仍保留'));
+    assert.equal(rt.error, null);
+  } finally { await rt.unmount(); }
+});
+
+await check('visual contract: hero/search controls share size and tokens; task panels are full-width siblings, not nested in pills', async () => {
+  for (const token of [
+    '.wl-title-row{display:flex;align-items:flex-start;justify-content:space-between;gap:25px;margin-top:13px}',
+    '.wl-hero-actions{display:grid;grid-template-columns:repeat(4,minmax(124px,1fr));align-items:stretch;gap:8px;flex:none}',
+    '.wl-hero-action{height:40px;min-height:40px;padding:0 12px;justify-content:center;gap:7px;min-width:0}',
+    '.wl-hero-action .wl-action-icon{display:inline-flex;width:16px;height:16px;align-items:center;justify-content:center;flex:none}',
+    '.wl-hero-action .wl-action-label{flex:none;line-height:1.2}',
+    '.wl-modal-foot .wl-btn{height:36px;min-height:36px;padding:0 14px;border-radius:12px;font-size:13px;line-height:1.25}',
+    '.wl-modal-foot .wl-foot-manage{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;flex-wrap:nowrap}',
+    '.wl-foot-manage .wl-manage-trigger{gap:6px;height:36px;min-height:36px;padding:0 14px;border-radius:12px;font-size:13px;line-height:1.25;flex:none}',
+    '.wl-manage-trigger .wl-manage-caret{flex:none;transition:transform .18s ease}',
+    '.wl-manage-trigger[aria-expanded="false"] .wl-manage-caret{transform:rotate(0deg)}',
+    '.wl-manage-trigger[aria-expanded="true"] .wl-manage-caret{transform:rotate(180deg)}',
+    '.wl-manage-inline .wl-btn{height:36px;min-height:36px;padding:0 14px;border-radius:12px;font-size:13px;line-height:1.25;flex:none}',
+    '.wl-manage-inline{display:flex;align-items:center;gap:8px;flex:1 1 320px;min-width:0;flex-wrap:wrap}',
+    '.wl-manage-confirm{display:flex;align-items:center;gap:8px;flex:1 1 100%;min-width:0;flex-wrap:wrap}',
+    '.wl-searchbox input{width:100%;height:48px;padding:0 15px 0 43px;color:var(--wl-text);background:var(--wl-card);border:1px solid var(--wl-line);border-radius:12px;outline:none;font-size:14px;transition:border-color .15s,box-shadow .15s}',
+    '.wl-searchbox input:focus{border-color:var(--wl-focus-border);box-shadow:var(--wl-focus-shadow);background:var(--wl-card)}',
+    '.wl-searchmodes{display:inline-flex;align-items:center;gap:3px;height:48px;padding:3px;border:1px solid var(--wl-line);border-radius:12px;background:var(--wl-card);flex:none}',
+    '.wl-searchmode{height:40px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--wl-sub);padding:0 11px;font-size:12px;line-height:1.35;font-weight:600;white-space:nowrap;transition:background .15s,color .15s,border-color .15s}',
+    '.wl-searchrow .wl-select{height:48px;border-radius:12px;background:var(--wl-card)}',
+    '.wl-searchbtn{height:48px;min-width:86px;flex:none;border-radius:12px;padding-left:15px;padding-right:15px}',
+    '.wl-btn:focus-visible{outline:2px solid var(--wl-accent);outline-offset:2px}',
+    '.wl-select:focus{border-color:var(--wl-focus-border);box-shadow:var(--wl-focus-shadow)}',
+    '--wl-danger:#d14559', '--wl-danger-strong:#b83247', '--wl-success:#137a53', '--wl-warning:#b7791f',
+    '.wl-card .wl-badge{font-size:11.5px;line-height:1.2;font-weight:650}',
+    '.wl-taskstack{position:fixed;right:24px;bottom:22px;z-index:28000;display:flex;flex-direction:column;align-items:flex-end;gap:9px;width:min(408px,calc(100vw - 28px));max-height:calc(100vh - 24px);pointer-events:none}',
+    '.wl-taskstack .wl-taskdock{position:static;right:auto;bottom:auto;z-index:auto;width:100%;max-height:none}',
+    '.wl-taskstack .wl-taskdock.expanded{width:100%}',
+  ]) assert.equal(code.includes(token), true, `missing visual contract: ${token.slice(0, 90)}`);
+  for (const forbidden of [
+    '.wl-hero-actions{display:flex;flex-direction:column',
+    '.wl-card .wl-badge{font-size:14px',
+    '.wl-badge-btn:hover',
+    '.wl-hero-action .wl-action-trail',
+    '.wl-detailstoggle .wl-details-chevron',
+    '.wl-drawer-layer{',
+    "className: 'wl-drawer-close'",
+  ]) assert.equal(code.includes(forbidden), false, `old visual rule must be removed: ${forbidden}`);
+  assert.equal((code.match(/className: 'wl-btn (?:primary|ghost) [^']*wl-hero-action'/g) || []).length, 4, 'all four hero actions use the shared layout class');
+  const labelOrder = ['新增知识', '分类管理', '质量账本', '知识详情'].map((label) => code.indexOf(`h('span', { className: 'wl-action-label' }, '${label}')`));
+  assert.equal(labelOrder.every((position, index) => position > 0 && (index === 0 || position > labelOrder[index - 1])), true, 'hero order: 新增知识 -> 分类管理 -> 质量账本 -> 知识详情 last');
+  for (const label of ['新增知识', '分类管理', '知识详情', '质量账本']) {
+    assert.equal(code.includes(`h('span', { className: 'wl-action-label' }, '${label}')`), true, `hero action label is wrapped consistently: ${label}`);
+  }
+  assert.equal(code.includes("h('span', { className: 'wl-action-trail'"), false, 'no hero action renders a trailing spacer or chevron');
+  assert.equal(code.includes('ChevronDownIcon, { size: 14'), false, 'the details chevron is removed');
+  assert.equal(code.includes("'管理', h(ChevronRightIcon, { size: 14, className: 'wl-manage-caret', 'aria-hidden': 'true' })"), true, '管理 uses a horizontal disclosure caret');
+  assert.equal(code.includes("function ChevronRightIcon(props) { return h(Icon, props, h('path', { d: 'm9 6 6 6-6 6' })); }"), true, 'the caret points right when collapsed');
+  assert.equal(code.includes("ChevronDownIcon, { size: 12, className: 'wl-manage-caret'"), false, '管理 must not use a vertical caret');
+  assert.equal(code.includes('.wl-manage-inline .wl-select{height:36px;flex:1 1 150px;min-width:120px;max-width:230px;border-radius:12px;font-size:13px}'), true, 'popup select matches the footer button height and font');
+
+  // Render a running background import to prove that the expanded panel is
+  // a sibling of the pill button inside one full-width stack, not a child of
+  // the button (a nested section inside button makes that card narrower).
+  let current = runningJob({ current: { index: 1, total: 2, name: 'paper.pdf' } });
+  const routes = {
+    '/overview': () => jsonResponse(200, overview('old', [oldDoc])),
+    '/import-current': () => jsonResponse(200, { job: current }),
+    '/import-status': () => jsonResponse(200, current),
+  };
+  const rt = createHarness(overview('old', [oldDoc]), routes);
+  try {
+    await rt.mount();
+    await rt.waitFor(() => byClass(rt.tree, 'wl-taskdock'), 'import task dock');
+    if (!byClass(rt.tree, 'wl-taskpanel')) {
+      byClass(rt.tree, 'wl-taskpill').props.onClick();
+      await rt.advance(1);
+    }
+    const dock = byClass(rt.tree, 'wl-taskdock');
+    const pill = byClass(dock, 'wl-taskpill');
+    const panel = byClass(dock, 'wl-taskpanel');
+    assert.ok(dock && pill && panel, 'expanded dock renders pill and panel');
+    assert.equal(pill.type, 'button');
+    assert.equal(panel.type, 'section');
+    assert.equal(walk(pill).some((node) => node.props && (node.props.id === 'wl-taskpanel' || String(node.props.className || '').split(/\s+/).includes('wl-taskpanel'))), false, 'task panel must never be nested inside its pill button');
+    assert.equal(dock.children.includes(panel), true, 'task panel is a direct sibling of the pill inside the full-width dock');
+    assert.equal(rt.error, null);
+  } finally { await rt.unmount(); }
+});
+
+await check('minimal layout: switching shows only title and source button in compact rows; row still opens detail and source opens file', async () => {
+  const withSource = { ...oldDoc, abstract: 'Apple orchard abstract', sourcePath: 'D:\\\\fixtures\\\\orchard.pdf' };
+  const withoutSource = { ...newDoc, title: 'Blueberry note', abstract: 'Blueberry abstract', hasSource: false, sourcePath: undefined };
+  const detail = () => ({
+    ...withSource, abstract: 'Abstract', abstractSource: 'source-abstract',
+    metadata: { fields: {}, manualFields: [], available: false }, text: 'Preview body',
+    chars: 120, pages: 2, chunks: 1, indexed: true, truncated: false, previewChars: 120,
+  });
+  const routes = {
+    '/preference': (entry) => {
+      assert.equal(entry.method, 'POST');
+      return jsonResponse(200, { ok: true, preferences: { view: entry.body.view } });
+    },
+    '/document': () => jsonResponse(200, detail()),
+    '/open': () => jsonResponse(200, { opened: 'orchard.pdf' }),
+  };
+  const rt = createHarness(overview('minimal-before', [withSource, withoutSource]), routes);
+  try {
+    await rt.mount();
+    await rt.waitFor(() => byClass(rt.tree, 'wl-card'), 'initial card view');
+    const layoutButtons = allByClass(rt.tree, 'wl-layoutbtn');
+    assert.equal(layoutButtons.length, 3, 'there are three layout choices: card, list, minimal');
+    assert.deepEqual(layoutButtons.map((node) => textOf(node).trim()), ['卡片', '列表', '极简']);
+    layoutButtons[2].props.onClick();
+    await rt.waitFor(() => byClass(rt.tree, 'wl-row-minimal'), 'minimal rows after switching preference');
+
+    const preferences = rt.requests.filter((entry) => entry.path === '/preference');
+    assert.equal(preferences.length, 1, 'switching to minimal persists the preference once');
+    assert.deepEqual(preferences[0].body, { view: 'minimal' });
+    const afterButtons = allByClass(rt.tree, 'wl-layoutbtn');
+    assert.deepEqual(afterButtons.map((node) => node.props['aria-pressed']), [false, false, true]);
+    assert.equal(afterButtons[2].props.className.includes('active'), true);
+    const list = byClass(rt.tree, 'wl-list-minimal');
+    assert.ok(list, 'minimal mode uses the list container with the minimal modifier');
+    assert.equal(list.props['aria-label'], '极简文档列表');
+
+    const rows = allByClass(rt.tree, 'wl-row-minimal');
+    assert.equal(rows.length, 2, 'all matching documents use compact minimal rows');
+    const first = rows.find((row) => textOf(byClass(row, 'wl-row-title')).trim() === 'Orchard notes');
+    const second = rows.find((row) => textOf(byClass(row, 'wl-row-title')).trim() === 'Blueberry note');
+    assert.ok(first && second, 'both fixture rows render in minimal mode');
+    assert.equal(first.type, 'article');
+    assert.equal(first.props.role, 'button');
+    const title = byClass(first, 'wl-row-title');
+    assert.ok(title && title.type === 'h3');
+    assert.equal(textOf(title).trim(), 'Orchard notes');
+    assert.equal(title.props.title, 'Orchard notes');
+    assert.equal(byClass(first, 'wl-badge'), undefined, 'minimal row has no badge');
+    assert.equal(byClass(first, 'wl-row-abstract'), undefined, 'minimal row has no abstract');
+    assert.equal(byClass(first, 'wl-row-meta'), undefined, 'minimal row has no metadata line');
+    const sourceButton = walk(first).find((node) => node.type === 'button');
+    assert.ok(sourceButton, 'minimal row with a source keeps the source button');
+    assert.equal(sourceButton.props['aria-label'], '打开原始文件：Orchard notes');
+    assert.equal(textOf(first).trim(), 'Orchard notes', 'only the title contributes visible text to the row');
+    assert.equal(textOf(second).trim(), 'Blueberry note');
+    assert.equal(walk(second).some((node) => node.type === 'button'), false, 'minimal row without a source shows no button');
+
+    let stopped = false;
+    sourceButton.props.onClick({ stopPropagation() { stopped = true; } });
+    await rt.waitFor(() => rt.requests.some((entry) => entry.path === '/open'), 'source button opens the original file');
+    assert.equal(stopped, true, 'source click does not bubble to the row detail action');
+    assert.deepEqual(rt.requests.find((entry) => entry.path === '/open').body, { id: withSource.id });
+    assert.equal(rt.requests.some((entry) => entry.path === '/document'), false, 'source click does not open document detail');
+
+    first.props.onClick();
+    await rt.waitFor(() => byClass(rt.tree, 'wl-modal'), 'minimal row click still opens document detail');
+    assert.ok(rt.requests.some((entry) => entry.path === '/document'));
+    assert.equal(rt.error, null);
+  } finally { await rt.unmount(); }
+});
+
+await check('minimal layout: a saved minimal preference is restored on mount without writing it back', async () => {
+  const initial = overview('minimal-restored', [oldDoc]);
+  initial.preferences = { view: 'minimal' };
+  const rt = createHarness(initial);
+  try {
+    await rt.mount();
+    await rt.waitFor(() => byClass(rt.tree, 'wl-row-minimal'), 'minimal view restored from overview.preferences');
+    assert.equal(rt.requests.some((entry) => entry.method === 'POST' && entry.path === '/preference'), false, 'restoring a saved preference is read-only');
+    assert.equal(allByClass(rt.tree, 'wl-row-minimal').length, 1);
+    assert.equal(byClass(rt.tree, 'wl-layoutbtn').props['aria-pressed'], false);
+    assert.equal(allByClass(rt.tree, 'wl-layoutbtn')[2].props['aria-pressed'], true);
+    assert.equal(rt.error, null);
+  } finally { await rt.unmount(); }
 });
 
 const failed = results.filter((item) => !item.ok);

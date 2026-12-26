@@ -1,3 +1,122 @@
+## [2.4.7] - 2026-12-26 — 正式发布：DYNA 来源标签与切片回源
+
+> **正式发布（2026-12-26）**：用户 m15664 明确批准发布，将 v2.4.0 之后 v2.4.1–v2.4.7 的全部本地候选合并为 v2.4.7 正式版；已 Git 提交、推送 main、打 `v2.4.7` tag、建 GitHub Release 并附 `dsh-workspace-library-2.4.7.tgz`，同时向 awesome-dsh-plugin 提交市场列表更新 PR。按用户 m15336 确认，只修改 `scripts/build-knowledge-browser-cache.mjs` 与 `test/run.mjs`，并重建派生缓存、重扫质量账本；**未修改真实知识库 Markdown、原始 PDF、导入清单、覆盖层、向量索引或质量账本中的文档内容**。
+
+### Added / Changed
+
+- **DYNA 切片来源**：`scripts/build-knowledge-browser-cache.mjs` 新增 `DYNA_MANUAL_SOURCES`、`resolveDynaSourceRoot()`、`dynaManualForRel()`、`dynaSliceSourcePath()`；为 DYNA 下 1,495 张 R14 切片（`Vol I` 791、`Vol II` 349、`Vol III` 311、`Users Guide` 17、`Implicit Analysis Guide` 17、`LS-PrePost Tutorials` 10）加上六个手册标题标签与 `format: PDF`，`sourcePath` 指向 `D:\PDF cut\R14\R14` 同目录同名切片 PDF（环境变量 `DSH_DYNA_SOURCE_ROOT` 仅用于测试覆盖）。全库 `withSource` 910→**2,405**，1,495 个唯一源路径；3 个根级笔记不加标签/不伪造来源；**不做页码映射**（仓库无完整 R14 卷册；本机为切片版）。
+- 真实浏览器缓存已重建：`DSHKnowledge/.workspace-library/knowledge-browser-cache.json`，**3,595,775 B**，SHA-256 `f1bdd71d941d30a548ca86fdf4b9d334aa7f6f2ca409b929ab58844e648787ef`，generatedAt `2026-12-26T13:29:17.776Z`；候选校验 `errors: []`；Nemotron 索引 87,277 块未改。
+- 质量账本 `_review-work/dyna-source-tags-2026-12-26/work/realscan.mjs` 只读重扫：`library-state.json` generatedAt `2026-12-26T13:30:39.581Z`，8 项一致性检查全 true（`indexFresh` 期望 0/实测 0）。旧缓存（3,292,056 B）与旧 state 备份在 `_review-work/dyna-source-tags-2026-12-26/backup/`。
+
+### Verified
+
+- 活动源码与 release 镜像六套：核心 `test/run.mjs` **47/47**、UI `test/run-ui.mjs` **20/20**、分类 `3/3`、自动归类 `4/4`、真实 Python worker `test/run-ingest.mjs` **8/8 且 0 skipped**、质量 `test/run-quality.mjs` **13/13**；日志 `_review-work/dyna-source-tags-2026-12-26/logs/six-suites.log`。
+- **验证边界**：自动化与只读数据校验不等于真实 DSH 窗口验收；重启后页首版本、切片标签显示与「打开原始文件」实际打开对应 PDF 需用户目视/点击确认；本批未逐篇核对切片内容与 PDF 内容，不对标签/来源作“已人工质检”声明。
+
+## [2.4.6] - 2026-12-26 — 本地候选（未发布）：极简布局
+
+> 本地 PATCH 候选，**未发布**：未 Git 提交、未推送、未打 tag、未建 Release、未构建 2.4.6 发布包；公开正式版仍为 2.4.0。按用户 m14991 要求，仅修改活动源码与 release 镜像的 `client.js`、`src/knowledge-browser.js` 与测试；**未修改真实知识库 Markdown、原始 PDF、导入清单、覆盖层、向量索引、浏览器缓存或质量账本状态**。
+
+### Added
+
+- **极简布局**：`view` 增加第三态 `minimal`；以列表为基础，每行只显示文章标题和右侧「打开原始文件」按钮（无原文映射时仅显示标题），不显示分类/集合徽标、书目、摘要、标签、证据或元信息；`.wl-row-minimal` 最小高度 44px、单行标题省略，保留整行/标题点击打开详情与原文按钮 stopPropagation；原卡片与列表 DOM/样式不变。
+- **偏好持久化**：`POST /api/workspace-library/preference` 接受并保存 `{view:'minimal'}`，`getPreferences()` 读取 `card/list/minimal`，未知值仍回退 `card`；工具栏新增「极简」切换与 `MinimalViewIcon`。
+
+### Verified
+
+- 活动源码与 release 镜像六套：核心 `test/run.mjs` **46/46**、UI `test/run-ui.mjs` **20/20**、分类 `3/3`、自动归类 `4/4`、真实 Python worker `test/run-ingest.mjs` **8/8 且 0 skipped**、质量 `test/run-quality.mjs` **13/13**；日志 `_review-work/ui-minimal-2026-12-26/logs/v246-six-suites.log`。
+- **验证边界**：UI 是伪 DOM/样式契约测试，不是真实 DSH 窗口像素/鼠标验收；极简行高、单行省略、右侧原文按钮对齐与三态切换须完整退出并重开 DSH 后目视检查。
+
+## [2.4.5] - 2026-12-26 — 本地候选（未发布）：页脚控件对齐与横向箭头
+
+> 本地 PATCH 候选，**未发布**：未 Git 提交、未推送、未打 tag、未建 Release、未构建 2.4.5 发布包；公开正式版仍为 2.4.0。按用户 m14799 反馈，仅修改活动源码与 release 镜像的 `client.js` 与测试；**未修改真实知识库 Markdown、原始 PDF、导入清单、覆盖层、向量索引、浏览器缓存或质量账本状态**。
+
+### Fixed
+
+- **页脚同排同尺寸**：文献详情页脚「管理」按钮、内联“移动到其他集合 / 删除文献”控件与「打开原始文件」统一为 36px 高、13px 字号、12px 圆角、相同水平内边距；`.wl-modal-foot .wl-foot-manage` 保持单行（`flex-wrap:nowrap`），内联控件位于「管理」右侧；窄于 640px 才允许换行。
+- **管理箭头改为左右变化**：新增 `ChevronRightIcon`（右向路径）；收起 `aria-expanded="false"` 时 0° 指向右，展开 `aria-expanded="true"` 时旋转 180° 指向左；不使用垂直 Chevron。
+
+### Verified
+
+- 活动源码与 release 镜像六套：核心 `46/46`、UI `18/18`、分类 `3/3`、自动归类 `4/4`、真实 Python worker ingest `8/8 且 0 skipped`、质量 `13/13`；日志 `_review-work/ui-followup-2026-12-26/logs/v245-six-suites.log`。
+- **验证边界**：UI 是自包含伪 DOM/样式契约测试，不是真实 DSH 窗口像素/鼠标验收；真实按钮高度/字号、同排、控件在右与箭头方向须完整退出并重开 DSH 后目视检查。
+
+## [2.4.4] - 2026-12-26 — 本地候选（未发布）：四按钮等宽居中与页脚内联管理
+
+> 本地 PATCH 候选，**未发布**：未 Git 提交、未推送、未打 tag、未建 Release、未构建 2.4.4 发布包；公开正式版仍为 2.4.0。按用户 m14607 指示，仅修改活动源码与 release 镜像的 `client.js` 与测试；**未修改真实知识库 Markdown、原始 PDF、导入清单、覆盖层、向量索引、浏览器缓存或质量账本状态**。
+
+### Changed
+
+- **四个主操作等宽居中、去掉箭头**：保持四列等宽网格与 40px 高；四个按钮统一 `justify-content:center`，删除「知识详情」的展开箭头以及 `.wl-action-trail`/`.wl-details-chevron` 相关规则；顺序保持 新增知识 → 分类管理 → 质量账本 → 知识详情（知识详情仍最后，仅保留展开态底色）。
+- **文献详情页脚内联管理**：页脚「管理文档」按钮改为带小箭头的紧凑「管理」按钮；展开后在页脚内联显示“移动到其他集合”和“删除文献”操作区，不打开抽屉或二级弹窗；删除仍二次确认并保留原始文件；Esc 先收起管理区并归还焦点，移动/删除成功由父级关闭详情并刷新；移除底部「关闭」按钮与整段抽屉 DOM/CSS；`@media(max-width:880px)` 下管理区占满页脚首行。
+
+### Verified
+
+- 活动源码与 release 镜像六套：核心 `46/46`、UI `18/18`、分类 `3/3`、自动归类 `4/4`、真实 Python worker ingest `8/8 且 0 skipped`、质量 `13/13`；UI 覆盖内联管理、移动、两步删除、取消/Esc、焦点归还与无二级 dialog，以及四按钮等宽居中、无尾部箭头、无抽屉视觉契约。
+- **验证边界**：UI 测试是自包含伪 DOM 状态机，不是真实 DSH 窗口像素/鼠标验收；真实按钮居中、内联操作区宽度与窄屏换行须完整退出并重开 DSH 后目视检查。
+
+## [2.4.3] - 2026-12-26 — 本地候选（未发布）：知识库界面方向对齐、配色统一与文档管理抽屉
+
+> 本地 PATCH 候选，**未发布**：未 Git 提交、未推送、未打 tag、未建 Release、未构建 2.4.3 发布包；公开正式版仍为 2.4.0。按用户 m14014 确认的计划与「第四项用抽屉，尽量避免二级弹窗」偏好，仅修改活动源码与 release 镜像的 `client.js` 及其测试；**未修改真实知识库 Markdown、原始 PDF、导入清单、覆盖层、向量索引、浏览器缓存或质量账本状态**。
+
+### Changed
+
+- **标题区与四个主操作对齐**：`.wl-title-row` 改为 `align-items:flex-start`；「新增知识 / 分类管理 / 知识详情 / 质量账本」由纵向一列改为四列等宽网格（各 40px 高、统一内边距/图标槽/文字列/尾部槽），去掉了此前按钮列把标题压到底部造成的约 80px 顶部空白；1080px 以下标题在上、按钮 2×2，880px 以下按钮占满整行。仅「知识详情」的尾部槽放箭头，其余按钮保留同宽空槽，四个按钮的文字左起点一致。
+- **搜索行统一到同一套控件尺度**：搜索输入、模式分段、两个下拉与提交按钮均为 48px 高、12px 圆角、同一 `--wl-card` 底色、描边、文字色和焦点环；模式组外框 48、内按钮 40；下拉默认 40px（不影响弹窗内小下拉），合并分类行按钮 36px；换行后每行仍等高。
+- **方向与配色 token 化**：补齐 `--wl-danger` / `--wl-danger-strong` / `--wl-success` / `--wl-warning` / 焦点 token；为 `.wl-btn` 增加统一 `:focus-visible`，下拉焦点改为统一焦点环，补上分类徽标和详情按钮一致的 hover/选中态；卡片内徽标字号由 14px 收到 11.5px（保留字重 650）；品牌主色观感未改。
+- **文档管理改为右侧抽屉**：文献详情页脚「管理」改为「管理文档」，点击打开 `aside#wl-manage-drawer[role=dialog][aria-modal=true]` 的右侧抽屉（430px，≤94vw）；内分「移动到其他集合」与「删除文献」危险区，保留原有校验、二次确认与错误提示。打开时原详情弹窗仍留在背后；`Esc`、遮罩或「完成」只关闭抽屉并把焦点还回触发按钮，不关闭详情；管理内容不再追加在长弹窗正文底部。`prefers-reduced-motion` 下关闭动画。
+- **右下角任务面板等宽对齐**：导入与质量任务共用 `.wl-taskstack`（`min(408px,calc(100vw - 28px))`）；导入任务把展开面板移出胶囊按钮作为兄弟节点，质量任务面板保持同样结构；两者展开时宽度均为 100%，同时存在时在同一栈内上下排列、左右对齐。
+
+### Verification
+
+- 活动源码与 release 镜像六套全部通过：核心 `test/run.mjs` **46/46**、UI `test/run-ui.mjs` **16/16**、分类 `3/3`、自动归类 `4/4`、真实 Python worker `test/run-ingest.mjs` **8/8 且 0 skipped**、质量 `test/run-quality.mjs` **13/13**。日志见 `_review-work/ui-polish-2026-12-26/logs/active-tests.log` 与 `release-tests.log`。
+- UI 新增两项：文档管理右侧抽屉（含 Esc 只关抽屉、完成按钮、遮罩、无移动/删除请求）；视觉契约与任务面板结构（样式 token、四按钮等宽布局、`wl-taskpanel` 必须是 `wl-taskpill` 的兄弟且为 dock 直接子节点）。
+- **自动化通过不等于真实 DSH 窗口目视/点击验收**：像素级对齐、抽屉滚动与真实缩放表现需完整退出并重开 DSH 后在真实窗口检查；本批未重新运行真实库规范化，未触碰真实数据。
+
+## [2.4.2] - 2026-12-26 — 本地候选（未发布）：质量规范化后台任务与一致性账本修正
+
+> 本地 PATCH 候选，**未发布**：未提交、未推送、未打 tag、未建 Release；公开正式版仍为 2.4.0。本批修复用户 m12886 在使用 v2.4.1「应用规范化」时反馈的两个问题：全屏弹窗在长任务期间占住整个 DSH，以及操作尚未完成时一致性检查显示多项不一致。仅在活动源码与 release 镜像同步修复并重建真实库的**派生缓存/账本状态**；未修改真实库 Markdown、原始 PDF、导入清单、覆盖层或向量索引。
+
+### Fixed
+
+- **质量账本应用/回滚改为非阻塞后台任务**：`POST /quality-apply` 与 `/quality-rollback` 立即返回 `job`（`running`），由 `GET /quality-status?id=<jobId>` 查询进度，`GET /quality-current` 供页面刷新/重新挂载接回；同一时刻只允许一个质量任务（并发返回 `409` 与当前 job）。旧版单个长请求要等 582 篇全部规范化/重嵌/重建完成后才响应，且客户端用 `aria-modal` 全屏弹窗锁住页面，导致实际耗时约 19 分钟的操作期间整个 DSH 无法操作。
+- **客户端后台任务卡片**：质量应用/回滚不再使用占满页面的阻塞弹窗；与导入文献一致，改为右下角可收起/展开的后台任务卡片，显示阶段、当前进度、已处理/总数、结果与失败信息；关闭质量账本、切换页面或刷新后只要后端任务还在就通过 `/quality-current` 接回；进行中再次点击应用会接回当前任务而不是重复提交。应用按钮在运行中禁用并显示进度，完成后自动刷新账本。`QualityPanel` 仅承载预览/确认/发起任务，不再承担长请求等待或锁死交互。
+- **应用/回滚进度可恢复**：服务端质量任务记录 `phase/total/processed/changedDocuments/restoredDocuments/operationId` 等；`_apply` / `_rollback` 每处理一篇即持久化 `operation.files`（v2.4.1 只在结束后才把清单写入状态），若宿主中途退出可据已写文件恢复；单篇嵌入失败记入 `warnings`，不阻断规范化与缓存重建，并提示重新扫描/嵌入。回滚同样后台化，可重新接回。
+- **新增独立的 `indexFresh` 一致性检查**：浏览器缓存构建新增 `index.staleContentDocuments`，逐篇比较 Nemotron manifest 的 sha256 与当前 Markdown 正文摘要；质量账本 `_scan` 新增第 8 项 `indexFresh`（`expected:0, actual: staleContentCount`），必须同时满足“独立统计无过期内容摘要”和“缓存一致”。v2.4.1 的 7 项检查只看文档/字节/字符/索引文档与块数/缺失/陈旧条目，应用进行中或嵌入失败时可能暂时数字对得上但摘要已过期；该检查让“部分重嵌/旧向量”明确报错而不是误绿。
+
+### Verification
+
+- 活动源码与 release 镜像六套回归：核心 `test/run.mjs` **46/46**、UI `test/run-ui.mjs` **14/14**、分类 **3/3**、自动归类 **4/4**、真实 Python worker ingest **8/8 且 0 skipped**、质量 `test/run-quality.mjs` **13/13**。UI 新增后台应用（立即返回 job、进度卡片、完成刷新）、刷新接回/收起、运行中 409 接回、后台回滚等回归；质量测试新增 `indexFresh`、后台 apply、后台 rollback 三项，并用带摘要的 manifest fixture 覆盖旧缓存/旧向量场景。
+- 真实库只读复核：重建派生浏览器缓存后运行新版 `QualityService.scan()`，8 项检查全部通过——2,444 文档 / 64,225,652 bytes / 48,549,943 NFKC chars / 87,277 索引块；`staleIndexDocuments=0`、`staleContentDocuments=0`、`indexFresh actual=0`。用户真实操作 `q-20261226092928-9tllr` 已在 09:48:30Z 完成（582 篇，全部 `applied`），完成瞬间缓存/账本/索引即一致；操作中途曾因旧同步流程出现 548 篇摘要过期、13.5 分钟不一致，并非数据损坏。此次修复未再次对真实 Markdown 执行规范化。
+
+### Boundaries
+
+- 本批修正的是**任务交互与检查口径**，不改变规范化规则、不判断内容正确性、不自动修复 OCR 误字/公式/表格；真实库的 8 项一致只证明“账本/缓存/向量摘要与当前文档一致”，不等于全库内容已清洗或逐篇校对。残余 `repeated_cjk`、PUA、乱码等仍按既有审计清单处理。
+- **当前运行中的 DSH 仍可能缓存 v2.4.1 旧客户端/旧模块；需完整退出并重开 DSH 后才加载本版。** 自动化回归使用自包含伪 DOM 状态机，不是真实 DSH 窗口点击/重启加载验收；阿澈未在真实界面逐项验收新卡片，不把测试通过当作实机验收。未提交、未推送、未打标签、未建 Release、未构建 2.4.2 发布包；公开正式版仍为 2.4.0。
+
+## [2.4.1] - 2026-12-26 — 本地候选（未发布）：全库质量账本、导入质量预检与安全规范化回滚
+
+> 本地 PATCH 候选，**未发布**：未提交、未推送、未打 tag、未建 Release、未构建 2.4.1 发布包；公开正式版仍为 2.4.0。用户 m11773 同意开启「三件套」。不调用付费 API，不改原始 PDF、分类/书目覆盖层或迁移回退；质量规范化只在用户预览并确认后写入 Markdown，并在写入后仅重嵌受影响文档，备份逐字节可校验、支持最近一次应用的回滚。
+
+### Added
+
+- **全库质量账本**：新增 `src/library-quality.js`（质量规则、分级与规范化纯函数）、`src/quality-service.js`（`DSHKnowledge/.workspace-library/library-state.json`、`quality-pending/`、`quality-import-reviews.json`）；新增 `GET /api/workspace-library/quality` 与 `POST /quality-preview`、`/quality-apply`、`/quality-rollback`、`/quality-pending`。账本展示文档/字节/NFKC 字符、文本问题分级与待审导入，并对账文档、浏览器缓存、Nemotron 索引（文档数、字节、字符、已索引文档/块、缺失/陈旧索引项）。首版不检查导入清单或已删除的旧 Qwen 索引。
+- **导入质量预检与待审**：`IngestService.convert` 在写入前扫描抽取文本；疑似乱码、替换字符或不可接受控制字符进入 `blocked` 待审清单，不写目标文档、不改原 PDF；可接受风险并入库、重新 OCR 或舍弃。`workspace_ingest convert` 新增可选 `accept_quality:true`（显式接受风险，仍应用安全规范化）；`retry_ocr` 用于待审条目重跑 OCR。
+- **安全规范化、预览与回滚**：`quality-preview` 给出逐篇 diff；`quality-apply` 先逐字节备份受影响文档至 `_review-work/plugin-quality-backup/<operationId>/docs-before` 与 `docs-after` 并校验哈希，再原子写入，随后只重嵌受影响集合、重建浏览器缓存、刷新账本；写入失败尝试恢复已写文件。`quality-rollback` 恢复最近一次应用的原文并重嵌/刷新。规则只包含控制字符、零宽字符、已确认模板 PUA、CJK 字符间多余空格与 CRLF；不猜公式符号，不改原始 PDF、导入清单、分类或书目覆盖层。
+- **界面与测试**：原生 `client.js` 质量账本界面（页顶「质量账本」按钮、全库/集合概览、问题清单、待审导入的接受风险/重新 OCR/舍弃、规范化预览/应用/重新扫描/回滚最近一次）；新增 `test/run-quality.mjs`（10 项）与 `npm run test:quality`；`scripts/delivery-check.mjs` 纳入质量测试与必需文件（v2.4.1 起六套回归）。
+
+### Verification
+
+- 活动源码与 release 镜像六套回归：核心 `test/run.mjs` **46 passed / 0 failed**；UI `test/run-ui.mjs` **12 passed / 0 failed**（新增质量 UI 第 12 项）；分类 `test/run-classification.mjs` **3/0**；自动归类 `test/run-auto-classification.mjs` **4/0**；真实 Python worker `test/run-ingest.mjs` **8 passed / 0 failed / 0 skipped**；质量 `test/run-quality.mjs` **10 passed / 0 failed**。release 镜像的 ingest 使用指向活动插件 `.pydeps` 的 junction 运行。
+- 质量测试使用隔离临时 fixture，验证规则、导入预检拦截/接受/舍弃/重试 OCR、预览/应用/回滚与备份哈希、账本一致性；未对真实知识库做规范化、未写入真实库文件。
+- `scripts/delivery-check.mjs` 已纳入 `test/run-quality.mjs` 与新增必需文件；2.4.1 未构建发布包，因此未对 2.4.1 tarball 做交付自检。
+
+### Boundaries
+
+- **首版本地候选，未发布、未做真实 DSH 窗口/点击/重启加载或干净安装验收**；UI 使用自包含 hooks/伪 DOM 状态机测试，不等于真实浏览器或原生窗口目视验收。公开正式版仍为 2.4.0（2026-12-25）。
+- **账本与清理是文本层辅助**：质量分级、PUA/乱码提示和规则清理不是内容正确性、OCR 准确率或引用忠实性的证明；首版账本只对账文档/浏览器缓存/Nemotron 索引，不含导入清单与旧 Qwen 索引；不自动修 OCR 误字、公式符号、表格数值，不改原始 PDF、不改分类/书目覆盖层。接受风险并入库是用户的显式决定，不代表质量通过。
+- 本地候选版本号按用户约定只升第三位 PATCH：`2.4.1`；后续从 `2.4.2` 起。发布（推送/tag/Release/上传包）仍须用户明确批准。
+
 ## [2.4.0] - 2026-12-25 — 正式发布：汇总保守本地自动归类、分类界面修正与可信作答提示
 
 用户明确批准「行，将当前版本打包成2.4.0并发布」后，发布本 MINOR 正式版，将 v2.3.1 之后两批已交付的本地历史候选（v2.3.2、v2.3.3）合并纳入；版本号由用户当次明确指定。2.3.2、2.3.3 的旧提交、旧包与旧证据作为历史保留，不覆盖、不单独打标签。本版不调用付费 API，不重新训练模型，不改写原始 PDF/Markdown、导入清单、分类/书目覆盖层或向量索引；升级到 2.4.0 不需要重新导入文献或重建数据。

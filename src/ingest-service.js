@@ -10,6 +10,7 @@ import { EmbeddingIndex, QUERY_INSTRUCTION } from './embedding-index.js';
 import { ModelRuntime } from './model-runtime.js';
 import { runtimeHints } from './runtime-hints.js';
 import { pythonWorkerEnv } from './worker-env.js';
+import { preflightText, normalizeText, SAFE_RULE_IDS } from './library-quality.js';
 
 export const INGEST_VERSION = 'extract-v2';
 export const SUPPORTED_EXTENSIONS = ['.pdf', '.docx', '.pptx', '.xlsx', '.xlsm', '.html', '.htm', '.xhtml', '.csv', '.tsv', '.txt', '.text', '.log', '.md'];
@@ -426,6 +427,7 @@ export class IngestService {
     const force = options.force === true;
     const overwrite = options.overwrite === true;
     const ocr = options.ocr === true;
+    const acceptQuality = options.acceptQuality === true;
     let limit = 5000;
     if (options.limit !== undefined) {
       if (!Number.isInteger(options.limit) || options.limit < 1 || options.limit > 5000) fail('limit 必须是 1–5000 的整数');
@@ -439,7 +441,7 @@ export class IngestService {
     const summary = {
       action: 'converted', source: path.resolve(sourceInput), collection, scanned: scanned.files.length,
       ocr: ocr ? 'force' : 'auto',
-      processed: planned.length, unchanged: 0, imported: 0, updated: 0, duplicates: 0, conflicts: 0, failed: 0,
+      processed: planned.length, unchanged: 0, imported: 0, updated: 0, duplicates: 0, conflicts: 0, failed: 0, blocked: 0,
       not_processed_due_to_limit: scanned.files.length - planned.length,
       unsupported_files_skipped: scanned.unsupported.length, unsupported_examples: scanned.unsupported.slice(0, 20),
       results: [], issues: [],
@@ -535,10 +537,32 @@ export class IngestService {
             continue;
           }
           try {
-            const raw = fs.readFileSync(rawPath, 'utf8');
-            if (raw.trim() === '') throw new Error('提取结果为空');
+            const rawExtracted = fs.readFileSync(rawPath, 'utf8');
+            if (rawExtracted.trim() === '') throw new Error('提取结果为空');
             const fallback = path.basename(file).replace(/\.[^.]+$/, '').replace(/_/g, ' ');
             const title = cleanTitle(result.title, fallback);
+            // --- quality preflight before any target is written -----------------
+            const preflight = preflightText(rawExtracted, { pages: result.pages, extractor: result.extractor });
+            if (preflight.verdict === 'blocked' && !acceptQuality) {
+              const pendingId = this._pendingId(key);
+              const pending = {
+                id: pendingId, createdAt: now, updatedAt: now, key, source: path.resolve(file), collection, title,
+                pages: result.pages ?? null, extractor: result.extractor || '',
+                issues: preflight.issues, preflight,
+              };
+              atomicJson(path.join(this.stateDir, 'quality-pending', `${pendingId}.json`), pending);
+              const reason = `入库前质量预检未通过：${preflight.issues.filter((issue) => issue.severity === 'high').map((issue) => issue.title).join('；') || '疑似抽取内容异常'}`;
+              summary.blocked++;
+              summary.results.push({ source: file, action: 'blocked', title, pendingId, issues: preflight.issues, reason });
+              summary.issues.push({ source: file, action: 'blocked', pendingId, reason });
+              manifest.issues[key] = { kind: 'blocked', sourcePath: file, pendingId, reason, at: now };
+              this._saveManifest(manifest);
+              continue;
+            }
+            // Normalize only the five confirmed-safe rules; keep a record of what changed.
+            const normalized = normalizeText(rawExtracted, SAFE_RULE_IDS);
+            const cleaned = normalized.applied.filter((item) => item.count > 0).map((item) => ({ id: item.id, count: item.count }));
+            const raw = normalized.text;
             const bodySha = sha256(raw);
             // Exact content duplicates that came from a different source file.
             let duplicateOf = null;
@@ -555,6 +579,7 @@ export class IngestService {
               this._saveManifest(manifest);
               summary.duplicates++;
               summary.results.push({ source: file, action: 'duplicate', duplicate_of: duplicateOf, title });
+              try { fs.rmSync(path.join(this.stateDir, 'quality-pending', `${this._pendingId(key)}.json`), { force: true }); } catch { /* best-effort */ }
               continue;
             }
             let rel;
@@ -575,10 +600,17 @@ export class IngestService {
             this._saveManifest(manifest);
             this.knowledge.invalidate(rel);
             if (existing?.docRel && existing.docRel !== rel) this.knowledge.invalidate(existing.docRel);
+            try { fs.rmSync(path.join(this.stateDir, 'quality-pending', `${this._pendingId(key)}.json`), { force: true }); } catch { /* best-effort */ }
+            if (this.quality && typeof this.quality.recordImport === 'function') {
+              try {
+                await this.quality.recordImport(rel, preflight, { source: path.resolve(file), cleaned, acceptedRisk: acceptQuality });
+              } catch { /* the review record must never block an already-written document */ }
+            }
             const action = wasExisting ? 'updated' : 'imported';
             summary[action === 'updated' ? 'updated' : 'imported']++;
             summary.results.push({ source: file, action, path: rel, title, chars: raw.length, pages: result.pages ?? null,
-              extractor: result.extractor || '', ocr: result.ocr === true, warnings: result.warnings ?? [] });
+              extractor: result.extractor || '', ocr: result.ocr === true, warnings: result.warnings ?? [], cleaned,
+              quality: { verdict: preflight.verdict, acceptedRisk: acceptQuality } });
           } catch (error) {
             summary.failed++;
             const reason = `${typeName(error)}: ${error.message}`;
@@ -598,10 +630,49 @@ export class IngestService {
       ocr: summary.ocr,
       scanned: summary.scanned, imported: summary.imported, updated: summary.updated,
       unchanged: summary.unchanged, duplicates: summary.duplicates, conflicts: summary.conflicts, failed: summary.failed,
+      blocked: summary.blocked,
     };
     this._saveManifest(manifest);
     await this.knowledge.refresh();
     return summary;
+  }
+
+  // ---- quality gate: pending blocked imports ------------------------------
+
+  _pendingId(key) { return `pending-${sha256(key).slice(0, 12)}`; }
+
+  _readQualityPending(id) {
+    if (!/^[a-zA-Z0-9_-]+$/.test(String(id))) return null;
+    const file = path.join(this.stateDir, 'quality-pending', `${id}.json`);
+    try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
+  }
+
+  /** Accept the preflight risk for one blocked import and re-run the ordinary import. */
+  async acceptQualityPending(id) {
+    const pending = this._readQualityPending(id);
+    if (!pending) fail('待审导入记录不存在或已被处理');
+    return this.convert({ source: pending.source, collection: pending.collection, acceptQuality: true });
+  }
+
+  /** Retry extraction with forced OCR; remains pending if the new text is still blocked. */
+  async retryQualityPending(id) {
+    const pending = this._readQualityPending(id);
+    if (!pending) fail('待审导入记录不存在或已被处理');
+    return this.convert({ source: pending.source, collection: pending.collection, ocr: true });
+  }
+
+  /** Discard a blocked import without touching the knowledge base; clear its manifest issue. */
+  async discardQualityPending(id) {
+    const pending = this._readQualityPending(id);
+    if (!pending) fail('待审导入记录不存在或已被处理');
+    const manifest = this._manifest();
+    const issue = manifest.issues?.[pending.key];
+    if (issue && issue.kind === 'blocked' && issue.pendingId === id) {
+      delete manifest.issues[pending.key];
+      this._saveManifest(manifest);
+    }
+    try { fs.rmSync(path.join(this.stateDir, 'quality-pending', `${id}.json`), { force: true }); } catch { /* best-effort */ }
+    return { discarded: true, pendingId: id, source: pending.source };
   }
 
   async rerankTexts(query, documents) {

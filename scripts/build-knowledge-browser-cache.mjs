@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readMetadataStore, applyBibliographicRecord } from '../src/bibliographic-store.js';
 import {
@@ -21,6 +22,47 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WORKSPACE_DEFAULT = path.resolve(__dirname, '..', '..');
 const CJK_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/u;
+
+// R14 was delivered as per-chapter PDFs, one directory per manual. Each DYNA
+// slice is a Markdown conversion of the chapter PDF with the same relative
+// path (`.md` -> `.pdf`), so opening the source needs no page mapping.
+export const DYNA_SOURCE_ROOT_DEFAULT = 'D:\\PDF cut\\R14\\R14';
+export const DYNA_MANUAL_SOURCES = Object.freeze([
+  { dir: 'LS-DYNA_Manual_Volume_I_R14_processed.pdf', id: 'dyna-manual-volume-i-r14', title: 'LS-DYNA Manual Volume I (R14)' },
+  { dir: 'LS-DYNA_Manual_Volume_II_R14_processed.pdf', id: 'dyna-manual-volume-ii-r14', title: 'LS-DYNA Manual Volume II (R14)' },
+  { dir: 'LS-DYNA_Manual_Volume_III_R14_processed.pdf', id: 'dyna-manual-volume-iii-r14', title: 'LS-DYNA Manual Volume III (R14)' },
+  { dir: 'LS-DYNA_Users_Guide_processed.pdf', id: 'dyna-users-guide-r14', title: 'LS-DYNA Users Guide (R14)' },
+  { dir: 'LS-DYNA_Implicit_Analysis_Guide_processed.pdf', id: 'dyna-implicit-analysis-guide-r14', title: 'LS-DYNA Implicit Analysis Guide (R14)' },
+  { dir: 'LS-DYNA_LS-PrePost_Tutorials_processed.pdf', id: 'dyna-ls-prepost-tutorials-r14', title: 'LS-DYNA LS-PrePost Tutorials (R14)' },
+]);
+const DYNA_MANUAL_BY_DIR = new Map(DYNA_MANUAL_SOURCES.map((source) => [source.dir, source]));
+
+export function resolveDynaSourceRoot() {
+  const override = process.env.DSH_DYNA_SOURCE_ROOT;
+  return override && override.trim() ? path.resolve(override.trim()) : DYNA_SOURCE_ROOT_DEFAULT;
+}
+
+function dynaManualForRel(rel) {
+  const parts = String(rel || '').split('/');
+  if (parts.length < 4 || parts[1] !== 'R14') return null;
+  const manual = DYNA_MANUAL_BY_DIR.get(parts[2]);
+  if (!manual) return null;
+  return { ...manual, docRel: parts.slice(3).join('/') };
+}
+
+function dynaSliceSourcePath(rel, sourceRoot) {
+  const manual = dynaManualForRel(rel);
+  if (!manual) return '';
+  const pdfRel = manual.docRel.replace(/\.md$/i, '') + '.pdf';
+  const candidate = path.resolve(sourceRoot, manual.dir, ...pdfRel.split('/'));
+  try {
+    if (fs.statSync(candidate).isFile()) return candidate;
+  } catch {
+    // The source root can be absent on another machine; keep the tag and omit
+    // the button instead of inventing a path.
+  }
+  return '';
+}
 
 function parseArgs(argv) {
   const result = {};
@@ -195,10 +237,16 @@ function describeNonLiterature(collection, rel) {
   if (collection === 'DYNA' || collection === 'DYNA2') {
     const lower = rel.toLowerCase();
     const tags = ['LS-DYNA'];
+    const manual = dynaManualForRel(rel);
+    if (manual) tags.push(manual.title);
     if (/manual|guide|手册|tutorial|教程/.test(lower)) tags.push('手册 / 教程');
     if (/keyword|control|contact|material|card|关键字|卡片/.test(lower)) tags.push('关键字');
     if (/常用材料参数|材料参数/.test(rel)) tags.push('材料参数');
-    return { domain: 'LS-DYNA 资料库', tags };
+    return {
+      domain: 'LS-DYNA 资料库',
+      tags,
+      ...(manual ? { sourceGroup: manual.id, manualTitle: manual.title } : {}),
+    };
   }
   return { domain: collection, tags: [collection] };
 }
@@ -215,6 +263,7 @@ export async function buildBrowserCache(workspace = WORKSPACE_DEFAULT) {
   await knowledge.refresh({ force: true });
   const catalog = JSON.parse(await fsp.readFile(catalogPath, 'utf8'));
   const literatureRoot = catalog.source_root || 'D:\\文献';
+  const dynaRoot = resolveDynaSourceRoot();
   const catalogMap = new Map(catalog.items.map((item) => [item.rel, item]));
   const manifest = JSON.parse(await fsp.readFile(manifestPath, 'utf8'));
   const manifestMap = new Map();
@@ -257,15 +306,21 @@ export async function buildBrowserCache(workspace = WORKSPACE_DEFAULT) {
     const collection = doc.collection;
     const item = catalogMap.get(rel) || null;
     const entry = manifestMap.get(rel) || null;
-    const sourcePath = normalizeSourcePath(rel, item, entry, literatureRoot);
+    const sourcePath = normalizeSourcePath(rel, item, entry, literatureRoot)
+      || ((collection === 'DYNA' || collection === 'DYNA2') ? dynaSliceSourcePath(rel, dynaRoot) : '');
     const abstract = extractAbstract(doc.raw);
     const pageParts = rel.split('/');
     const pages = item?.pages ?? entry?.pages ?? null;
-    const chars = item?.chars ?? doc.raw.length;
+    // Single source of truth for text length: the Markdown actually loaded by
+    // KnowledgeLibrary (NFKC-normalized chars), not the often-stale catalog
+    // snapshot copied from legacy repair metadata.
+    const chars = doc.raw.length;
     let domain = '';
     let tags = [];
     let category = null;
     let classification = null;
+    let sourceGroup = null;
+    let manualTitle = null;
     if (collection === '文献') {
       // 领域来自人工维护的二级目录。导入器会把新文献放在文献根目录，
       // 那里第二段是文件名，不是领域；未知目录同样不能伪装成新领域。
@@ -318,6 +373,8 @@ export async function buildBrowserCache(workspace = WORKSPACE_DEFAULT) {
       const described = describeNonLiterature(collection, rel);
       domain = described.domain;
       tags = described.tags;
+      sourceGroup = described.sourceGroup || null;
+      manualTitle = described.manualTitle || null;
     }
     const format = sourceFormat(item, entry, sourcePath);
     if (!tags.includes(format)) tags.push(format);
@@ -337,6 +394,7 @@ export async function buildBrowserCache(workspace = WORKSPACE_DEFAULT) {
       ...(classification ? { classification } : {}),
       domain,
       tags: [...new Set(tags)],
+      ...(sourceGroup ? { sourceGroup, manualTitle } : {}),
       abstract: abstract.text,
       abstractSource: abstract.source,
       pages,
@@ -406,6 +464,10 @@ export async function buildBrowserCache(workspace = WORKSPACE_DEFAULT) {
 
   const indexedCount = Object.keys(indexed).length;
   const drift = items.filter((x) => !x.indexed).length;
+  const staleContent = [...knowledge.docs.values()].filter((doc) => {
+    const entry = indexed[doc.rel];
+    return entry && entry.sha256 !== createHash('sha256').update(doc.raw).digest('hex');
+  }).length;
   const totalBytes = items.reduce((sum, x) => sum + x.bytes, 0);
   const totalChars = items.reduce((sum, x) => sum + x.chars, 0);
   return {
@@ -436,6 +498,7 @@ export async function buildBrowserCache(workspace = WORKSPACE_DEFAULT) {
       currentDocuments: items.length,
       missingCurrentDocuments: drift,
       staleIndexDocuments: Object.keys(indexed).filter((rel) => !knowledge.docs.has(rel)).length,
+      staleContentDocuments: staleContent,
       updatedAt: embedding.updatedAt || null,
     },
     docs: Object.fromEntries(items.map((item) => [item.id, item])),
