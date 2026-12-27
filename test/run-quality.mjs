@@ -21,6 +21,7 @@ const { QualityService } = await load('src/quality-service.js');
 const { KnowledgeLibrary } = await load('src/knowledge-library.js');
 const { IngestService } = await load('src/ingest-service.js');
 const { buildBrowserCache } = await load('scripts/build-knowledge-browser-cache.mjs');
+const { KnowledgeBrowser } = await load('src/knowledge-browser.js');
 
 let passed = 0;
 const failures = [];
@@ -439,6 +440,139 @@ await check('quality jobs: background rollback restores files and exposes the la
   assert.equal(readText(world.files[alphaRel]), alphaOriginal);
   assert.equal(readText(world.files[gammaRel]), gammaOriginal);
   assert.equal(world.service.currentJob().kind, 'rollback');
+});
+
+await check('quality detail: riskDetail paginates flagged documents and rejects malformed flags and paging', async () => {
+  const world = await makeQualityWorld('risk-detail');
+  const additions = {
+    '文献/01_爆炸力学与冲击波/delta.md': '# Delta\n\n重复重复，重复重复，重复重复。\n',
+    '实验室/epsilon.md': '# Epsilon\n\n这里也有重复重复。\n',
+    '通用/zeta.md': '# Zeta\n\n这里有一个私有字符\uE000。\n',
+  };
+  for (const [rel, text] of Object.entries(additions)) {
+    const file = path.join(world.knowledgeRoot, ...rel.split('/'));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text, 'utf8');
+  }
+  await world.knowledge.refresh({ force: true });
+  await world.service.scan();
+  const first = await world.service.riskDetail('repeated_cjk', { limit: 1, offset: 0 });
+  assert.equal(first.flag, 'repeated_cjk');
+  assert.equal(first.severity, 'review');
+  assert.equal(first.total, 2);
+  assert.equal(first.documents.length, 1);
+  assert.equal(first.documents[0].rel, '文献/01_爆炸力学与冲击波/delta.md');
+  assert.equal(first.documents[0].count, 3);
+  assert.ok(first.documents[0].samples.length >= 1);
+  assert.ok(first.documents[0].samples[0].context.includes('重复重复'));
+  assert.ok(first.note.includes('不是内容对错结论'));
+  const second = await world.service.riskDetail('repeated_cjk', { limit: 1, offset: 1 });
+  assert.equal(second.documents.length, 1);
+  assert.equal(second.documents[0].rel, '实验室/epsilon.md');
+  assert.equal(second.documents[0].count, 1);
+  const pua = await world.service.riskDetail('private_use');
+  assert.equal(pua.total, 1);
+  assert.equal(pua.documents[0].rel, '通用/zeta.md');
+  assert.ok(pua.documents[0].samples[0].context.includes('私有'));
+  await assert.rejects(() => world.service.riskDetail('no_such_flag'), (error) => error.status === 400);
+  await assert.rejects(() => world.service.riskDetail('repeated_cjk', { limit: 0 }), (error) => error.status === 400);
+  await assert.rejects(() => world.service.riskDetail('repeated_cjk', { limit: 101 }), (error) => error.status === 400);
+  await assert.rejects(() => world.service.riskDetail('repeated_cjk', { offset: -1 }), (error) => error.status === 400);
+  await assert.rejects(() => world.service.riskDetail('repeated_cjk', { limit: 1.5 }), (error) => error.status === 400);
+});
+
+await check('quality detail: KnowledgeBrowser validates risk/pending-detail requests and summarizes only changed risks', async () => {
+  const world = await makeQualityWorld('detail-routes');
+  const browser = Object.create(KnowledgeBrowser.prototype);
+  browser.quality = world.service;
+  await world.service.scan();
+  await assert.rejects(() => browser.qualityRisk(null), (error) => error.status === 400);
+  await assert.rejects(() => browser.qualityRisk({ flag: '  ' }), (error) => error.status === 400);
+  const risk = await browser.qualityRisk({ flag: 'cjk_char_spacing' });
+  assert.equal(risk.flag, 'cjk_char_spacing');
+  assert.ok(risk.total >= 1);
+  await assert.rejects(() => browser.qualityPendingDetail(''), (error) => error.status === 400);
+  await assert.rejects(() => browser.qualityPendingDetail('not-this-pending'), (error) => error.status === 404);
+
+  const review = (counts = {}) => ({ level: 'review', title: 'x', collection: '文献', counts });
+  const after = {
+    generatedAt: '2026-12-27T00:00:00Z',
+    totals: { documents: 5, reviewDocuments: 4, noticeDocuments: 0 },
+    documents: {
+      'old-still.md': review({ repeated_cjk: 2 }),
+      'old-clean-now-risk.md': review({ repeated_cjk: 1 }),
+      'new-risk.md': review({ repeated_cjk: 4, private_use: 2 }),
+      'new-clean.md': { level: 'clean', counts: {} },
+      'unrelated-drift.md': review({ angle_markup: 3 }),
+    },
+  };
+  const before = { documents: {
+    'old-still.md': review({ repeated_cjk: 2 }),
+    'old-clean-now-risk.md': { level: 'clean', counts: {} },
+    'unrelated-drift.md': { level: 'clean', counts: {} },
+  } };
+  const summary = browser._importQualitySummary(after, before, ['old-still.md', 'old-clean-now-risk.md', 'new-risk.md', 'new-clean.md']);
+  assert.equal(summary.baselineAvailable, true);
+  assert.equal(summary.changedReviewDocuments, 3, 'changed review docs are old-still + old-clean-now-risk + new-risk');
+  assert.equal(summary.newRiskDocuments, 2, 'old-clean-now-risk and new-risk are new; old-still was already flagged; unrelated drift was not changed');
+  assert.equal(summary.priorRiskDocuments, 1);
+  assert.deepEqual(summary.newRisks.map((row) => row.rel).sort(), ['new-risk.md', 'old-clean-now-risk.md']);
+  assert.deepEqual(summary.priorRisks.map((row) => row.rel), ['old-still.md']);
+  const newRisk = summary.newRisks.find((row) => row.rel === 'new-risk.md');
+  assert.deepEqual(newRisk.reasons.map((row) => row.id).sort(), ['private_use', 'repeated_cjk']);
+  assert.equal(summary.truncated, false);
+  const noBaseline = browser._importQualitySummary(after, null, ['old-still.md', 'new-clean.md', 'new-risk.md']);
+  assert.equal(noBaseline.baselineAvailable, false);
+  assert.deepEqual(noBaseline.newRisks.map((row) => row.rel).sort(), ['new-risk.md', 'old-still.md']);
+  assert.equal(noBaseline.newRiskDocuments, 2);
+  assert.equal(noBaseline.priorRiskDocuments, 0);
+  const many = {
+    generatedAt: 't', totals: { documents: 36, reviewDocuments: 35, noticeDocuments: 0 },
+    documents: Object.fromEntries(Array.from({ length: 35 }, (_, i) => [`many-${i}.md`, review({ repeated_cjk: 1 })])),
+  };
+  const truncated = browser._importQualitySummary(many, null, Object.keys(many.documents));
+  assert.equal(truncated.newRiskDocuments, 35);
+  assert.equal(truncated.newRisks.length, 30);
+  assert.equal(truncated.truncated, true);
+});
+
+await check('quality detail: pendingDetail returns bounded preflight metadata without persisting raw text', async () => {
+  const root = tempDir('pending-detail');
+  const source = path.join(root, 'source');
+  const knowledgeRoot = path.join(root, 'DSHKnowledge', 'knowledge');
+  const stateDir = path.join(root, 'DSHKnowledge', '.workspace-library');
+  fs.mkdirSync(source, { recursive: true });
+  fs.writeFileSync(path.join(source, 'blocked-a.txt'), `私有字符样例\n\n${PUA_PRIVATE.repeat(60)}\n`, 'utf8');
+  const knowledge = new KnowledgeLibrary(knowledgeRoot);
+  const ingest = new IngestService(knowledge, {
+    workspaceRoot: root, packageDir: pluginDir, stateDir, python,
+    mineruDir: path.join(root, 'no-mineru'),
+    embedding: { backend: 'qwen', provider: 'cpu', threads: 2, batchSize: 4, maxLength: 256, maxChars: 250, overlap: 30 },
+  });
+  const quality = new QualityService({ workspaceRoot: root, knowledge, ingest });
+  ingest.quality = quality;
+  const first = await ingest.convert({ source, collection: '质检测试' });
+  assert.equal(first.blocked, 1);
+  const pending = await quality.pendingList();
+  assert.equal(pending.length, 1);
+  const detail = await quality.pendingDetail(pending[0].id);
+  assert.equal(detail.id, pending[0].id);
+  assert.equal(detail.source, path.join(source, 'blocked-a.txt'));
+  assert.equal(detail.collection, '质检测试');
+  assert.equal(detail.verdict, 'blocked');
+  assert.equal(detail.title, '私有字符样例');
+  assert.ok(detail.issues.some((issue) => issue.code === 'private_use' && issue.severity === 'high'));
+  assert.ok(detail.highlights.effectiveChars > 0);
+  assert.equal(typeof detail.highlights.pua.total, 'number');
+  assert.ok(detail.counts.private_use >= 60);
+  assert.ok(Array.isArray(detail.samples.private_use));
+  assert.ok(detail.note.includes('不提供原文全文'));
+  const pendingDir = path.join(stateDir, 'quality-pending');
+  const pendingFiles = fs.readdirSync(pendingDir).filter((name) => name.endsWith('.json'));
+  assert.equal(pendingFiles.length, 1);
+  const raw = pendingFiles.map((name) => readText(path.join(pendingDir, name))).join('\n');
+  assert.ok(!raw.includes(PUA_PRIVATE.repeat(30)), 'pending file must not contain the full extracted text');
+  await assert.rejects(() => quality.pendingDetail('not-this-pending'), (error) => error.status === 404);
 });
 
 console.log(`\n${passed} passed, ${failures.length} failed`);

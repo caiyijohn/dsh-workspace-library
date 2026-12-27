@@ -232,6 +232,76 @@ export class QualityService {
     return readJson(path.join(this.pendingDir, `${id}.json`));
   }
 
+  /**
+   * Read-only detail for one quality flag: the ledger rows that carry it,
+   * their counts and the example snippets already stored by scanText.
+   * This never re-reads source PDFs and never exposes full document text.
+   */
+  async riskDetail(flag, { limit = 40, offset = 0 } = {}) {
+    const group = FLAG_GROUPS.find((item) => item.id === flag);
+    if (!group) throw Object.assign(new Error('未知的质量分组'), { status: 400 });
+    const state = await this.readState();
+    if (!state) throw Object.assign(new Error('还没有质量账本，请先重新扫描'), { status: 409 });
+    const safeLimit = Number(limit);
+    const safeOffset = Number(offset);
+    if (!Number.isInteger(safeLimit) || safeLimit < 1 || safeLimit > 100) {
+      throw Object.assign(new Error('limit 必须是 1–100 的整数'), { status: 400 });
+    }
+    if (!Number.isInteger(safeOffset) || safeOffset < 0) {
+      throw Object.assign(new Error('offset 必须是非负整数'), { status: 400 });
+    }
+    const rows = Object.values(state.documents || {})
+      .filter((doc) => Number(doc?.counts?.[flag] || 0) > 0)
+      .sort((a, b) => Number(b.counts[flag]) - Number(a.counts[flag]) || String(a.rel).localeCompare(String(b.rel), 'zh-CN'));
+    const documents = rows.slice(safeOffset, safeOffset + safeLimit).map((doc) => ({
+      rel: doc.rel,
+      title: doc.title || doc.rel,
+      collection: doc.collection || '',
+      level: doc.level || 'review',
+      count: Number(doc.counts[flag] || 0),
+      counts: doc.counts || {},
+      flags: doc.flags || {},
+      pua: doc.pua || null,
+      pageMarkers: doc.pageMarkers || null,
+      samples: Array.isArray(doc.samples?.[flag]) ? doc.samples[flag] : [],
+    }));
+    return {
+      flag, label: group.label, hint: group.hint, severity: group.severity,
+      generatedAt: state.generatedAt || null,
+      total: rows.length, offset: safeOffset, limit: safeLimit,
+      documents,
+      note: '只展示质量账本中的计数与抽样片段，供定位原文；不是内容对错结论。',
+    };
+  }
+
+  /**
+   * Read-only detail for one blocked import-pending record. The pending file
+   * contains only preflight metadata and bounded samples; the raw extracted
+   * text was never persisted there.
+   */
+  async pendingDetail(id) {
+    const record = await this.readPending(id);
+    if (!record) throw Object.assign(new Error('待审导入记录不存在或已被处理'), { status: 404 });
+    const preflight = record.preflight || {};
+    const issues = (record.issues || preflight.issues || []).map((issue) => ({
+      code: issue.code, severity: issue.severity, title: issue.title,
+      detail: issue.detail || '', count: Number(issue.count || 0),
+      autoFixable: issue.autoFixable === true,
+    }));
+    return {
+      id: record.id, createdAt: record.createdAt || null, updatedAt: record.updatedAt || null,
+      source: record.source || '', collection: record.collection || '',
+      title: record.title || '', pages: record.pages ?? preflight.highlights?.pages ?? null,
+      extractor: record.extractor || preflight.highlights?.extractor || '',
+      verdict: 'blocked', issues,
+      highlights: preflight.highlights || null,
+      autoFixableRules: Array.isArray(preflight.autoFixableRules) ? preflight.autoFixableRules : [],
+      samples: preflight.samples || {},
+      counts: preflight.counts || null,
+      note: '这里只显示导入预检的计数与有限片段，不提供原文全文；请据原 PDF 决定是否接受风险、重做 OCR 或舍弃。',
+    };
+  }
+
   async getOverview({ refresh = false } = {}) {
     let state = await this.readState();
     if (!state || refresh) state = await this.scan();

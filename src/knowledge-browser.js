@@ -26,6 +26,7 @@ import {
   createCategory, renameCategory, deleteCategory, assignDocumentCategory, resetDocumentCategory,
   recordAutomaticClassification, AUTO_CLASSIFICATION_RULES_VERSION,
 } from './classification-store.js';
+import { FLAG_GROUPS } from './quality-service.js';
 
 export const API_PREFIX = '/api/workspace-library';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -592,6 +593,73 @@ export class KnowledgeBrowser {
     return this._requireQuality().currentJob();
   }
 
+  async qualityRisk(body = {}) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) fail('请求必须是 JSON 对象', 400);
+    const flag = typeof body.flag === 'string' ? body.flag.trim() : '';
+    if (!flag) fail('缺少质量分组 flag', 400);
+    const limit = body.limit === undefined ? 40 : body.limit;
+    const offset = body.offset === undefined ? 0 : body.offset;
+    return this._requireQuality().riskDetail(flag, { limit, offset });
+  }
+
+  async qualityPendingDetail(id) {
+    if (typeof id !== 'string' || id.trim() === '') fail('缺少待审导入记录 id', 400);
+    return this._requireQuality().pendingDetail(id.trim());
+  }
+
+  _qualityReasons(doc) {
+    const counts = doc?.counts || {};
+    return FLAG_GROUPS
+      .filter((group) => group.severity === 'review' && Number(counts[group.id] || 0) > 0)
+      .map((group) => ({ id: group.id, label: group.label, count: Number(counts[group.id] || 0) }));
+  }
+
+  /**
+   * Summarize the quality scan that runs after an import job. "New" means
+   * newly flagged as review compared with the ledger before this job; when no
+   * earlier ledger exists, only the documents changed by this job are used as
+   * the baseline. Already-known risks in changed docs are reported separately.
+   */
+  _importQualitySummary(after, before, changedRels = []) {
+    const currentDocs = after?.documents || {};
+    const beforeDocs = before && before.documents && typeof before.documents === 'object' ? before.documents : null;
+    const beforeReview = new Set(beforeDocs
+      ? Object.keys(beforeDocs).filter((rel) => beforeDocs[rel]?.level === 'review')
+      : []);
+    const changed = new Set(changedRels);
+    // "New" always means a document touched by this import job. Comparing
+    // every doc in the ledger would blame this job for older drift (for
+    // example a manually edited file that had not been scanned yet).
+    const newRels = Object.keys(currentDocs).filter((rel) => changed.has(rel)
+      && currentDocs[rel]?.level === 'review' && !beforeReview.has(rel));
+    const changedReviewRels = [...changed].filter((rel) => currentDocs[rel]?.level === 'review');
+    const newSet = new Set(newRels);
+    const priorChangedReviewRels = changedReviewRels.filter((rel) => !newSet.has(rel));
+    const row = (rel) => {
+      const doc = currentDocs[rel] || {};
+      return {
+        rel,
+        title: doc.title || rel,
+        collection: doc.collection || '',
+        reasons: this._qualityReasons(doc),
+      };
+    };
+    const maxListed = 30;
+    return {
+      generatedAt: after?.generatedAt || null,
+      documents: Number(after?.totals?.documents || 0),
+      reviewDocuments: Number(after?.totals?.reviewDocuments || 0),
+      noticeDocuments: Number(after?.totals?.noticeDocuments || 0),
+      baselineAvailable: Boolean(beforeDocs),
+      changedReviewDocuments: changedReviewRels.length,
+      newRiskDocuments: newRels.length,
+      newRisks: newRels.slice(0, maxListed).map(row),
+      priorRiskDocuments: priorChangedReviewRels.length,
+      priorRisks: priorChangedReviewRels.slice(0, maxListed).map(row),
+      truncated: newRels.length > maxListed || priorChangedReviewRels.length > maxListed,
+    };
+  }
+
   async resolveQualityPending(body = {}) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) fail('请求必须是 JSON 对象', 400);
     const id = typeof body.id === 'string' ? body.id.trim() : '';
@@ -961,6 +1029,8 @@ export class KnowledgeBrowser {
       items: job.items.slice(-120), index: job.index ? { ...job.index } : null,
       embeddingError: job.embeddingError || null, ocrError: job.ocrError || null,
       classificationError: job.classificationError || null, classification: job.classification ? { ...job.classification } : null,
+      qualityError: job.qualityError || null,
+      quality: job.quality ? { ...job.quality, newRisks: (job.quality.newRisks || []).map((risk) => ({ ...risk, reasons: (risk.reasons || []).map((reason) => ({ ...reason })) })), priorRisks: (job.quality.priorRisks || []).map((risk) => ({ ...risk, reasons: (risk.reasons || []).map((reason) => ({ ...reason })) })) } : null,
       error: job.error || null, message: job.message,
     };
   }
@@ -1006,6 +1076,7 @@ export class KnowledgeBrowser {
       totals: { scanned: 0, processed: 0, imported: 0, updated: 0, unchanged: 0, duplicates: 0, conflicts: 0, failed: 0 },
       items: [], index: null, embeddingError: null, ocrError: null, error: null,
       classificationError: null, classification: null,
+      qualityError: null, quality: null,
       message: `准备处理 ${paths.length} 项选择…`,
     };
     const details = { paths };
@@ -1019,6 +1090,8 @@ export class KnowledgeBrowser {
 
   async _runImport(job, details) {
     const modelRuntime = this.ingest?.modelRuntime;
+    const changedRels = new Set();
+    let qualityBefore = null;
     try {
       // MinerU is intentionally not kept around between imports: it is the
       // largest local model, so bring its server up only for extraction and
@@ -1030,6 +1103,9 @@ export class KnowledgeBrowser {
         try { await modelRuntime.beginImport(); }
         catch (error) { job.ocrError = String(error?.message || error); }
       }
+      try {
+        if (this.quality && typeof this.quality.readState === 'function') qualityBefore = await this.quality.readState();
+      } catch { /* a missing/unreadable prior ledger is treated as no baseline */ }
       for (let index = 0; index < details.paths.length; index++) {
         const source = details.paths[index];
         if (!['running'].includes(job.state)) return;
@@ -1044,6 +1120,7 @@ export class KnowledgeBrowser {
               source: item.source || source, action: item.action, title: item.title || null,
               path: item.path || null, duplicate_of: item.duplicate_of || null, reason: item.reason || null,
             });
+            if ((item.action === 'imported' || item.action === 'updated') && typeof item.path === 'string' && item.path) changedRels.add(item.path);
           }
           if (job.items.length > 300) job.items = job.items.slice(-300);
         } catch (error) {
@@ -1092,11 +1169,27 @@ export class KnowledgeBrowser {
           job.classificationError = String(error?.message || error);
         }
       }
+      if (this.quality && changedRels.size > 0) {
+        job.phase = 'scanning';
+        job.message = '文献已写入，正在核对质量账本与本次导入的新增风险…';
+        try {
+          // The quality ledger's checks compare against the browser cache, so
+          // rebuild it once after all writes (and classification overlay work)
+          // before scanning. This never changes document text or originals.
+          await this.ensureCache(true);
+          const fresh = await this.quality.scan();
+          job.quality = this._importQualitySummary(fresh, qualityBefore, [...changedRels]);
+        } catch (error) {
+          // A failed quality scan must never make a written import look failed.
+          job.qualityError = String(error?.message || error);
+        }
+      }
       job.phase = 'done';
       job.state = 'done';
       job.finishedAt = new Date().toISOString();
       job.message = job.embeddingError ? '文献已写入知识库，但语义索引更新失败（仍可关键词检索）'
         : job.classificationError ? '文献已写入知识库，但本地自动分类暂未完成（不影响原文和检索）'
+          : job.qualityError ? '文献已写入知识库，但质量扫描暂未完成（不影响原文和检索）'
           : '新增知识处理完成';
     } catch (error) {
       job.state = 'error';
@@ -1391,6 +1484,25 @@ export function registerKnowledgeBrowser(webServer, browser, logger) {
         const bad = methodAllowed(request, ['GET']); if (bad) return bad;
         const refresh = new URL(request.url).searchParams.get('refresh') === '1';
         return json(await browser.qualityOverview({ refresh }));
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/quality-risk`, auth: 'required',
+      resource: async (request) => {
+        const bad = methodAllowed(request, ['GET']); if (bad) return bad;
+        const params = new URL(request.url).searchParams;
+        return json(await browser.qualityRisk({
+          flag: params.get('flag') || '',
+          limit: params.has('limit') ? Number(params.get('limit')) : undefined,
+          offset: params.has('offset') ? Number(params.get('offset')) : undefined,
+        }));
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/quality-pending-detail`, auth: 'required',
+      resource: async (request) => {
+        const bad = methodAllowed(request, ['GET']); if (bad) return bad;
+        return json(await browser.qualityPendingDetail(new URL(request.url).searchParams.get('id') || ''));
       },
     },
     {

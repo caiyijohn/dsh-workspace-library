@@ -1649,6 +1649,163 @@ await check('quality ledger runs apply and rollback in a non-blocking background
   } finally { await rt.unmount(); }
 });
 
+await check('import task dock reports post-import quality risks and opens the quality ledger', async () => {
+  const qualitySummary = {
+    generatedAt: '2026-12-27T02:00:00.000Z', documents: 30, reviewDocuments: 3, noticeDocuments: 2,
+    baselineAvailable: true, changedReviewDocuments: 2, newRiskDocuments: 2,
+    newRisks: [
+      { rel: '文献/01_爆炸力学与冲击波/alpha.md', title: 'Alpha 文档', collection: '文献', reasons: [{ id: 'repeated_cjk', label: '中文叠字/重复', count: 4 }] },
+      { rel: '文献/02_破片与壳体破碎/beta.md', title: 'Beta 文档', collection: '文献', reasons: [{ id: 'private_use', label: '私有区字符', count: 2 }] },
+    ],
+    priorRiskDocuments: 1, priorRisks: [{ rel: '文献/old.md', title: 'Old 文档', collection: '文献', reasons: [{ id: 'angle_markup', label: '尖括号/HTML 残留', count: 2 }] }],
+    truncated: false,
+  };
+  const running = runningJob({ id: 'job-quality-summary', phase: 'scanning', collection: '文献', totals: { imported: 2, updated: 0, duplicates: 0, unchanged: 0, conflicts: 0, failed: 0 } });
+  const done = doneJob({ id: 'job-quality-summary', collection: '文献', totals: { imported: 2, updated: 0, duplicates: 0, unchanged: 0, conflicts: 0, failed: 0 }, quality: qualitySummary });
+  let currentJob = running;
+  const rules = [{ id: 'cjk_spaces', label: '清理中文之间的多余空格', description: '跳过代码围栏' }];
+  const qualityOverview = {
+    generatedAt: '2026-12-27T02:00:00.000Z', rulesVersion: 'quality-rules-1.0', rules, safeRuleIds: ['cjk_spaces'],
+    totals: { documents: 30, cleanDocuments: 24, noticeDocuments: 2, reviewDocuments: 3, pending: 0 },
+    checks: [{ id: 'documents', label: 'Markdown 文档数', ok: true, expected: 30, actual: 30 }],
+    issueGroups: [{ id: 'repeated_cjk', label: '中文叠字/重复', hint: '可能来自 OCR 重复，也可能是正常叠词', severity: 'review', documents: 2, occurrences: 5 }],
+    pendingList: [], latestAppliedOperation: null, operations: [],
+  };
+  const routes = {
+    '/import-current': () => jsonResponse(200, { job: currentJob }),
+    '/import-status': () => jsonResponse(200, currentJob),
+    '/refresh': () => jsonResponse(200, overview('after', [oldDoc, newDoc])),
+    '/quality': () => jsonResponse(200, qualityOverview),
+  };
+  const rt = createHarness(overview('base', [oldDoc]), routes);
+  try {
+    await rt.mount();
+    await rt.waitFor(() => textOf(byClass(rt.tree, 'wl-taskpill')).includes('正在核对质量账本'), 'scanning phase in the pill');
+    byClass(rt.tree, 'wl-taskpill').props.onClick();
+    await rt.advance(1);
+    assert.ok(textOf(byClass(rt.tree, 'wl-taskdock')).includes('正在核对全库质量账本并标出本次新增的需复核风险'));
+    assert.ok(textOf(byClass(rt.tree, 'wl-taskdock')).includes('正在核对质量账本'));
+    currentJob = done;
+    await rt.advance(500);
+    await rt.waitFor(() => textOf(byClass(rt.tree, 'wl-taskpill')).includes('请留意提示'), 'quality-risk warning pill');
+    assert.ok(textOf(byClass(rt.tree, 'wl-taskpill')).includes('后台完成，请留意提示 · 新增 2 篇'));
+    const dockText = textOf(byClass(rt.tree, 'wl-taskdock'));
+    assert.ok(dockText.includes('后台任务完成，请留意提示'));
+    assert.ok(dockText.includes('本次导入新增 2 篇需复核'), 'the post-import quality summary is shown in the task dock');
+    assert.ok(dockText.includes('质量账本需复核 3 篇 · 仅提示 2 篇'));
+    assert.ok(dockText.includes('与导入前的质量账本相比，本次新进入“需人工复核”的文档。这是文本层提示，不代表内容对错。'));
+    assert.ok(dockText.includes('Alpha 文档'));
+    assert.ok(dockText.includes('中文叠字/重复 4 处'));
+    assert.ok(dockText.includes('私有区字符 2 处'));
+    assert.ok(dockText.includes('另有 1 篇本次更新文档在导入前就已被标记需复核，不属于本次新增。'));
+    assert.ok(button(byClass(rt.tree, 'wl-taskdock'), '查看新增风险'), 'the dock links to the full risk ledger');
+    button(byClass(rt.tree, 'wl-taskdock'), '查看新增风险').props.onClick();
+    await rt.waitFor(() => byClass(rt.tree, 'wl-quality') && textOf(byClass(rt.tree, 'wl-quality')).includes('中文叠字/重复'), 'quality ledger opened from the import dock');
+    assert.ok(textOf(byClass(rt.tree, 'wl-quality')).includes('需人工复核'));
+    assert.equal(rt.error, null);
+  } finally { await rt.unmount(); }
+});
+
+await check('quality ledger expands risk groups with samples and shows bounded pending preflight detail', async () => {
+  const rules = [
+    { id: 'control_chars', label: '移除 C0/C1 控制字符', description: '删除不可见控制码' },
+    { id: 'cjk_spaces', label: '清理中文之间的多余空格', description: '跳过代码围栏' },
+  ];
+  const quality = {
+    generatedAt: '2026-12-27T02:10:00.000Z', rulesVersion: 'quality-rules-1.0', rules, safeRuleIds: rules.map((rule) => rule.id),
+    totals: { documents: 30, cleanDocuments: 26, noticeDocuments: 1, reviewDocuments: 3, pending: 1 },
+    checks: [{ id: 'documents', label: 'Markdown 文档数', ok: true, expected: 30, actual: 30 }],
+    issueGroups: [
+      { id: 'repeated_cjk', label: '中文叠字/重复', hint: '可能来自 OCR 重复，也可能是正常叠词', severity: 'review', documents: 2, occurrences: 5 },
+      { id: 'private_use', label: '私有区字符', hint: '公式或模板符号', severity: 'review', documents: 1, occurrences: 60 },
+    ],
+    pendingList: [{
+      id: 'pending-1', source: 'D:\\tmp\\bad.txt', collection: '测试集合', title: '待审样本文档',
+      issues: [{ code: 'private_use', severity: 'high', title: '公式/符号区存在大量私有区字符', count: 60 }],
+    }],
+    latestAppliedOperation: null, operations: [],
+  };
+  const riskBody = {
+    flag: 'repeated_cjk', label: '中文叠字/重复', hint: '可能来自 OCR 重复，也可能是正常叠词', severity: 'review',
+    generatedAt: '2026-12-27T02:10:00.000Z', total: 2, offset: 0, limit: 40,
+    documents: [
+      { rel: '文献/01_爆炸力学与冲击波/alpha.md', title: 'Alpha 文档', collection: '文献', level: 'review', count: 4, counts: { repeated_cjk: 4 }, samples: [{ context: '这里出现重复重复的文本' }] },
+      { rel: '文献/02_破片与壳体破碎/beta.md', title: 'Beta 文档', collection: '文献', level: 'review', count: 1, counts: { repeated_cjk: 1 }, samples: [{ context: '另一处重复重复' }] },
+    ],
+    note: '只展示质量账本中的计数与抽样片段，供定位原文；不是内容对错结论。',
+  };
+  const pendingBody = {
+    id: 'pending-1', createdAt: '2026-12-27T01:00:00.000Z', updatedAt: '2026-12-27T01:00:00.000Z',
+    source: 'D:\\tmp\\bad.txt', collection: '测试集合', title: '待审样本文档', pages: 8, extractor: 'MinerU 4.4.6 local OCR', verdict: 'blocked',
+    issues: [{ code: 'private_use', severity: 'high', title: '公式/符号区存在大量私有区字符', detail: '检测到大量私有区字符', count: 60, autoFixable: false }],
+    highlights: { effectiveChars: 1234, pages: 8, extractor: 'MinerU 4.4.6 local OCR', pageMarkers: { count: 7, declared: 8, missing: [5] }, pua: { total: 60 } },
+    autoFixableRules: ['cjk_spaces'], samples: { private_use: [{ context: '私有字符重复示例…' }] },
+    counts: { private_use: 60 },
+    note: '这里只显示导入预检的计数与有限片段，不提供原文全文；请据原 PDF 决定是否接受风险、重做 OCR 或舍弃。',
+  };
+  const riskRequests = [];
+  const pendingRequests = [];
+  const routes = {
+    '/quality': () => jsonResponse(200, quality),
+    '/quality-risk': (entry) => {
+      const query = new URLSearchParams(entry.query);
+      riskRequests.push({ flag: query.get('flag'), limit: query.get('limit'), offset: query.get('offset') });
+      if (query.get('flag') === 'repeated_cjk') return jsonResponse(200, riskBody);
+      return jsonResponse(500, { error: '模拟的风险详情读取失败' });
+    },
+    '/quality-pending-detail': (entry) => {
+      pendingRequests.push(new URLSearchParams(entry.query).get('id'));
+      return jsonResponse(200, pendingBody);
+    },
+  };
+  const rt = createHarness(overview('base', [oldDoc, newDoc]), routes);
+  const panel = () => byClass(rt.tree, 'wl-quality');
+  try {
+    await rt.mount();
+    await rt.waitFor(() => walk(rt.tree).some((node) => node.type === 'button' && textOf(node).includes('质量账本')), 'quality trigger');
+    walk(rt.tree).find((node) => node.type === 'button' && textOf(node).includes('质量账本')).props.onClick();
+    await rt.waitFor(() => panel() && textOf(panel()).includes('待审导入（1）'), 'quality panel');
+
+    button(panel(), '查看详情').props.onClick();
+    await rt.waitFor(() => textOf(panel()).includes('来源：D:\\tmp\\bad.txt · 集合：测试集合 · 抽取器：MinerU 4.4.6 local OCR · 8 页'), 'pending detail metadata');
+    assert.deepEqual(pendingRequests, ['pending-1']);
+    const pendingText = textOf(byClass(panel(), 'wl-pending-detail'));
+    assert.ok(pendingText.includes('有效字符约 1,234 · 页标记 7 / 8 · 缺第 5 页 · PUA 60'), 'pending detail shows bounded preflight highlights');
+    assert.ok(pendingText.includes('自动可修复规则：清理中文之间的多余空格'));
+    assert.ok(pendingText.includes('公式/符号区存在大量私有区字符'));
+    assert.ok(pendingText.includes('高风险 · 60 处'));
+    assert.ok(pendingText.includes('私有字符重复示例…'));
+    assert.ok(pendingText.includes('不提供原文全文'));
+    assert.ok(button(panel(), '收起详情'));
+    button(panel(), '收起详情').props.onClick();
+    await rt.waitFor(() => !byClass(panel(), 'wl-pending-detail'), 'pending detail collapsed');
+
+    const riskRow = allByClass(panel(), 'wl-quality-row-toggle').find((node) => textOf(node).includes('中文叠字/重复'));
+    assert.ok(riskRow, 'risk group row is a button');
+    riskRow.props.onClick();
+    await rt.waitFor(() => byClass(panel(), 'wl-risk-detail') && textOf(byClass(panel(), 'wl-risk-detail')).includes('Alpha 文档'), 'risk detail expanded');
+    assert.deepEqual(riskRequests, [{ flag: 'repeated_cjk', limit: '40', offset: '0' }]);
+    const riskText = textOf(byClass(panel(), 'wl-risk-detail'));
+    assert.ok(riskText.includes('中文叠字/重复'));
+    assert.ok(riskText.includes('共 2 篇 · 仅显示前 2 篇'));
+    assert.ok(riskText.includes('Alpha 文档'));
+    assert.ok(riskText.includes('中文叠字/重复 4 处'));
+    assert.ok(riskText.includes('这里出现重复重复的文本'));
+    assert.ok(riskText.includes('文献/02_破片与壳体破碎/beta.md'));
+    assert.ok(riskText.includes('不是内容对错结论'));
+    const collapseRow = allByClass(panel(), 'wl-quality-row-toggle').find((node) => textOf(node).includes('中文叠字/重复'));
+    collapseRow.props.onClick();
+    await rt.waitFor(() => !byClass(panel(), 'wl-risk-detail'), 'risk detail collapsed');
+
+    const errorRow = allByClass(panel(), 'wl-quality-row-toggle').find((node) => textOf(node).includes('私有区字符'));
+    errorRow.props.onClick();
+    await rt.waitFor(() => textOf(panel()).includes('风险详情读取失败：模拟的风险详情读取失败'), 'risk detail error is shown in place');
+    const detailAlert = byClass(panel(), 'wl-msg');
+    assert.ok(detailAlert && String(detailAlert.props.className).includes('err'), 'detail error uses an alert style');
+    assert.equal(rt.error, null);
+  } finally { await rt.unmount(); }
+});
+
 await check('a running quality task reattaches after a page remount and stays dismissed once closed', async () => {
   let statusCalls = 0;
   let refreshes = 0;

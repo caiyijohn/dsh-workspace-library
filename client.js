@@ -50,6 +50,7 @@ window.__ModuleLoader__.load({
 .wl-modal-foot .wl-btn{height:36px;min-height:36px;padding:0 14px;border-radius:12px;font-size:13px;line-height:1.25}.wl-modal-foot .wl-foot-manage{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;flex-wrap:nowrap}.wl-foot-manage .wl-manage-trigger{gap:6px;height:36px;min-height:36px;padding:0 14px;border-radius:12px;font-size:13px;line-height:1.25;flex:none}.wl-manage-trigger .wl-manage-caret{flex:none;transition:transform .18s ease}.wl-manage-trigger[aria-expanded="false"] .wl-manage-caret{transform:rotate(0deg)}.wl-manage-trigger[aria-expanded="true"] .wl-manage-caret{transform:rotate(180deg)}.wl-manage-inline{display:flex;align-items:center;gap:8px;flex:1 1 320px;min-width:0;flex-wrap:wrap}.wl-manage-inline .wl-select{height:36px;flex:1 1 150px;min-width:120px;max-width:230px;border-radius:12px;font-size:13px}.wl-manage-inline .wl-btn{height:36px;min-height:36px;padding:0 14px;border-radius:12px;font-size:13px;line-height:1.25;flex:none}.wl-manage-inline .wl-btn.primary{box-shadow:0 3px 9px rgba(59,80,215,.18)}.wl-manage-confirm{display:flex;align-items:center;gap:8px;flex:1 1 100%;min-width:0;flex-wrap:wrap}.wl-manage-inline-warning{margin:0;flex:1 1 240px;min-width:0;font-size:11.5px;line-height:1.55;color:var(--wl-danger-strong);overflow-wrap:anywhere}.wl-manage-confirm-actions{display:flex;align-items:center;gap:6px;flex:none}.wl-manage-inline .wl-manage-inline-error{flex:1 1 100%;margin:0;padding:7px 10px;border-radius:9px;font-size:11.5px;line-height:1.5}@media(max-width:640px){.wl-modal-foot .wl-foot-manage{flex-wrap:wrap}.wl-foot-manage .wl-manage-inline{flex-basis:100%}}@media(max-width:880px){.wl-modal-foot .wl-foot-manage{flex-basis:100%}.wl-foot-actions{margin-left:auto}}
 .wl-import{width:min(740px,100%)}.wl-import .wl-modal-body{padding-top:19px;padding-bottom:23px}.wl-import-intro{margin:0 0 16px;color:var(--wl-sub);font-size:12.5px;line-height:1.75}.wl-import-section{margin-top:17px}.wl-import-label{display:block;margin:0 0 7px;font-size:12px;color:var(--wl-text);font-weight:650}.wl-mode-row{display:flex;gap:9px;flex-wrap:wrap}.wl-mode-btn{flex:1;min-width:170px;text-align:left;border:1px solid var(--wl-line);border-radius:12px;padding:11px 13px;background:var(--wl-card);color:var(--wl-text);font-size:12.5px;font-weight:650}.wl-mode-btn small{display:block;margin-top:3px;font-size:10.5px;font-weight:400;color:var(--wl-sub);line-height:1.5}.wl-mode-btn.active{border-color:color-mix(in srgb,var(--wl-accent) 50%,var(--wl-line));background:color-mix(in srgb,var(--wl-accent) 7%,var(--wl-card))}.wl-import-pickrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}.wl-import-count{font-size:11.5px;color:var(--wl-sub)}.wl-pick-list{max-height:135px;overflow:auto;border:1px solid var(--wl-line);border-radius:11px;background:var(--wl-card2);padding:8px 11px;margin-top:9px;font:11.5px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--wl-sub);overflow-wrap:anywhere}.wl-import-grid{display:grid;grid-template-columns:minmax(170px,1fr);gap:5px;margin-top:7px}.wl-import-collection{height:40px;max-width:none;width:100%}.wl-import-input{width:100%;box-sizing:border-box;height:40px;border:1px solid var(--wl-line);border-radius:11px;padding:0 12px;background:var(--wl-card);color:var(--wl-text);outline:none}.wl-import-input:focus{border-color:var(--wl-accent)}.wl-import-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:20px;flex-wrap:wrap}.wl-import-progress{margin-top:15px;padding:12px 14px;border:1px solid var(--wl-line);border-radius:12px;background:var(--wl-card2);font-size:12.5px;line-height:1.7;color:var(--wl-text)}.wl-import-progress .wl-spin{margin-right:7px;vertical-align:-2px}.wl-import-totals{display:flex;flex-wrap:wrap;gap:6px 13px;margin:8px 0 0;color:var(--wl-sub);font-size:11.5px}.wl-import-totals strong{color:var(--wl-text)}
 .wl-quality{width:min(980px,100%)}.wl-quality-count{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--wl-danger);color:#fff;font-size:10px;font-weight:700;line-height:1}.wl-quality-intro{margin:0 0 13px;color:var(--wl-sub);font-size:12.5px;line-height:1.75}.wl-quality-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:11px 0 14px}.wl-quality-tile{border:1px solid var(--wl-line);border-radius:12px;padding:9px 11px;background:var(--wl-card2);min-width:0}.wl-quality-tile b{display:block;font-size:19px;line-height:1.3;color:var(--wl-text);font-variant-numeric:tabular-nums}.wl-quality-tile span{font-size:10.5px;color:var(--wl-sub);line-height:1.4}.wl-quality-section{margin-top:17px}.wl-quality-section h3{margin:0 0 8px;font-size:12.5px;color:var(--wl-text);letter-spacing:.01em}.wl-quality-checks,.wl-quality-groups,.wl-quality-pending,.wl-quality-changes{display:flex;flex-direction:column;gap:6px}.wl-quality-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;border:1px solid var(--wl-line);border-radius:10px;padding:8px 10px;background:var(--wl-card);font-size:12px;line-height:1.55;min-width:0}.wl-quality-row .wl-quality-name{font-weight:650;color:var(--wl-text);overflow-wrap:anywhere}.wl-quality-row .wl-quality-hint{display:block;margin-top:2px;color:var(--wl-sub);font-size:11px;font-weight:400;line-height:1.55}.wl-quality-num{flex:none;color:var(--wl-sub);font-size:11.5px;font-variant-numeric:tabular-nums;white-space:nowrap}.wl-quality-num.ok{color:var(--wl-success)}.wl-quality-num.bad{color:var(--wl-danger-strong);font-weight:700}.wl-quality-rule{display:flex;align-items:flex-start;gap:8px;padding:6px 0;border-bottom:1px dashed var(--wl-line);font-size:12px;line-height:1.6;cursor:pointer}.wl-quality-rule:last-child{border-bottom:0}.wl-quality-rule input{margin-top:4px;flex:none;accent-color:var(--wl-accent)}.wl-quality-rule span{color:var(--wl-sub);font-size:11px;display:block;margin-top:1px;line-height:1.55}.wl-quality-rule strong{color:var(--wl-text);font-weight:650}.wl-quality-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}.wl-quality-pending-row{border:1px solid rgba(209,69,89,.27);border-radius:11px;padding:10px 12px;background:rgba(209,69,89,.045);font-size:12px;line-height:1.6}.wl-quality-pending-row strong{display:block;color:var(--wl-text);overflow-wrap:anywhere}.wl-quality-pending-row small{display:block;color:var(--wl-sub);font-size:11px;overflow-wrap:anywhere;margin-top:2px}.wl-quality-pending-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:8px}.wl-quality-pending-actions .wl-btn{padding:6px 10px;font-size:11.5px;border-radius:9px}.wl-quality-diff{font:11px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--wl-line);border-radius:9px;padding:7px 9px;margin-top:7px;background:var(--wl-card2);color:var(--wl-sub);max-height:150px;overflow:auto}.wl-quality-empty{font-size:12px;color:var(--wl-sub);padding:5px 0}.wl-quality-foot-note{font-size:11px;color:var(--wl-sub);line-height:1.6}
+.wl-import-quality{margin-top:9px;border:1px solid var(--wl-line);border-radius:11px;padding:9px 11px;background:var(--wl-card2);font-size:11.5px;line-height:1.6;min-width:0}.wl-import-quality.review{border-color:rgba(209,69,89,.3);background:rgba(209,69,89,.045)}.wl-import-quality-head{display:flex;justify-content:space-between;gap:4px 10px;flex-wrap:wrap;align-items:baseline}.wl-import-quality-head strong{color:var(--wl-text);font-size:12px}.wl-import-quality-head span{color:var(--wl-sub);font-size:10.5px}.wl-import-quality-note{margin-top:4px;color:var(--wl-sub);font-size:11px;line-height:1.55}.wl-import-quality .wl-task-actions{margin-top:7px}.wl-import-risk-list{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:5px}.wl-import-risk-list li{padding:6px 8px;border:1px solid var(--wl-line);border-radius:8px;background:var(--wl-card);display:flex;flex-direction:column;gap:1px;min-width:0}.wl-import-risk-list strong{font-size:11.5px;color:var(--wl-text);overflow-wrap:anywhere}.wl-import-risk-reasons{font-size:10.5px;color:var(--wl-danger-strong);overflow-wrap:anywhere}.wl-import-risk-list small{font-size:10px;color:var(--wl-sub);overflow-wrap:anywhere}.wl-quality-row-toggle{width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer;align-items:center}.wl-quality-row-toggle:hover{border-color:color-mix(in srgb,var(--wl-accent) 28%,var(--wl-line));background:var(--wl-card2)}.wl-quality-chevron{display:block;margin-top:3px;text-align:right;font-size:10.5px;color:var(--wl-accent);font-weight:600}.wl-risk-detail{margin-top:-2px;border:1px solid var(--wl-line);border-radius:10px;padding:10px 12px;background:var(--wl-card2);min-width:0;font-size:11.5px;line-height:1.6}.wl-risk-detail-head{display:flex;flex-wrap:wrap;gap:3px 10px;align-items:baseline;color:var(--wl-sub);font-size:11px}.wl-risk-detail-head strong{font-size:12px;color:var(--wl-text)}.wl-risk-doc-list{display:flex;flex-direction:column;gap:7px;margin-top:8px;max-height:320px;overflow:auto}.wl-risk-doc{border:1px solid var(--wl-line);border-radius:9px;padding:7px 9px;background:var(--wl-card);min-width:0}.wl-risk-doc-head{display:flex;align-items:flex-start;justify-content:space-between;gap:4px 8px;flex-wrap:wrap}.wl-risk-doc-head strong{font-size:11.5px;color:var(--wl-text);overflow-wrap:anywhere}.wl-risk-count{flex:none;font-size:10.5px;color:var(--wl-danger-strong);font-weight:600;overflow-wrap:anywhere}.wl-risk-doc small{display:block;font-size:10px;color:var(--wl-sub);overflow-wrap:anywhere;margin-top:1px}.wl-risk-samples{margin-top:4px;display:flex;flex-direction:column;gap:2px}.wl-sample{font:10.5px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--wl-sub);background:var(--wl-card2);border-radius:6px;padding:3px 6px;overflow-wrap:anywhere}.wl-pending-detail{margin-top:9px;border-top:1px dashed var(--wl-line);padding-top:9px;font-size:11.5px;line-height:1.6;color:var(--wl-text);min-width:0}.wl-pending-detail-meta{font-size:10.5px;color:var(--wl-sub);overflow-wrap:anywhere;margin-bottom:4px}.wl-quality-issues{margin:5px 0 0;padding-left:17px;display:flex;flex-direction:column;gap:4px}.wl-quality-issues strong{font-size:11.5px;color:var(--wl-text)}.wl-quality-issues span{color:var(--wl-sub);font-size:10.5px}.wl-sample-groups{margin-top:6px;display:flex;flex-direction:column;gap:5px}.wl-sample-group strong{display:block;font-size:10.5px;color:var(--wl-text);margin-bottom:2px}
 `;
 
     const LIST_CSS = `
@@ -310,13 +311,14 @@ window.__ModuleLoader__.load({
       if (!job || job.state === 'running') return 'running';
       if (job.state === 'interrupted' || job.state === 'error') return 'error';
       const totals = job.totals || {};
-      if (Number(totals.failed || 0) > 0 || Number(totals.conflicts || 0) > 0 || job.embeddingError || job.ocrError || job.classificationError || job.error) return 'warning';
+      if (Number(totals.failed || 0) > 0 || Number(totals.conflicts || 0) > 0 || job.embeddingError || job.ocrError || job.classificationError || job.qualityError || Number(job.quality?.newRiskDocuments || 0) > 0 || job.error) return 'warning';
       return 'done';
     }
     function importProgress(job) {
       if (!job) return 0;
       if (job.state === 'done') return 100;
       if (job.state === 'error' || job.state === 'interrupted') return 0;
+      if (job.phase === 'scanning') return 98;
       if (job.phase === 'classifying') return 96;
       if (job.phase === 'indexing') return 92;
       const total = Number(job.current?.total || job.totalPaths || 0);
@@ -1454,7 +1456,7 @@ window.__ModuleLoader__.load({
         }, h(ExternalIcon, { size: 14 })) : null));
     }
 
-    function ImportTaskDock({ job, open, notice = '', refresh = 'idle', refreshError = '', remoteSearch = false, onToggle, onCollapse, onDismiss, onView, onRetry }) {
+    function ImportTaskDock({ job, open, notice = '', refresh = 'idle', refreshError = '', remoteSearch = false, onToggle, onCollapse, onDismiss, onView, onViewQuality, onRetry }) {
       if (!job) return null;
       const running = job.state === 'running';
       const outcome = importOutcome(job);
@@ -1465,16 +1467,20 @@ window.__ModuleLoader__.load({
       const totals = job.totals;
       const current = job.current;
       const problemItems = (job.items || []).filter((item) => item.action === 'failed' || item.action === 'conflict').slice(-8);
+      const quality = job.quality || null;
+      const newRisks = Array.isArray(quality?.newRisks) ? quality.newRisks : [];
+      const newRiskCount = Number(quality?.newRiskDocuments || 0);
+      const riskReasonText = (risk) => (risk.reasons || []).map((reason) => `${reason.label || reason.id} ${formatNumber(reason.count)} 处`).join('、');
       const title = running
-        ? (job.phase === 'classifying' ? '后台处理中 · 正在本地识别分类' : job.phase === 'indexing' ? '后台处理中 · 正在更新语义索引' : '后台处理中')
+        ? (job.phase === 'scanning' ? '后台处理中 · 正在核对质量账本' : job.phase === 'classifying' ? '后台处理中 · 正在本地识别分类' : job.phase === 'indexing' ? '后台处理中 · 正在更新语义索引' : '后台处理中')
         : outcome === 'done' ? '后台任务完成'
           : outcome === 'warning' ? '后台任务完成，请留意提示'
             : job.state === 'interrupted' ? '后台任务状态已丢失' : '后台任务未完成';
       const sub = running
-        ? (job.phase === 'classifying' ? '文献和索引已写入，正在用作者关键词与全文内容向量识别分类；只自动采用两条信号都够确定的结果。' : job.phase === 'indexing' ? '文献已写入知识库，正在建立本地语义索引。' : job.phase === 'preparing' ? (job.message || '正在准备本地处理环境…') : '可继续浏览、搜索或切换页面；收起卡片不会取消任务。')
+        ? (job.phase === 'scanning' ? '文献和索引已写入，正在核对全库质量账本并标出本次新增的需复核风险。' : job.phase === 'classifying' ? '文献和索引已写入，正在用作者关键词与全文内容向量识别分类；只自动采用两条信号都够确定的结果。' : job.phase === 'indexing' ? '文献已写入知识库，正在建立本地语义索引。' : job.phase === 'preparing' ? (job.message || '正在准备本地处理环境…') : '可继续浏览、搜索或切换页面；收起卡片不会取消任务。')
         : (job.message || '处理结束');
       const pillLabel = running
-        ? (notice ? '后台处理中 · 进度暂不可用，重试中' : current ? `后台处理中 · ${current.index}/${current.total}` : job.phase === 'classifying' ? '后台处理中 · 正在本地识别分类' : job.phase === 'indexing' ? '后台处理中 · 正在更新语义索引' : '后台处理中 · 正在准备')
+        ? (notice ? '后台处理中 · 进度暂不可用，重试中' : current ? `后台处理中 · ${current.index}/${current.total}` : job.phase === 'scanning' ? '后台处理中 · 正在核对质量账本' : job.phase === 'classifying' ? '后台处理中 · 正在本地识别分类' : job.phase === 'indexing' ? '后台处理中 · 正在更新语义索引' : '后台处理中 · 正在准备')
         : refresh === 'refreshing' ? '后台完成 · 正在更新当前列表'
           : refreshFailed ? '后台完成 · 当前列表刷新失败'
         : outcome === 'done' ? `后台完成 · ${parts.slice(0, 2).join(' · ') || '目录已更新'}`
@@ -1522,6 +1528,20 @@ window.__ModuleLoader__.load({
               Number(totals.failed) ? h('span', null, '失败 ', h('strong', null, formatNumber(totals.failed)), ' 项') : null) : null,
             job.embeddingError ? h('div', { className: 'wl-task-msg err' }, h('strong', null, '语义索引未更新'), `文件已写入，但语义索引更新失败：${job.embeddingError}。关键词检索仍可使用；可稍后补建索引。`) : null,
             job.classificationError ? h('div', { className: 'wl-task-msg warn' }, h('strong', null, '自动分类暂未完成'), `文献与索引已保存，但本地自动分类没有完成：${job.classificationError}。这不影响原文和检索，可稍后在知识库顶部重新识别，或手工归类。`) : null,
+            job.qualityError ? h('div', { className: 'wl-task-msg warn' }, h('strong', null, '质量账本暂未更新'), `文献与索引已保存，但本次导入后的质量扫描没有完成：${job.qualityError}。这不影响原文和检索；可稍后打开质量账本点“重新扫描”。`) : null,
+            quality ? h('div', { className: `wl-import-quality${newRiskCount > 0 ? ' review' : ''}` },
+              h('div', { className: 'wl-import-quality-head' },
+                h('strong', null, newRiskCount > 0 ? `本次导入新增 ${formatNumber(newRiskCount)} 篇需复核` : '本次导入未新增需复核风险'),
+                h('span', null, `质量账本需复核 ${formatNumber(quality.reviewDocuments || 0)} 篇 · 仅提示 ${formatNumber(quality.noticeDocuments || 0)} 篇`)),
+              newRiskCount > 0 ? h('div', { className: 'wl-import-quality-note' }, '与导入前的质量账本相比，本次新进入“需人工复核”的文档。这是文本层提示，不代表内容对错。') : null,
+              newRisks.length ? h('ul', { className: 'wl-import-risk-list' }, newRisks.slice(0, 5).map((risk) => h('li', { key: risk.rel },
+                h('strong', null, risk.title || risk.rel),
+                h('span', { className: 'wl-import-risk-reasons' }, riskReasonText(risk)),
+                h('small', null, risk.rel)))) : null,
+              newRiskCount > newRisks.length ? h('div', { className: 'wl-import-quality-note' }, `任务卡片只列出前 ${newRisks.length} 篇；还有 ${formatNumber(newRiskCount - newRisks.length)} 篇请在质量账本中查看。`) : null,
+              Number(quality.priorRiskDocuments || 0) > 0 ? h('div', { className: 'wl-import-quality-note' }, `另有 ${formatNumber(quality.priorRiskDocuments)} 篇本次更新文档在导入前就已被标记需复核，不属于本次新增。`) : null,
+              newRiskCount > 0 && typeof onViewQuality === 'function' ? h('div', { className: 'wl-task-actions' },
+                h('button', { type: 'button', className: 'wl-btn primary', onClick: onViewQuality }, '查看新增风险')) : null) : null,
             job.ocrError ? h('div', { className: 'wl-task-msg warn' }, h('strong', null, 'OCR 服务预加载失败'), `普通文字型文件仍可处理。${job.ocrError}`) : null,
             job.error ? h('div', { className: 'wl-task-msg err', role: 'alert' }, h('strong', null, '任务提示'), job.error) : null,
             notice ? h('div', { className: 'wl-task-msg warn', role: 'status' }, notice) : null,
@@ -1674,6 +1694,16 @@ window.__ModuleLoader__.load({
       const [ruleIds, setRuleIds] = useState(null);
       const [preview, setPreview] = useState(null);
       const [showDiff, setShowDiff] = useState(false);
+      const [riskExpanded, setRiskExpanded] = useState(null);
+      const [riskDetail, setRiskDetail] = useState(null);
+      const [riskError, setRiskError] = useState('');
+      const [riskBusy, setRiskBusy] = useState('');
+      const [pendingDetailId, setPendingDetailId] = useState(null);
+      const [pendingDetail, setPendingDetail] = useState(null);
+      const [pendingDetailError, setPendingDetailError] = useState('');
+      const [pendingDetailBusy, setPendingDetailBusy] = useState('');
+      const riskToken = useRef(0);
+      const pendingDetailToken = useRef(0);
       const mounted = useRef(true);
       const backgroundRunning = job?.status === 'running';
       const locked = !!busy || backgroundRunning;
@@ -1681,6 +1711,8 @@ window.__ModuleLoader__.load({
         if (!next) return;
         setQuality(next);
         if (selectDefaults) setRuleIds((current) => current ?? (next.safeRuleIds || []));
+        riskToken.current += 1;
+        setRiskExpanded(null); setRiskDetail(null); setRiskError(''); setRiskBusy('');
       };
       useEffect(() => {
         let live = true;
@@ -1755,6 +1787,8 @@ window.__ModuleLoader__.load({
             body: JSON.stringify({ id: item.id, action }),
           });
           if (result.overview) setQuality(result.overview);
+          pendingDetailToken.current += 1;
+          setPendingDetailId(null); setPendingDetail(null); setPendingDetailError(''); setPendingDetailBusy('');
           if (action === 'discard') setMessage(`已舍弃待审导入《${item.title || item.source}》的记录，未写入知识库。`);
           else if (action === 'accept') setMessage(`已接受风险并入库《${item.title || item.source}》；写入前仍会应用安全规则，原文未改。`);
           else setMessage(`已重新抽取并处理《${item.title || item.source}》。`);
@@ -1762,15 +1796,94 @@ window.__ModuleLoader__.load({
         } catch (err) { setError(err.message || String(err)); }
         finally { setBusy(''); }
       };
+      const toggleRiskDetail = async (group) => {
+        if (riskExpanded === group.id) {
+          riskToken.current += 1;
+          setRiskExpanded(null); setRiskDetail(null); setRiskError(''); setRiskBusy('');
+          return;
+        }
+        const token = riskToken.current + 1;
+        riskToken.current = token;
+        setRiskExpanded(group.id); setRiskDetail(null); setRiskError(''); setRiskBusy(group.id);
+        try {
+          const result = await request(`/quality-risk?flag=${encodeURIComponent(group.id)}&limit=40&offset=0`);
+          if (riskToken.current === token) setRiskDetail(result);
+        } catch (err) {
+          if (riskToken.current === token) setRiskError(err.message || String(err));
+        } finally {
+          if (riskToken.current === token) setRiskBusy('');
+        }
+      };
+      const togglePendingDetail = async (item) => {
+        if (pendingDetailId === item.id) {
+          pendingDetailToken.current += 1;
+          setPendingDetailId(null); setPendingDetail(null); setPendingDetailError(''); setPendingDetailBusy('');
+          return;
+        }
+        const token = pendingDetailToken.current + 1;
+        pendingDetailToken.current = token;
+        setPendingDetailId(item.id); setPendingDetail(null); setPendingDetailError(''); setPendingDetailBusy(item.id);
+        try {
+          const result = await request(`/quality-pending-detail?id=${encodeURIComponent(item.id)}`);
+          if (pendingDetailToken.current === token) setPendingDetail(result);
+        } catch (err) {
+          if (pendingDetailToken.current === token) setPendingDetailError(err.message || String(err));
+        } finally {
+          if (pendingDetailToken.current === token) setPendingDetailBusy('');
+        }
+      };
       const safeRules = Array.isArray(quality?.rules) ? quality.rules.filter((rule) => (quality.safeRuleIds || []).includes(rule.id)) : [];
       const selectedCount = Array.isArray(ruleIds) ? ruleIds.length : 0;
       const totals = quality?.totals || {};
       const checks = Array.isArray(quality?.checks) ? quality.checks : [];
       const failedChecks = checks.filter((check) => !check.ok).length;
       const groups = Array.isArray(quality?.issueGroups) ? quality.issueGroups.filter((group) => Number(group.documents || 0) > 0 || Number(group.occurrences || 0) > 0) : [];
+      const flagGroups = Array.isArray(quality?.issueGroups) ? quality.issueGroups : [];
       const pending = Array.isArray(quality?.pendingList) ? quality.pendingList : [];
       const latest = quality?.latestAppliedOperation || null;
       const previewDocs = Array.isArray(preview?.documents) ? preview.documents : [];
+      const groupLabel = (id) => flagGroups.find((group) => group.id === id)?.label || id;
+      const pendingSamples = pendingDetail ? Object.entries(pendingDetail.samples || {}).filter(([, rows]) => Array.isArray(rows) && rows.length > 0) : [];
+      const pendingRules = pendingDetail && Array.isArray(pendingDetail.autoFixableRules)
+        ? pendingDetail.autoFixableRules.map((id) => safeRules.find((rule) => rule.id === id)?.label || (quality?.rules || []).find((rule) => rule.id === id)?.label || id) : [];
+      const renderPendingDetail = () => {
+        if (pendingDetailError) return h('div', { className: 'wl-msg err', role: 'alert' }, `预检详情读取失败：${pendingDetailError}`);
+        if (!pendingDetail) return h('div', { className: 'wl-quality-empty' }, h('span', { className: 'wl-spin' }), ' 正在读取预检详情…');
+        const highlights = pendingDetail.highlights || {};
+        const markers = highlights.pageMarkers || {};
+        const pua = highlights.pua || {};
+        const issues = Array.isArray(pendingDetail.issues) ? pendingDetail.issues : [];
+        return h('div', { className: 'wl-pending-detail' },
+          h('div', { className: 'wl-pending-detail-meta' },
+            `来源：${pendingDetail.source || '—'} · 集合：${pendingDetail.collection || '—'} · 抽取器：${pendingDetail.extractor || '—'}${pendingDetail.pages ? ` · ${formatNumber(pendingDetail.pages)} 页` : ''}`),
+          h('div', { className: 'wl-pending-detail-meta' },
+            `有效字符约 ${formatNumber(highlights.effectiveChars || 0)} · 页标记 ${formatNumber(markers.count || 0)}${markers.declared ? ` / ${formatNumber(markers.declared)}` : ''}${Array.isArray(markers.missing) && markers.missing.length ? ` · 缺第 ${markers.missing.slice(0, 8).join('、')}${markers.missing.length > 8 ? ' 等' : ''} 页` : ''} · PUA ${formatNumber(pua.total || 0)}`),
+          pendingRules.length ? h('div', { className: 'wl-pending-detail-meta' }, `自动可修复规则：${pendingRules.join('、')}`) : null,
+          issues.length ? h('ul', { className: 'wl-quality-issues' }, issues.map((issue) => h('li', { key: issue.code || issue.title },
+            h('strong', null, issue.title || issue.code),
+            h('span', null, ` · ${issue.severity === 'high' ? '高风险' : issue.severity === 'medium' ? '中风险' : issue.severity === 'low' ? '低风险' : '提示'}${issue.autoFixable ? ' · 可自动修复' : ''}${issue.count ? ` · ${formatNumber(issue.count)} 处` : ''}`),
+            issue.detail ? h('div', { className: 'wl-quality-hint' }, issue.detail) : null))) : null,
+          pendingSamples.length ? h('div', { className: 'wl-sample-groups' }, pendingSamples.map(([kind, rows]) => h('div', { className: 'wl-sample-group', key: kind },
+            h('strong', null, groupLabel(kind)),
+            rows.slice(0, 3).map((row, index) => h('div', { className: 'wl-sample', key: index }, row.context || row.value || ''))))) : null,
+          h('div', { className: 'wl-quality-foot-note' }, pendingDetail.note || '详情只列出预检样本；是否继续入库由你决定。'));
+      };
+      const renderRiskDetail = () => {
+        if (riskError) return h('div', { className: 'wl-msg err', role: 'alert' }, `风险详情读取失败：${riskError}`);
+        if (!riskDetail) return h('div', { className: 'wl-quality-empty' }, h('span', { className: 'wl-spin' }), ' 正在读取风险详情…');
+        const docs = Array.isArray(riskDetail.documents) ? riskDetail.documents : [];
+        return h('div', { className: 'wl-risk-detail' },
+          h('div', { className: 'wl-risk-detail-head' },
+            h('strong', null, riskDetail.label || groupLabel(riskDetail.flag)),
+            h('span', null, `共 ${formatNumber(riskDetail.total || 0)} 篇 · 仅显示前 ${formatNumber(docs.length)} 篇`),
+            riskDetail.note ? h('span', null, riskDetail.note) : null),
+          docs.length ? h('div', { className: 'wl-risk-doc-list' }, docs.map((doc) => h('div', { className: 'wl-risk-doc', key: doc.rel },
+            h('div', { className: 'wl-risk-doc-head' },
+              h('strong', null, doc.title || doc.rel),
+              h('span', { className: 'wl-risk-count' }, Object.entries(doc.counts || {}).filter(([, value]) => Number(value) > 0).map(([id, value]) => `${groupLabel(id)} ${formatNumber(value)} 处`).join('、') || `${groupLabel(riskDetail.flag)} ${formatNumber(doc.count || 0)} 处`)),
+            h('small', null, doc.rel),
+            Array.isArray(doc.samples) && doc.samples.length ? h('div', { className: 'wl-risk-samples' }, doc.samples.slice(0, 3).map((sample, index) => h('div', { className: 'wl-sample', key: index }, sample.context || sample.value || ''))) : null))) : h('div', { className: 'wl-quality-empty' }, '没有找到匹配文档。'));
+      };
       return h('div', {
         className: 'wl-overlay', role: 'presentation',
         onMouseDown: (event) => { if (event.target === event.currentTarget) onClose(); },
@@ -1804,14 +1917,18 @@ window.__ModuleLoader__.load({
                     h('small', null, `${item.collection || '未指定集合'} · ${item.source || '未知来源'}`),
                     Array.isArray(item.issues) && item.issues.length ? h('small', null, `原因：${item.issues.map(qualityIssueText).filter(Boolean).join('；')}`) : null,
                     h('div', { className: 'wl-quality-pending-actions' },
+                      h('button', { type: 'button', className: 'wl-btn ghost', 'aria-expanded': pendingDetailId === item.id, onClick: () => togglePendingDetail(item) }, pendingDetailId === item.id ? '收起详情' : pendingDetailBusy === item.id ? '读取中…' : '查看详情'),
                       h('button', { type: 'button', className: 'wl-btn primary', disabled: locked, onClick: () => resolvePending(item, 'accept') }, busy === `pending:${item.id}:accept` ? '入库中…' : '接受风险并入库'),
                       h('button', { type: 'button', className: 'wl-btn ghost', disabled: locked, onClick: () => resolvePending(item, 'retry_ocr') }, busy === `pending:${item.id}:retry_ocr` ? '重试中…' : '重新 OCR'),
-                      h('button', { type: 'button', className: 'wl-btn danger', disabled: locked, onClick: () => resolvePending(item, 'discard') }, busy === `pending:${item.id}:discard` ? '处理中…' : '舍弃')))))) : null,
+                      h('button', { type: 'button', className: 'wl-btn danger', disabled: locked, onClick: () => resolvePending(item, 'discard') }, busy === `pending:${item.id}:discard` ? '处理中…' : '舍弃')),
+                    pendingDetailId === item.id ? renderPendingDetail() : null)))) : null,
                 h('div', { className: 'wl-quality-section' },
                   h('h3', null, '文本质量分布（提示项，不是内容准确性结论）'),
-                  groups.length ? h('div', { className: 'wl-quality-groups' }, groups.map((group) => h('div', { className: 'wl-quality-row', key: group.id },
-                    h('div', { className: 'wl-quality-name' }, group.label || group.id, h('span', { className: 'wl-quality-hint' }, group.hint || ''), h('span', { className: 'wl-quality-hint' }, `严重度：${group.severity === 'review' ? '需人工复核' : '提示'}`)),
-                    h('span', { className: 'wl-quality-num' }, `${formatNumber(group.documents)} 篇 · ${formatNumber(group.occurrences)} 处`)))) : h('div', { className: 'wl-quality-empty' }, '当前没有命中的质量提示项。'),
+                  groups.length ? h('div', { className: 'wl-quality-groups' }, groups.map((group) => h(React.Fragment, { key: group.id },
+                    h('button', { type: 'button', className: 'wl-quality-row wl-quality-row-toggle', 'aria-expanded': riskExpanded === group.id, onClick: () => toggleRiskDetail(group) },
+                      h('div', { className: 'wl-quality-name' }, group.label || group.id, h('span', { className: 'wl-quality-hint' }, group.hint || ''), h('span', { className: 'wl-quality-hint' }, `严重度：${group.severity === 'review' ? '需人工复核' : '提示'}`)),
+                      h('span', { className: 'wl-quality-num' }, `${formatNumber(group.documents)} 篇 · ${formatNumber(group.occurrences)} 处`, h('span', { className: 'wl-quality-chevron' }, riskExpanded === group.id ? '收起' : (riskBusy === group.id ? '读取中…' : '查看文档')))),
+                    riskExpanded === group.id ? (riskBusy === group.id && !riskDetail ? h('div', { className: 'wl-risk-detail' }, renderRiskDetail()) : h('div', { className: 'wl-risk-detail' }, renderRiskDetail())) : null))) : h('div', { className: 'wl-quality-empty' }, '当前没有命中的质量提示项。'),
                   checks.length ? h('div', { className: 'wl-quality-section' },
                     h('h3', null, '缓存与索引一致性检查'),
                     h('div', { className: 'wl-quality-checks' }, checks.map((check) => h('div', { className: 'wl-quality-row', key: check.id },
@@ -2294,6 +2411,9 @@ window.__ModuleLoader__.load({
         clearImportTask(job);
         showToast(job.collection ? `已切换到集合「${job.collection}」并按最近更新排序，方便查看新增内容。` : '已按最近更新排序，方便查看新增内容。');
       };
+      const viewImportQuality = () => {
+        setQualityOpen(true);
+      };
       useEffect(() => () => {
         clearTimeout(toastTimer.current);
         searchSerial.current += 1;
@@ -2689,7 +2809,7 @@ window.__ModuleLoader__.load({
         job: importJob, open: taskOpen, notice: importNotice, refresh: importRefresh, refreshError: importRefreshError,
         remoteSearch: searchMode !== 'keyword' && Boolean(searchResult),
         onToggle: () => setTaskOpen((value) => !value), onCollapse: () => setTaskOpen(false), onDismiss: closeImportTask,
-        onView: viewImported, onRetry: retryImportRefresh,
+        onView: viewImported, onViewQuality: viewImportQuality, onRetry: retryImportRefresh,
       });
       const renderQualityDock = () => h(QualityTaskDock, {
         job: qualityJob, open: qualityTaskOpen, refresh: qualityRefresh, refreshError: qualityRefreshError,
