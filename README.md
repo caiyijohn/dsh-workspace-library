@@ -1,7 +1,7 @@
 # 工作区技能与知识库 · dsh-workspace-library
 
 一个面向 **DeepSeek Harness（DSH）** 的本地优先插件：把全局技能、Markdown 知识库、文献导入和本地检索放在可配置的工作区中，并提供原生知识库浏览器。
-> **当前本地 Beta 候选（未发布）：`2.4.10 beta4`（2026-12-29，Asia/Shanghai）** — 在 `2.4.10 beta2` 的一键全部重新 OCR 之上，改为整批只启停一次 OCR 服务：`beginImport()` 在批处理开头调用一次，逐篇 OCR 完成后立即交给单 worker 嵌入队列与 OCR 并行，全部 OCR 完成且嵌入队列排空后才 `finishImport()` 关闭 OCR 服务并刷新缓存/质量账本；单项 OCR 失败保留待审并继续，单项嵌入失败只记该条。仍保留同项/同来源防重、任务条重连与逐项结果。活动、release 与解包 tarball 六套 108/108，delivery-check 镜像/解包各 30 PASS；尚未真实窗口验收，未在真实待审项上执行。
+> **当前公开正式版：`2.4.10`（2026-12-30）（2026-12-29，Asia/Shanghai）** — 在 `2.4.10 beta2` 的一键全部重新 OCR 之上，改为整批只启停一次 OCR 服务：`beginImport()` 在批处理开头调用一次，逐篇 OCR 完成后立即交给单 worker 嵌入队列与 OCR 并行，全部 OCR 完成且嵌入队列排空后才 `finishImport()` 关闭 OCR 服务并刷新缓存/质量账本；单项 OCR 失败保留待审并继续，单项嵌入失败只记该条。仍保留同项/同来源防重、任务条重连与逐项结果。活动、release 与解包 tarball 六套 108/108，delivery-check 镜像/解包各 30 PASS；尚未真实窗口验收，未在真实待审项上执行。
 >
 > **历史本地 Beta 候选（已交付，未发布）：`2.4.9 beta1`（2026-12-28，Asia/Shanghai）** — 按用户 m26269/m26272 要求，把「实验室毕业论文」集合 21 篇学位论文原先统一的「实验室学位论文」标签改为按学历区分的浏览器标签：本科毕业论文 2、硕士毕业论文 6、博士毕业论文 13，索引 1 篇为「论文索引」。标签由本地证据注册表 `DSHKnowledge/.workspace-library/lab-thesis-labels.json` 按封面/声明/索引核对，缺失或损坏时回退旧标签；仅改 `scripts/build-knowledge-browser-cache.mjs`、`test/run.mjs` 与该数据文件，重建派生浏览器缓存，不改正文、原始 PDF/DOCX、导入清单、分类/书目/质量账本、向量或原文。本候选未提交、未推送、未打 tag、未建 Release、未上传；公开正式版仍为 **v2.4.8**。
 >
