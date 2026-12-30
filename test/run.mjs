@@ -580,6 +580,7 @@ await check('knowledge browser: cached overview, excerpts, traversal guard and s
     '/api/workspace-library/quality-risk:required', '/api/workspace-library/quality-pending-detail:required',
     '/api/workspace-library/quality-preview:required',
     '/api/workspace-library/quality-apply:required', '/api/workspace-library/quality-rollback:required',
+    '/api/workspace-library/quality-pending-all:required',
     '/api/workspace-library/quality-status:required', '/api/workspace-library/quality-current:required',
     '/api/workspace-library/quality-pending:required',
   ]);
@@ -2213,6 +2214,58 @@ await check('knowledge browser: imported docs keep originals from their own sour
   assert.equal(literature.categories[0].count, 1);
   assert.equal(cache.totals.literature, 3);
   assert.equal(cache.totals.literatureCategories, 1);
+});
+
+await check('knowledge browser: lab thesis tags use the degree registry and fall back safely', async () => {
+  const root = tempDir('lab-thesis-labels');
+  const stateRel = 'DSHKnowledge/.workspace-library';
+  const state = path.join(root, stateRel);
+  const knowledge = path.join(root, 'DSHKnowledge', 'knowledge', '实验室毕业论文');
+  fs.mkdirSync(knowledge, { recursive: true });
+  fs.mkdirSync(path.join(state, 'embedding-nemotron'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'DSHKnowledge', '文献分类清单.json'), JSON.stringify({ source_root: 'D:\\Docs', categories: [], items: [] }), 'utf8');
+  fs.writeFileSync(path.join(state, 'import-manifest.json'), JSON.stringify({ sources: {} }), 'utf8');
+  fs.writeFileSync(path.join(state, 'embedding-nemotron', 'manifest.json'), JSON.stringify({
+    model: { id: 'TestEmbed', dim: 2048, maxLength: 2048 },
+    provider: 'test-provider',
+    updatedAt: new Date().toISOString(),
+    docs: {},
+  }), 'utf8');
+  const files = {
+    '00_论文索引与主题归纳.md': '# 索引与主题归纳\n\n导航页。\n',
+    '本科论文.md': '# 本科论文\n\n本科生毕业设计(论文)\n',
+    '硕士论文.md': '# 硕士论文\n\n申请学位工学硕士\n',
+    '博士论文.md': '# 博士论文\n\n申请学位工学博士\n',
+    '未登记.md': '# 未登记\n\n没有登记信息的旧文档。\n',
+  };
+  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(knowledge, name), text, 'utf8');
+  const registryPath = path.join(state, 'lab-thesis-labels.json');
+  fs.writeFileSync(registryPath, JSON.stringify({
+    version: 1,
+    collection: '实验室毕业论文',
+    entries: {
+      '实验室毕业论文/00_论文索引与主题归纳.md': { label: '论文索引', tags: ['专题索引', '实验室'] },
+      '实验室毕业论文/本科论文.md': { label: '本科毕业论文' },
+      '实验室毕业论文/硕士论文.md': { label: '硕士毕业论文' },
+      '实验室毕业论文/博士论文.md': { label: '博士毕业论文' },
+    },
+  }), 'utf8');
+  const cache = await buildBrowserCache(root);
+  assert.equal(cache.docs['实验室毕业论文/00_论文索引与主题归纳.md'].domain, '论文索引');
+  assert.equal(cache.docs['实验室毕业论文/00_论文索引与主题归纳.md'].tags.includes('专题索引'), true);
+  assert.equal(cache.docs['实验室毕业论文/00_论文索引与主题归纳.md'].tags.includes('学位论文'), false);
+  assert.equal(cache.docs['实验室毕业论文/本科论文.md'].domain, '本科毕业论文');
+  assert.equal(cache.docs['实验室毕业论文/硕士论文.md'].domain, '硕士毕业论文');
+  assert.equal(cache.docs['实验室毕业论文/博士论文.md'].domain, '博士毕业论文');
+  assert.deepEqual(cache.docs['实验室毕业论文/硕士论文.md'].tags.slice(0, 2), ['学位论文', '实验室']);
+  // A document absent from the registry stays visible under the old neutral label.
+  assert.equal(cache.docs['实验室毕业论文/未登记.md'].domain, '实验室学位论文');
+  assert.equal(cache.docs['实验室毕业论文/未登记.md'].tags.includes('学位论文'), true);
+  // A broken optional overlay must never block the browser or lose documents.
+  fs.writeFileSync(registryPath, '{not-json', 'utf8');
+  const fallback = await buildBrowserCache(root);
+  assert.equal(Object.keys(fallback.docs).length, 5);
+  assert.equal(fallback.docs['实验室毕业论文/本科论文.md'].domain, '实验室学位论文');
 });
 
 await check('knowledge browser: DYNA R14 slices carry manual tags and matched chapter PDF paths', async () => {

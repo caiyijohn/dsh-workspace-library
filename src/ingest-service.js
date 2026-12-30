@@ -70,7 +70,7 @@ export class IngestService {
     this.mineruDir = path.resolve(options.mineruDir ?? process.env.DSH_WORKSPACE_MINERU_DIR ?? path.join(this.workspaceRoot, 'mineru-ocr'));
     // Scanned PDFs can legitimately take much longer than text extraction.
     // The worker caps each MinerU call itself; this is the outer job budget.
-    this.extractTimeoutMs = options.extractTimeoutMs ?? 6 * 60 * 60 * 1000;
+    this.extractTimeoutMs = options.extractTimeoutMs ?? 24 * 60 * 60 * 1000;
 
     // The default production stack is Nemotron-3-Embed-1B-BF16 (2048-d,
     // CUDA/bf16) followed by Qwen3-Reranker-0.6B. The old local ONNX Qwen

@@ -442,6 +442,334 @@ await check('quality jobs: background rollback restores files and exposes the la
   assert.equal(world.service.currentJob().kind, 'rollback');
 });
 
+await check('quality jobs: re-OCR runs as one idempotent tracked job, restores runtime in finally, and refuses concurrent operations', async () => {
+  const world = await makeQualityWorld('job-ocr-retry');
+  const retryCalls = [];
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const runtime = {
+    events: [],
+    async beginImport() { this.events.push('begin'); },
+    async endExtraction() { this.events.push('endExtraction'); },
+    async finishImport() { this.events.push('finish'); },
+  };
+  world.service.ingest.modelRuntime = runtime;
+  world.service.ingest.retryQualityPending = async (id) => {
+    retryCalls.push(id);
+    await gate;
+    return { imported: 1, updated: 0, duplicates: 0, blocked: 0, failed: 0, results: [{ action: 'imported' }], warnings: [] };
+  };
+  let cacheRebuilds = 0;
+  world.service.browser = { async ensureCache(force) { cacheRebuilds += 1; assert.equal(force, true); return {}; } };
+  world.service.readPending = async (id) => (id === 'pending-1'
+    ? { id, source: 'D:\\待审\\bad.pdf', collection: '文献', title: '待审样本文档' } : null);
+
+  const started = await world.service.startOcrRetry('pending-1');
+  assert.equal(started.kind, 'ocr_retry');
+  assert.equal(started.status, 'running');
+  assert.equal(started.pendingId, 'pending-1');
+  for (let i = 0; i < 200 && retryCalls.length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(retryCalls, ['pending-1']);
+  // Duplicate start requests for the same pending record reuse the running job.
+  for (let i = 0; i < 4; i += 1) {
+    const again = await world.service.startOcrRetry('pending-1');
+    assert.equal(again.id, started.id);
+  }
+  assert.equal(retryCalls.length, 1, 'duplicate starts must not trigger extra OCR');
+  assert.throws(() => world.service.startApply({ ruleIds: SAFE_RULE_IDS }), (error) => error.status === 409);
+  assert.throws(() => world.service.startRollback({}), (error) => error.status === 409);
+  await assert.rejects(() => world.service.startOcrRetry('pending-2'), (error) => error.status === 409);
+  await assert.rejects(() => world.service.startOcrRetry(''), (error) => error.status === 400);
+
+  let job = world.service.jobStatus(started.id);
+  for (let i = 0; i < 200 && job.phase !== 'ocr'; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    job = world.service.jobStatus(started.id);
+  }
+  assert.equal(job.phase, 'ocr');
+  assert.ok(job.message.includes('关闭窗口或收起任务卡不会中止任务'));
+  assert.deepEqual(runtime.events, ['begin']);
+
+  release();
+  for (let i = 0; i < 500 && job.status === 'running'; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    job = world.service.jobStatus(started.id);
+  }
+  assert.equal(job.status, 'done');
+  assert.equal(job.kind, 'ocr_retry');
+  assert.equal(job.pendingId, 'pending-1');
+  assert.equal(job.changedDocuments, 1);
+  assert.equal(job.result.pendingId, 'pending-1');
+  assert.equal(job.result.changedDocuments, 1);
+  assert.ok(job.message.includes('OCR 重试完成'));
+  assert.ok(job.message.includes('索引与缓存已更新'));
+  assert.deepEqual(runtime.events, ['begin', 'endExtraction', 'finish'], 'OCR runtime is released before embedding and finalized once');
+  assert.equal(cacheRebuilds, 1);
+  assert.ok(world.embedCalls.includes('文献'));
+
+  // If the OCR still fails preflight, the job succeeds as a tracked result but
+  // keeps the pending record and does not claim that the document was written.
+  runtime.events.length = 0;
+  world.service.readPending = async (id) => ({ id, source: 'D:\\待审\\still-bad.pdf', collection: '文献', title: '仍被阻塞的样本' });
+  world.service.ingest.retryQualityPending = async () => ({ imported: 0, updated: 0, duplicates: 0, blocked: 1, failed: 0, results: [{ action: 'blocked' }], warnings: [] });
+  const blockedStart = await world.service.startOcrRetry('pending-blocked');
+  let blockedJob = world.service.jobStatus(blockedStart.id);
+  for (let i = 0; i < 500 && blockedJob.status === 'running'; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    blockedJob = world.service.jobStatus(blockedStart.id);
+  }
+  assert.equal(blockedJob.status, 'done');
+  assert.equal(blockedJob.changedDocuments, 0);
+  assert.ok(blockedJob.message.includes('仍未通过质量预检'));
+  assert.deepEqual(runtime.events, ['begin', 'endExtraction', 'finish']);
+  assert.equal(cacheRebuilds, 1, 'a still-blocked retry must not rebuild the browser cache');
+
+  // A thrown extraction error is surfaced as an error job and still clears the runtime flag.
+  runtime.events.length = 0;
+  world.service.readPending = async (id) => ({ id, source: 'D:\\待审\\crash.pdf', collection: '文献', title: '模拟失败样本' });
+  world.service.ingest.retryQualityPending = async () => { throw new Error('模拟 OCR worker 失败'); };
+  const failedStart = await world.service.startOcrRetry('pending-crash');
+  let failedJob = world.service.jobStatus(failedStart.id);
+  for (let i = 0; i < 500 && failedJob.status === 'running'; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    failedJob = world.service.jobStatus(failedStart.id);
+  }
+  assert.equal(failedJob.status, 'error');
+  assert.ok(failedJob.error.includes('模拟 OCR worker 失败'));
+  assert.deepEqual(runtime.events, ['begin', 'finish'], 'a failed extraction still calls finishImport to release the runtime');
+  world.service.readPending = async () => null;
+  await assert.rejects(() => world.service.startOcrRetry('not-this-pending'), (error) => error.status === 404);
+});
+
+await check('quality jobs: browser resolves retry_ocr as a job and blocks accept/discard while a job is running', async () => {
+  const browser = Object.create(KnowledgeBrowser.prototype);
+  let current = null;
+  browser.quality = {
+    currentJob: () => current,
+    readPending: async () => null,
+    startOcrRetry: async (id) => {
+      if (id !== 'pending-1') throw Object.assign(new Error('待审导入记录不存在或已被处理'), { status: 404 });
+      return { id: 'job-ocr-browser-1', kind: 'ocr_retry', status: 'running', pendingId: id };
+    },
+  };
+  const started = await browser.resolveQualityPending({ id: 'pending-1', action: 'retry_ocr' });
+  assert.equal(started.id, 'job-ocr-browser-1');
+  assert.equal(started.kind, 'ocr_retry');
+  current = started;
+  await assert.rejects(() => browser.resolveQualityPending({ id: 'pending-1', action: 'accept' }), (error) => error.status === 409);
+  await assert.rejects(() => browser.resolveQualityPending({ id: 'pending-1', action: 'discard' }), (error) => error.status === 409);
+  current = null;
+  await assert.rejects(() => browser.resolveQualityPending({ id: 'missing', action: 'retry_ocr' }), (error) => error.status === 404);
+});
+
+await check('quality jobs: re-OCR all starts the OCR runtime once, embeds changed docs while OCR continues, and finishes once', async () => {
+  const world = await makeQualityWorld('job-ocr-retry-all');
+  world.service.getOverview = async () => ({ generatedAt: '2026-12-29T05:00:00.000Z' });
+  const order = [];
+  const runtime = {
+    events: [],
+    async beginImport() { this.events.push('begin'); order.push('begin'); },
+    async endExtraction() { this.events.push('endExtraction'); order.push('endExtraction'); },
+    async finishImport() { this.events.push('finish'); order.push('finish'); },
+  };
+  world.service.ingest.modelRuntime = runtime;
+  let cacheRebuilds = 0;
+  world.service.browser = { async ensureCache(force) { cacheRebuilds += 1; assert.equal(force, true); return {}; } };
+  await assert.rejects(() => world.service.startOcrRetryAll(), (error) => error.status === 400);
+
+  const pending = new Map([
+    ['pending-1', { id: 'pending-1', source: 'D:\\待审\\one.pdf', collection: '文献', title: '第一篇' }],
+    ['pending-2', { id: 'pending-2', source: 'D:\\待审\\two.pdf', collection: '文献', title: '第二篇' }],
+    ['pending-3', { id: 'pending-3', source: 'D:\\待审\\three.pdf', collection: '文献', title: '第三篇' }],
+  ]);
+  world.service.pendingList = async () => [...pending.values()].map((item) => ({ ...item, verdict: 'blocked' }));
+  world.service.readPending = async (id) => pending.get(id) || null;
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  let embedStartedResolve;
+  const embedStarted = new Promise((resolve) => { embedStartedResolve = resolve; });
+  const embedOptions = [];
+  world.service.ingest.embedding.embed = async (options) => {
+    embedOptions.push(options);
+    order.push(`embed:${options.path || options.collection}`);
+    embedStartedResolve(options);
+    return { documents_embedded: 1, chunks_embedded: 1 };
+  };
+  let releaseEmbedding;
+  const embeddingGate = new Promise((resolve) => { releaseEmbedding = resolve; });
+  const retryCalls = [];
+  let active = 0;
+  let maxActive = 0;
+  world.service.ingest.retryQualityPending = async (id) => {
+    active += 1;
+    maxActive = Math.max(maxActive, active);
+    retryCalls.push(id);
+    order.push(`ocr:${id}`);
+    try {
+      if (id === 'pending-1') {
+        await gate;
+        pending.delete(id);
+        return { imported: 1, updated: 0, duplicates: 0, blocked: 0, failed: 0, results: [{ action: 'imported', path: '文献/第一篇.md' }], warnings: [] };
+      }
+      if (id === 'pending-2') {
+        // The second OCR may only finish after the first document has already
+        // entered the embedding worker; this proves the pipeline overlaps.
+        await Promise.race([embedStarted, new Promise((_, reject) => setTimeout(() => reject(new Error('embedding did not start while OCR continued')), 1500))]);
+        await embeddingGate;
+        return { imported: 0, updated: 0, duplicates: 0, blocked: 1, failed: 0, results: [{ action: 'blocked' }], warnings: ['仍被预检阻塞'] };
+      }
+      throw new Error('模拟第三篇 OCR worker 失败');
+    } finally {
+      active -= 1;
+    }
+  };
+
+  const started = await world.service.startOcrRetryAll();
+  assert.equal(started.kind, 'ocr_retry_all');
+  assert.equal(started.total, 3);
+  assert.equal(started.phase, 'starting_ocr');
+  assert.equal(started.ocrTotal, 3);
+  assert.deepEqual(started.pendingIds, ['pending-1', 'pending-2', 'pending-3']);
+  for (let i = 0; i < 200 && retryCalls.length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(retryCalls, ['pending-1']);
+  // Calling again while the batch is running reuses the same job and never
+  // queues another pass over the pending list.
+  for (let i = 0; i < 3; i += 1) {
+    const again = await world.service.startOcrRetryAll();
+    assert.equal(again.id, started.id);
+  }
+  assert.equal(retryCalls.length, 1, 'duplicate batch starts must not enqueue extra OCR work');
+  assert.throws(() => world.service.startApply({ ruleIds: SAFE_RULE_IDS }), (error) => error.status === 409);
+  assert.throws(() => world.service.startRollback({}), (error) => error.status === 409);
+  await assert.rejects(() => world.service.startOcrRetry('pending-2'), (error) => error.status === 409);
+  assert.equal(cacheRebuilds, 0, 'the first item is still gated, so no cache rebuild has happened yet');
+
+  let job = world.service.jobStatus(started.id);
+  for (let i = 0; i < 200 && job.phase !== 'ocr'; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    job = world.service.jobStatus(started.id);
+  }
+  assert.equal(job.phase, 'ocr');
+  assert.equal(job.total, 3);
+  assert.equal(job.processed, 0);
+  assert.equal(job.ocrProcessed, 0);
+  assert.ok(job.message.includes('第 1 / 3 篇'), 'running message names the current item');
+  assert.deepEqual(runtime.events, ['begin'], 'the OCR service is started once for the whole batch');
+
+  release();
+  // Wait until the first document has entered embedding while the second OCR
+  // is held at its post-embedding gate.
+  for (let i = 0; i < 200 && embedOptions.length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(embedOptions.length, 1, 'the first changed document starts embedding before all OCR is done');
+  assert.deepEqual(embedOptions[0], { collection: '文献', path: '文献/第一篇.md', limit: 5000 }, 'embedding uses the exact written path');
+  assert.deepEqual(runtime.events, ['begin'], 'OCR service stays up while earlier documents embed');
+  job = world.service.jobStatus(started.id);
+  assert.equal(job.embedTotal, 1);
+  assert.equal(job.ocrProcessed, 1, 'OCR progress reflects only the first completed document');
+  releaseEmbedding();
+
+  for (let i = 0; i < 800 && job.status === 'running'; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    job = world.service.jobStatus(started.id);
+  }
+  assert.equal(job.status, 'done');
+  assert.equal(job.kind, 'ocr_retry_all');
+  assert.equal(job.total, 3);
+  assert.equal(job.processed, 3);
+  assert.equal(job.changedDocuments, 1);
+  assert.equal(job.ocrSucceeded, 1);
+  assert.equal(job.ocrFailed, 1);
+  assert.equal(job.embedTotal, 1);
+  assert.equal(job.embedDone, 1);
+  assert.equal(job.embedFailed, 0);
+  assert.equal(job.embedPending, 0);
+  assert.deepEqual(retryCalls, ['pending-1', 'pending-2', 'pending-3'], 'every snapshot item is attempted in order');
+  assert.equal(maxActive, 1, 'the batch must process one pending OCR at a time');
+  assert.deepEqual(runtime.events, ['begin', 'finish'], 'one OCR startup and one shutdown for the whole batch, with no per-document stop or restart');
+  assert.equal(order.includes('endExtraction'), false, 'batch mode never stops OCR between documents');
+  assert.ok(order.indexOf('embed:文献/第一篇.md') < order.indexOf('ocr:pending-3'), 'embedding starts while later OCR work is still pending');
+  assert.equal(cacheRebuilds, 1, 'the browser cache is rebuilt once at the end of the batch');
+  assert.deepEqual(job.result.items.map((item) => item.status), ['changed', 'blocked', 'failed']);
+  assert.equal(job.result.items[0].embedding, 'updated');
+  assert.equal(job.result.items[1].embedding, 'skipped');
+  assert.equal(job.result.items[2].embedding, 'skipped');
+  assert.equal(job.result.remainingPending, 2);
+  assert.equal(job.result.embedDone, 1);
+  assert.ok(job.message.includes('写入 1 篇'));
+  assert.ok(job.message.includes('仍待审 1 篇'));
+  assert.ok(job.message.includes('失败 1 篇'));
+  assert.ok(job.message.includes('语义索引更新 1 篇'));
+  assert.ok(job.warnings.some((line) => line.includes('《第二篇》') && line.includes('仍被预检阻塞')));
+  assert.ok(job.warnings.some((line) => line.includes('《第三篇》') && line.includes('模拟第三篇 OCR worker 失败')));
+  assert.equal(job.error, null);
+});
+
+await check('quality jobs: a failed batch embedding is isolated and never stops later OCR work', async () => {
+  const world = await makeQualityWorld('job-ocr-retry-all-embed-fail');
+  world.service.getOverview = async () => ({ generatedAt: '2026-12-29T05:10:00.000Z' });
+  const runtime = {
+    events: [],
+    async beginImport() { this.events.push('begin'); },
+    async endExtraction() { this.events.push('endExtraction'); },
+    async finishImport() { this.events.push('finish'); },
+  };
+  world.service.ingest.modelRuntime = runtime;
+  let cacheRebuilds = 0;
+  world.service.browser = { async ensureCache() { cacheRebuilds += 1; return {}; } };
+  const pending = new Map([
+    ['pending-a', { id: 'pending-a', source: 'D:\\待审\\a.pdf', collection: '文献', title: '甲文档' }],
+    ['pending-b', { id: 'pending-b', source: 'D:\\待审\\b.pdf', collection: '文献', title: '乙文档' }],
+  ]);
+  world.service.pendingList = async () => [...pending.values()];
+  world.service.readPending = async (id) => pending.get(id) || null;
+  const calls = [];
+  world.service.ingest.embedding.embed = async (options) => {
+    calls.push(options);
+    if (options.path === '文献/甲.md') throw new Error('模拟向量服务不可用');
+    return { documents_embedded: 1, chunks_embedded: 1 };
+  };
+  world.service.ingest.retryQualityPending = async (id) => {
+    pending.delete(id);
+    const title = id === 'pending-a' ? '甲' : '乙';
+    return { imported: 1, updated: 0, duplicates: 0, blocked: 0, failed: 0, results: [{ action: 'imported', path: `文献/${title}.md` }], warnings: [] };
+  };
+  const started = await world.service.startOcrRetryAll();
+  let job = world.service.jobStatus(started.id);
+  for (let i = 0; i < 800 && job.status === 'running'; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    job = world.service.jobStatus(started.id);
+  }
+  assert.equal(job.status, 'done');
+  assert.equal(job.changedDocuments, 2);
+  assert.deepEqual(runtime.events, ['begin', 'finish']);
+  assert.equal(cacheRebuilds, 1, 'cache still rebuilds once after the OCR phase');
+  assert.deepEqual(calls.map((row) => row.path), ['文献/甲.md', '文献/乙.md']);
+  assert.equal(job.embedTotal, 2);
+  assert.equal(job.embedDone, 1);
+  assert.equal(job.embedFailed, 1);
+  assert.equal(job.result.items[0].embedding, 'failed');
+  assert.equal(job.result.items[1].embedding, 'updated');
+  assert.ok(job.warnings.some((line) => line.includes('《甲文档》') && line.includes('语义索引更新失败')));
+  assert.ok(job.message.includes('语义索引更新 1 篇'));
+  assert.ok(job.message.includes('语义索引失败 1 篇'));
+  assert.equal(job.error, null);
+});
+
+await check('quality jobs: browser exposes the all-pending re-OCR delegate', async () => {
+  const browser = Object.create(KnowledgeBrowser.prototype);
+  let calls = 0;
+  browser.quality = {
+    startOcrRetryAll: async () => {
+      calls += 1;
+      return { id: 'job-ocr-all-browser-1', kind: 'ocr_retry_all', status: 'running', total: 2 };
+    },
+  };
+  const started = await browser.qualityRetryAllPending();
+  assert.equal(started.id, 'job-ocr-all-browser-1');
+  assert.equal(started.kind, 'ocr_retry_all');
+  assert.equal(calls, 1);
+});
+
 await check('quality detail: riskDetail paginates flagged documents and rejects malformed flags and paging', async () => {
   const world = await makeQualityWorld('risk-detail');
   const additions = {

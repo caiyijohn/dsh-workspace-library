@@ -49,7 +49,7 @@ window.__ModuleLoader__.load({
 .wl-manage-panel{margin-top:20px;padding:17px 18px;border:1px solid var(--wl-line);border-radius:15px;background:var(--wl-card2)}.wl-manage-panel h3{margin:0 0 5px;font-size:13px;color:var(--wl-text)}.wl-manage-note{margin:0 0 16px;font-size:12px;color:var(--wl-sub);line-height:1.75}.wl-manage-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:11px}.wl-manage-row label{font-size:12px;color:var(--wl-sub);font-weight:600}.wl-manage-row .wl-select{height:36px;flex:1;min-width:130px}.wl-manage-danger{padding-top:15px;margin-top:16px;border-top:1px dashed var(--wl-line)}.wl-manage-warning{margin:10px 0 0;padding:10px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--wl-danger) 30%,var(--wl-line));background:color-mix(in srgb,var(--wl-danger) 7%,transparent);color:var(--wl-danger-strong);font-size:12px;line-height:1.65}.wl-manage-panel .wl-msg{margin:12px 0 0}
 .wl-modal-foot .wl-btn{height:36px;min-height:36px;padding:0 14px;border-radius:12px;font-size:13px;line-height:1.25}.wl-modal-foot .wl-foot-manage{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;flex-wrap:nowrap}.wl-foot-manage .wl-manage-trigger{gap:6px;height:36px;min-height:36px;padding:0 14px;border-radius:12px;font-size:13px;line-height:1.25;flex:none}.wl-manage-trigger .wl-manage-caret{flex:none;transition:transform .18s ease}.wl-manage-trigger[aria-expanded="false"] .wl-manage-caret{transform:rotate(0deg)}.wl-manage-trigger[aria-expanded="true"] .wl-manage-caret{transform:rotate(180deg)}.wl-manage-inline{display:flex;align-items:center;gap:8px;flex:1 1 320px;min-width:0;flex-wrap:wrap}.wl-manage-inline .wl-select{height:36px;flex:1 1 150px;min-width:120px;max-width:230px;border-radius:12px;font-size:13px}.wl-manage-inline .wl-btn{height:36px;min-height:36px;padding:0 14px;border-radius:12px;font-size:13px;line-height:1.25;flex:none}.wl-manage-inline .wl-btn.primary{box-shadow:0 3px 9px rgba(59,80,215,.18)}.wl-manage-confirm{display:flex;align-items:center;gap:8px;flex:1 1 100%;min-width:0;flex-wrap:wrap}.wl-manage-inline-warning{margin:0;flex:1 1 240px;min-width:0;font-size:11.5px;line-height:1.55;color:var(--wl-danger-strong);overflow-wrap:anywhere}.wl-manage-confirm-actions{display:flex;align-items:center;gap:6px;flex:none}.wl-manage-inline .wl-manage-inline-error{flex:1 1 100%;margin:0;padding:7px 10px;border-radius:9px;font-size:11.5px;line-height:1.5}@media(max-width:640px){.wl-modal-foot .wl-foot-manage{flex-wrap:wrap}.wl-foot-manage .wl-manage-inline{flex-basis:100%}}@media(max-width:880px){.wl-modal-foot .wl-foot-manage{flex-basis:100%}.wl-foot-actions{margin-left:auto}}
 .wl-import{width:min(740px,100%)}.wl-import .wl-modal-body{padding-top:19px;padding-bottom:23px}.wl-import-intro{margin:0 0 16px;color:var(--wl-sub);font-size:12.5px;line-height:1.75}.wl-import-section{margin-top:17px}.wl-import-label{display:block;margin:0 0 7px;font-size:12px;color:var(--wl-text);font-weight:650}.wl-mode-row{display:flex;gap:9px;flex-wrap:wrap}.wl-mode-btn{flex:1;min-width:170px;text-align:left;border:1px solid var(--wl-line);border-radius:12px;padding:11px 13px;background:var(--wl-card);color:var(--wl-text);font-size:12.5px;font-weight:650}.wl-mode-btn small{display:block;margin-top:3px;font-size:10.5px;font-weight:400;color:var(--wl-sub);line-height:1.5}.wl-mode-btn.active{border-color:color-mix(in srgb,var(--wl-accent) 50%,var(--wl-line));background:color-mix(in srgb,var(--wl-accent) 7%,var(--wl-card))}.wl-import-pickrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}.wl-import-count{font-size:11.5px;color:var(--wl-sub)}.wl-pick-list{max-height:135px;overflow:auto;border:1px solid var(--wl-line);border-radius:11px;background:var(--wl-card2);padding:8px 11px;margin-top:9px;font:11.5px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--wl-sub);overflow-wrap:anywhere}.wl-import-grid{display:grid;grid-template-columns:minmax(170px,1fr);gap:5px;margin-top:7px}.wl-import-collection{height:40px;max-width:none;width:100%}.wl-import-input{width:100%;box-sizing:border-box;height:40px;border:1px solid var(--wl-line);border-radius:11px;padding:0 12px;background:var(--wl-card);color:var(--wl-text);outline:none}.wl-import-input:focus{border-color:var(--wl-accent)}.wl-import-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:20px;flex-wrap:wrap}.wl-import-progress{margin-top:15px;padding:12px 14px;border:1px solid var(--wl-line);border-radius:12px;background:var(--wl-card2);font-size:12.5px;line-height:1.7;color:var(--wl-text)}.wl-import-progress .wl-spin{margin-right:7px;vertical-align:-2px}.wl-import-totals{display:flex;flex-wrap:wrap;gap:6px 13px;margin:8px 0 0;color:var(--wl-sub);font-size:11.5px}.wl-import-totals strong{color:var(--wl-text)}
-.wl-quality{width:min(980px,100%)}.wl-quality-count{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--wl-danger);color:#fff;font-size:10px;font-weight:700;line-height:1}.wl-quality-intro{margin:0 0 13px;color:var(--wl-sub);font-size:12.5px;line-height:1.75}.wl-quality-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:11px 0 14px}.wl-quality-tile{border:1px solid var(--wl-line);border-radius:12px;padding:9px 11px;background:var(--wl-card2);min-width:0}.wl-quality-tile b{display:block;font-size:19px;line-height:1.3;color:var(--wl-text);font-variant-numeric:tabular-nums}.wl-quality-tile span{font-size:10.5px;color:var(--wl-sub);line-height:1.4}.wl-quality-section{margin-top:17px}.wl-quality-section h3{margin:0 0 8px;font-size:12.5px;color:var(--wl-text);letter-spacing:.01em}.wl-quality-checks,.wl-quality-groups,.wl-quality-pending,.wl-quality-changes{display:flex;flex-direction:column;gap:6px}.wl-quality-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;border:1px solid var(--wl-line);border-radius:10px;padding:8px 10px;background:var(--wl-card);font-size:12px;line-height:1.55;min-width:0}.wl-quality-row .wl-quality-name{font-weight:650;color:var(--wl-text);overflow-wrap:anywhere}.wl-quality-row .wl-quality-hint{display:block;margin-top:2px;color:var(--wl-sub);font-size:11px;font-weight:400;line-height:1.55}.wl-quality-num{flex:none;color:var(--wl-sub);font-size:11.5px;font-variant-numeric:tabular-nums;white-space:nowrap}.wl-quality-num.ok{color:var(--wl-success)}.wl-quality-num.bad{color:var(--wl-danger-strong);font-weight:700}.wl-quality-rule{display:flex;align-items:flex-start;gap:8px;padding:6px 0;border-bottom:1px dashed var(--wl-line);font-size:12px;line-height:1.6;cursor:pointer}.wl-quality-rule:last-child{border-bottom:0}.wl-quality-rule input{margin-top:4px;flex:none;accent-color:var(--wl-accent)}.wl-quality-rule span{color:var(--wl-sub);font-size:11px;display:block;margin-top:1px;line-height:1.55}.wl-quality-rule strong{color:var(--wl-text);font-weight:650}.wl-quality-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}.wl-quality-pending-row{border:1px solid rgba(209,69,89,.27);border-radius:11px;padding:10px 12px;background:rgba(209,69,89,.045);font-size:12px;line-height:1.6}.wl-quality-pending-row strong{display:block;color:var(--wl-text);overflow-wrap:anywhere}.wl-quality-pending-row small{display:block;color:var(--wl-sub);font-size:11px;overflow-wrap:anywhere;margin-top:2px}.wl-quality-pending-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:8px}.wl-quality-pending-actions .wl-btn{padding:6px 10px;font-size:11.5px;border-radius:9px}.wl-quality-diff{font:11px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--wl-line);border-radius:9px;padding:7px 9px;margin-top:7px;background:var(--wl-card2);color:var(--wl-sub);max-height:150px;overflow:auto}.wl-quality-empty{font-size:12px;color:var(--wl-sub);padding:5px 0}.wl-quality-foot-note{font-size:11px;color:var(--wl-sub);line-height:1.6}
+.wl-quality{width:min(980px,100%)}.wl-quality-count{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--wl-danger);color:#fff;font-size:10px;font-weight:700;line-height:1}.wl-quality-intro{margin:0 0 13px;color:var(--wl-sub);font-size:12.5px;line-height:1.75}.wl-quality-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:11px 0 14px}.wl-quality-tile{border:1px solid var(--wl-line);border-radius:12px;padding:9px 11px;background:var(--wl-card2);min-width:0}.wl-quality-tile b{display:block;font-size:19px;line-height:1.3;color:var(--wl-text);font-variant-numeric:tabular-nums}.wl-quality-tile span{font-size:10.5px;color:var(--wl-sub);line-height:1.4}.wl-quality-section{margin-top:17px}.wl-quality-section h3{margin:0 0 8px;font-size:12.5px;color:var(--wl-text);letter-spacing:.01em}.wl-quality-pending-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 8px;flex-wrap:wrap}.wl-quality-pending-head h3{margin:0}.wl-quality-checks,.wl-quality-groups,.wl-quality-pending,.wl-quality-changes{display:flex;flex-direction:column;gap:6px}.wl-quality-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;border:1px solid var(--wl-line);border-radius:10px;padding:8px 10px;background:var(--wl-card);font-size:12px;line-height:1.55;min-width:0}.wl-quality-row .wl-quality-name{font-weight:650;color:var(--wl-text);overflow-wrap:anywhere}.wl-quality-row .wl-quality-hint{display:block;margin-top:2px;color:var(--wl-sub);font-size:11px;font-weight:400;line-height:1.55}.wl-quality-num{flex:none;color:var(--wl-sub);font-size:11.5px;font-variant-numeric:tabular-nums;white-space:nowrap}.wl-quality-num.ok{color:var(--wl-success)}.wl-quality-num.bad{color:var(--wl-danger-strong);font-weight:700}.wl-quality-rule{display:flex;align-items:flex-start;gap:8px;padding:6px 0;border-bottom:1px dashed var(--wl-line);font-size:12px;line-height:1.6;cursor:pointer}.wl-quality-rule:last-child{border-bottom:0}.wl-quality-rule input{margin-top:4px;flex:none;accent-color:var(--wl-accent)}.wl-quality-rule span{color:var(--wl-sub);font-size:11px;display:block;margin-top:1px;line-height:1.55}.wl-quality-rule strong{color:var(--wl-text);font-weight:650}.wl-quality-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}.wl-quality-pending-row{border:1px solid rgba(209,69,89,.27);border-radius:11px;padding:10px 12px;background:rgba(209,69,89,.045);font-size:12px;line-height:1.6}.wl-quality-pending-row strong{display:block;color:var(--wl-text);overflow-wrap:anywhere}.wl-quality-pending-row small{display:block;color:var(--wl-sub);font-size:11px;overflow-wrap:anywhere;margin-top:2px}.wl-quality-pending-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:8px}.wl-quality-pending-actions .wl-btn{padding:6px 10px;font-size:11.5px;border-radius:9px}.wl-quality-diff{font:11px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--wl-line);border-radius:9px;padding:7px 9px;margin-top:7px;background:var(--wl-card2);color:var(--wl-sub);max-height:150px;overflow:auto}.wl-quality-empty{font-size:12px;color:var(--wl-sub);padding:5px 0}.wl-quality-foot-note{font-size:11px;color:var(--wl-sub);line-height:1.6}
 .wl-import-quality{margin-top:9px;border:1px solid var(--wl-line);border-radius:11px;padding:9px 11px;background:var(--wl-card2);font-size:11.5px;line-height:1.6;min-width:0}.wl-import-quality.review{border-color:rgba(209,69,89,.3);background:rgba(209,69,89,.045)}.wl-import-quality-head{display:flex;justify-content:space-between;gap:4px 10px;flex-wrap:wrap;align-items:baseline}.wl-import-quality-head strong{color:var(--wl-text);font-size:12px}.wl-import-quality-head span{color:var(--wl-sub);font-size:10.5px}.wl-import-quality-note{margin-top:4px;color:var(--wl-sub);font-size:11px;line-height:1.55}.wl-import-quality .wl-task-actions{margin-top:7px}.wl-import-risk-list{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:5px}.wl-import-risk-list li{padding:6px 8px;border:1px solid var(--wl-line);border-radius:8px;background:var(--wl-card);display:flex;flex-direction:column;gap:1px;min-width:0}.wl-import-risk-list strong{font-size:11.5px;color:var(--wl-text);overflow-wrap:anywhere}.wl-import-risk-reasons{font-size:10.5px;color:var(--wl-danger-strong);overflow-wrap:anywhere}.wl-import-risk-list small{font-size:10px;color:var(--wl-sub);overflow-wrap:anywhere}.wl-quality-row-toggle{width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer;align-items:center}.wl-quality-row-toggle:hover{border-color:color-mix(in srgb,var(--wl-accent) 28%,var(--wl-line));background:var(--wl-card2)}.wl-quality-chevron{display:block;margin-top:3px;text-align:right;font-size:10.5px;color:var(--wl-accent);font-weight:600}.wl-risk-detail{margin-top:-2px;border:1px solid var(--wl-line);border-radius:10px;padding:10px 12px;background:var(--wl-card2);min-width:0;font-size:11.5px;line-height:1.6}.wl-risk-detail-head{display:flex;flex-wrap:wrap;gap:3px 10px;align-items:baseline;color:var(--wl-sub);font-size:11px}.wl-risk-detail-head strong{font-size:12px;color:var(--wl-text)}.wl-risk-doc-list{display:flex;flex-direction:column;gap:7px;margin-top:8px;max-height:320px;overflow:auto}.wl-risk-doc{border:1px solid var(--wl-line);border-radius:9px;padding:7px 9px;background:var(--wl-card);min-width:0}.wl-risk-doc-head{display:flex;align-items:flex-start;justify-content:space-between;gap:4px 8px;flex-wrap:wrap}.wl-risk-doc-head strong{font-size:11.5px;color:var(--wl-text);overflow-wrap:anywhere}.wl-risk-count{flex:none;font-size:10.5px;color:var(--wl-danger-strong);font-weight:600;overflow-wrap:anywhere}.wl-risk-doc small{display:block;font-size:10px;color:var(--wl-sub);overflow-wrap:anywhere;margin-top:1px}.wl-risk-samples{margin-top:4px;display:flex;flex-direction:column;gap:2px}.wl-sample{font:10.5px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--wl-sub);background:var(--wl-card2);border-radius:6px;padding:3px 6px;overflow-wrap:anywhere}.wl-pending-detail{margin-top:9px;border-top:1px dashed var(--wl-line);padding-top:9px;font-size:11.5px;line-height:1.6;color:var(--wl-text);min-width:0}.wl-pending-detail-meta{font-size:10.5px;color:var(--wl-sub);overflow-wrap:anywhere;margin-bottom:4px}.wl-quality-issues{margin:5px 0 0;padding-left:17px;display:flex;flex-direction:column;gap:4px}.wl-quality-issues strong{font-size:11.5px;color:var(--wl-text)}.wl-quality-issues span{color:var(--wl-sub);font-size:10.5px}.wl-sample-groups{margin-top:6px;display:flex;flex-direction:column;gap:5px}.wl-sample-group strong{display:block;font-size:10.5px;color:var(--wl-text);margin-bottom:2px}
 `;
 
@@ -1567,10 +1567,17 @@ window.__ModuleLoader__.load({
       const value = Number(job?.progress);
       return Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : 0;
     }
+    function qualityKindLabel(job) {
+      return job?.kind === 'rollback' ? '回滚'
+        : job?.kind === 'ocr_retry_all' ? '全部 OCR 重试'
+          : job?.kind === 'ocr_retry' ? 'OCR 重试' : '规范化';
+    }
     function qualityPhaseLabel(job) {
-      const word = job?.kind === 'rollback' ? '回滚' : '规范化';
+      const word = qualityKindLabel(job);
       switch (job?.phase) {
-        case 'preparing': return `正在准备${word}`;
+        case 'preparing': return job?.kind === 'ocr_retry_all' ? '正在准备全部重新 OCR' : job?.kind === 'ocr_retry' ? '正在准备重新 OCR' : `正在准备${word}`;
+        case 'starting_ocr': return '正在启动本地 OCR 服务';
+        case 'ocr': return '正在重新 OCR 识别文档';
         case 'backing_up': return '正在备份待修改文档';
         case 'writing': return '正在写入规范化结果';
         case 'restoring': return '正在恢复备份文档';
@@ -1584,7 +1591,7 @@ window.__ModuleLoader__.load({
       if (!job) return null;
       const running = job.status === 'running';
       const failed = job.status === 'error' || job.status === 'interrupted';
-      const kindLabel = job.kind === 'rollback' ? '回滚' : '规范化';
+      const kindLabel = qualityKindLabel(job);
       const progress = qualityProgress(job);
       const phaseLabel = qualityPhaseLabel(job);
       const refreshFailed = !running && !failed && refresh === 'error';
@@ -1598,9 +1605,20 @@ window.__ModuleLoader__.load({
         : (job.message || (job.kind === 'rollback' ? '回滚结束' : '规范化结束'));
       const current = String(job.message || phaseLabel).trim();
       const doneCount = job.kind === 'rollback' ? job.restoredDocuments : job.changedDocuments;
+      const batch = job.kind === 'ocr_retry_all';
+      const ocrDone = Number(job.ocrProcessed ?? job.processed ?? 0);
+      const ocrTotal = Number(job.ocrTotal ?? job.total ?? 0);
+      const embedSettled = Number(job.embedDone || 0) + Number(job.embedFailed || 0);
+      const embedTotal = Number(job.embedTotal || 0);
+      const embedFailedCount = Number(job.embedFailed || 0);
+      const embedPendingCount = Number(job.embedPending || 0);
       let pillLabel;
       if (running) {
-        pillLabel = job.total > 0 && job.processed > 0 ? `后台${kindLabel}中 · ${job.processed}/${job.total}` : `后台${kindLabel}中 · ${progress}%`;
+        if (batch && job.phase === 'embedding' && embedTotal > 0) {
+          pillLabel = `后台${kindLabel}中 · 嵌入 ${embedSettled}/${embedTotal}`;
+        } else {
+          pillLabel = job.total > 0 && job.processed > 0 ? `后台${kindLabel}中 · ${job.processed}/${job.total}` : `后台${kindLabel}中 · ${progress}%`;
+        }
       } else if (refresh === 'refreshing') {
         pillLabel = `后台${kindLabel}完成 · 正在更新当前列表`;
       } else if (refreshFailed) {
@@ -1610,9 +1628,23 @@ window.__ModuleLoader__.load({
       }
       const statusIcon = running ? h('span', { className: 'wl-spin' })
         : h('span', { className: `wl-task-status-icon ${failed ? 'error' : refreshFailed ? 'warning' : 'done'}` }, h(failed ? CloseIcon : refreshFailed ? InfoIcon : CheckIcon, { size: 15 }));
-      const summary = job.kind === 'rollback'
-        ? `已回滚最近一次规范化，恢复 ${formatNumber(job.restoredDocuments || 0)} 篇文档的原字节。`
-        : `已应用规范化，${formatNumber(job.changedDocuments || 0)} 篇文档有改动。`;
+      let summary;
+      if (job.kind === 'rollback') {
+        summary = `已回滚最近一次规范化，恢复 ${formatNumber(job.restoredDocuments || 0)} 篇文档的原字节。`;
+      } else if (job.kind === 'ocr_retry_all') {
+        summary = job.message || `全部重新 OCR 完成，${formatNumber(job.changedDocuments || 0)} 篇文档已重新写入。`;
+      } else if (job.kind === 'ocr_retry') {
+        const retry = job.result || {};
+        summary = Number(job.changedDocuments || 0) > 0
+          ? `OCR 重试完成，${formatNumber(job.changedDocuments)} 篇文档已重新写入。`
+          : Number(retry.duplicates || 0) > 0
+            ? 'OCR 重试完成：识别文本与已有文档相同，未新增重复文档。'
+            : Number(retry.blocked || 0) > 0
+              ? 'OCR 重试完成，但文本仍未通过质量预检，保留在待审导入。'
+              : 'OCR 重试完成。';
+      } else {
+        summary = `已应用规范化，${formatNumber(job.changedDocuments || 0)} 篇文档有改动。`;
+      }
       const warnings = (Array.isArray(job.warnings) ? job.warnings : []).filter(Boolean);
 
       const pill = h('button', {
@@ -1645,6 +1677,13 @@ window.__ModuleLoader__.load({
         if (running) {
           bodyChildren.push(h('div', { className: 'wl-task-current' }, h('strong', null, `${progress}%`),
             ` ${current}${job.total > 0 ? `（已处理 ${formatNumber(job.processed || 0)} / ${formatNumber(job.total)} 篇）` : ''}`));
+          if (batch) {
+            bodyChildren.push(h('div', { className: 'wl-task-current wl-task-batch' },
+              `OCR ${formatNumber(ocrDone)} / ${formatNumber(ocrTotal)} 篇 · 语义索引 ${formatNumber(embedSettled)} / ${formatNumber(embedTotal)} 篇`,
+              embedFailedCount ? `（失败 ${formatNumber(embedFailedCount)} 篇）` : '',
+              embedPendingCount ? ` · 待嵌入 ${formatNumber(embedPendingCount)} 篇` : '',
+              ' · OCR 服务在本批全部识别完成后统一关闭'));
+          }
         } else if (!failed) {
           bodyChildren.push(h('div', { className: 'wl-task-current' }, summary, job.operationId ? ` 操作编号 ${job.operationId}。` : ''));
           if (job.operationId) {
@@ -1685,7 +1724,7 @@ window.__ModuleLoader__.load({
       if (typeof issue === 'string') return issue;
       return issue.title || issue.message || issue.label || issue.code || issue.kind || '需要人工核对';
     }
-    function QualityPanel({ onClose, onChanged, job = null, reloadKey = 0, onApply, onRollback }) {
+    function QualityPanel({ onClose, onChanged, job = null, reloadKey = 0, onApply, onRollback, onRetryOcr, onRetryOcrAll }) {
       const [quality, setQuality] = useState(null);
       const [loading, setLoading] = useState(true);
       const [error, setError] = useState('');
@@ -1779,6 +1818,37 @@ window.__ModuleLoader__.load({
         } catch (err) { setError(err.message || String(err)); }
         finally { if (mounted.current) setBusy(''); }
       };
+      const runRetryOcr = async (item) => {
+        if (!item || locked) return;
+        if (backgroundRunning) { setMessage('已有后台质量任务正在处理，请等待右下角任务完成后继续。'); return; }
+        setError(''); setMessage('');
+        if (typeof onRetryOcr !== 'function') { setError('后台任务入口不可用，请刷新页面后重试'); return; }
+        // Starting is fast; the OCR itself is polled through the background
+        // quality job and is not cancelled when this dialog closes.
+        setBusy(`pending:${item.id}:retry_ocr`);
+        try {
+          await onRetryOcr(item);
+        } catch (err) {
+          if (mounted.current) setError(err?.message || String(err));
+        } finally {
+          if (mounted.current) setBusy('');
+        }
+      };
+      const runRetryOcrAll = async () => {
+        if (locked) return;
+        if (!Array.isArray(quality?.pendingList) || quality.pendingList.length === 0) return;
+        if (backgroundRunning) { setMessage('已有后台质量任务正在处理，请等待右下角任务完成后继续。'); return; }
+        setError(''); setMessage('');
+        if (typeof onRetryOcrAll !== 'function') { setError('后台任务入口不可用，请刷新页面后重试'); return; }
+        setBusy('retry_all');
+        try {
+          await onRetryOcrAll();
+        } catch (err) {
+          if (mounted.current) setError(err?.message || String(err));
+        } finally {
+          if (mounted.current) setBusy('');
+        }
+      };
       const resolvePending = async (item, action) => {
         setBusy(`pending:${item.id}:${action}`); setError(''); setMessage('');
         try {
@@ -1791,7 +1861,6 @@ window.__ModuleLoader__.load({
           setPendingDetailId(null); setPendingDetail(null); setPendingDetailError(''); setPendingDetailBusy('');
           if (action === 'discard') setMessage(`已舍弃待审导入《${item.title || item.source}》的记录，未写入知识库。`);
           else if (action === 'accept') setMessage(`已接受风险并入库《${item.title || item.source}》；写入前仍会应用安全规则，原文未改。`);
-          else setMessage(`已重新抽取并处理《${item.title || item.source}》。`);
           if (typeof onChanged === 'function') onChanged();
         } catch (err) { setError(err.message || String(err)); }
         finally { setBusy(''); }
@@ -1897,7 +1966,7 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', className: 'wl-close', 'aria-label': '关闭质量账本', title: '关闭', onClick: onClose }, h(CloseIcon, { size: 16 }))),
         h('div', { className: 'wl-modal-body' },
           h('p', { className: 'wl-quality-intro' }, '这里只检查并规范化 Markdown 文本：不改原始 PDF、不改导入清单、不猜公式符号。应用前可预览，应用前会先逐字节备份，应用后可回滚最近一次；所有质量信息都只是文本层面的提示，不代表内容真实或正确。'),
-          backgroundRunning ? h('div', { className: 'wl-msg ok', role: 'status' }, `后台${job.kind === 'rollback' ? '回滚' : '规范化'}正在进行（${qualityProgress(job)}%）：可以关闭本窗口继续浏览、搜索或切换页面，进度见右下角任务卡片。关闭本窗口不会中止任务。`) : null,
+          backgroundRunning ? h('div', { className: 'wl-msg ok', role: 'status' }, `后台${qualityKindLabel(job)}正在进行（${qualityProgress(job)}%）：可以关闭本窗口继续浏览、搜索或切换页面，进度见右下角任务卡片。关闭本窗口不会中止任务。`) : null,
           error ? h('div', { className: 'wl-msg err', role: 'alert' }, `质量操作未完成：${error}`) : null,
           message ? h('div', { className: 'wl-msg ok', role: 'status' }, message) : null,
           loading ? h('div', { className: 'wl-quality-empty' }, h('span', { className: 'wl-spin' }), ' 正在读取质量账本…')
@@ -1911,7 +1980,13 @@ window.__ModuleLoader__.load({
                   h('div', { className: 'wl-quality-tile' }, h('b', null, formatNumber(pending.length || totals.pending || 0)), h('span', null, '待审导入'))),
                 h('div', { className: 'wl-quality-foot-note' }, `账本生成于 ${qualityDate(quality.generatedAt)} · 扫描规则 v${quality.rulesVersion || '—'} · 一致性检查 ${checks.length - failedChecks}/${checks.length} 通过`),
                 pending.length ? h('div', { className: 'wl-quality-section' },
-                  h('h3', null, `待审导入（${pending.length}）`),
+                  h('div', { className: 'wl-quality-pending-head' },
+                    h('h3', null, `待审导入（${pending.length}）`),
+                    h('button', {
+                      type: 'button', className: 'wl-btn primary', disabled: locked || !pending.length,
+                      onClick: runRetryOcrAll,
+                      title: '按当前待审列表顺序逐篇在后台重新 OCR；可关闭本窗口，进度见右下角任务卡片',
+                    }, busy === 'retry_all' ? '正在启动全部重新 OCR…' : '一键全部重新 OCR')),
                   h('div', { className: 'wl-quality-pending' }, pending.map((item) => h('div', { className: 'wl-quality-pending-row', key: item.id },
                     h('strong', null, item.title || item.source || item.id),
                     h('small', null, `${item.collection || '未指定集合'} · ${item.source || '未知来源'}`),
@@ -1919,7 +1994,7 @@ window.__ModuleLoader__.load({
                     h('div', { className: 'wl-quality-pending-actions' },
                       h('button', { type: 'button', className: 'wl-btn ghost', 'aria-expanded': pendingDetailId === item.id, onClick: () => togglePendingDetail(item) }, pendingDetailId === item.id ? '收起详情' : pendingDetailBusy === item.id ? '读取中…' : '查看详情'),
                       h('button', { type: 'button', className: 'wl-btn primary', disabled: locked, onClick: () => resolvePending(item, 'accept') }, busy === `pending:${item.id}:accept` ? '入库中…' : '接受风险并入库'),
-                      h('button', { type: 'button', className: 'wl-btn ghost', disabled: locked, onClick: () => resolvePending(item, 'retry_ocr') }, busy === `pending:${item.id}:retry_ocr` ? '重试中…' : '重新 OCR'),
+                      h('button', { type: 'button', className: 'wl-btn ghost', disabled: locked, onClick: () => runRetryOcr(item), title: '在后台重新 OCR；关闭本窗口不会中止任务' }, busy === `pending:${item.id}:retry_ocr` ? '正在启动…' : '重新 OCR'),
                       h('button', { type: 'button', className: 'wl-btn danger', disabled: locked, onClick: () => resolvePending(item, 'discard') }, busy === `pending:${item.id}:discard` ? '处理中…' : '舍弃')),
                     pendingDetailId === item.id ? renderPendingDetail() : null)))) : null,
                 h('div', { className: 'wl-quality-section' },
@@ -2226,7 +2301,7 @@ window.__ModuleLoader__.load({
         const delays = [0, 400, 900, 1800, 3000, 5000];
         const interrupted = (activeId, job = null) => ({
           id: `interrupted:${activeId}`,
-          kind: job?.kind === 'rollback' ? 'rollback' : 'apply',
+          kind: job?.kind === 'rollback' ? 'rollback' : job?.kind === 'ocr_retry_all' ? 'ocr_retry_all' : job?.kind === 'ocr_retry' ? 'ocr_retry' : 'apply',
           status: 'interrupted', phase: 'interrupted', progress: 0,
           message: '后台质量任务状态已丢失，无法确认这次处理的结果。',
           error: 'DSH 服务可能已重启，或任务在页面离开期间结束。请打开质量账本查看当前一致性；这次操作不会自动重试。',
@@ -2347,9 +2422,14 @@ window.__ModuleLoader__.load({
         writeImportMarker(QUALITY_ACTIVE_KEY, pendingId);
         let started;
         try {
-          started = await request(kind === 'rollback' ? '/quality-rollback' : '/quality-apply', {
+          const path = kind === 'rollback' ? '/quality-rollback'
+            : kind === 'ocr_retry_all' ? '/quality-pending-all'
+              : kind === 'ocr_retry' ? '/quality-pending' : '/quality-apply';
+          const body = kind === 'rollback' || kind === 'ocr_retry_all' ? {}
+            : kind === 'ocr_retry' ? { id: payload.id, action: 'retry_ocr' } : { ruleIds: payload.ruleIds || [] };
+          started = await request(path, {
             method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(kind === 'rollback' ? {} : { ruleIds: payload.ruleIds || [] }),
+            body: JSON.stringify(body),
             timeoutMs: 20000,
           });
         } catch (err) {
@@ -3067,6 +3147,8 @@ window.__ModuleLoader__.load({
         qualityOpen ? h(QualityPanel, {
           onClose: () => setQualityOpen(false), job: qualityJob, reloadKey: qualityReloadKey,
           onApply: (ruleIds) => beginQualityTask('apply', { ruleIds }), onRollback: () => beginQualityTask('rollback', {}),
+          onRetryOcr: (item) => beginQualityTask('ocr_retry', { id: item.id }),
+          onRetryOcrAll: () => beginQualityTask('ocr_retry_all', {}),
         }) : null,
         importOpen ? h(ImportDialog, { collections: collectionTabs, onClose: () => setImportOpen(false), onStart: beginImport }) : null,
         renderTaskDocks(),

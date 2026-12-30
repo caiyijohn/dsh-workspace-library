@@ -128,7 +128,9 @@ export class QualityService {
       operationId: null,
       startedAt: new Date().toISOString(),
       finishedAt: null,
-      message: kind === 'apply' ? '正在准备应用规范化…' : '正在准备回滚…',
+      message: kind === 'apply' ? '正在准备应用规范化…'
+        : kind === 'rollback' ? '正在准备回滚…'
+          : kind === 'ocr_retry_all' ? '正在准备全部重新 OCR…' : '正在准备重新 OCR…',
       error: null,
       warnings: [],
       result: null,
@@ -146,6 +148,7 @@ export class QualityService {
         job.operationId = result?.operationId ?? job.operationId;
         if (kind === 'apply') job.changedDocuments = Number(result?.changedDocuments ?? job.changedDocuments);
         if (kind === 'rollback') job.restoredDocuments = Number(result?.restoredDocuments ?? job.restoredDocuments);
+        if (kind === 'ocr_retry' || kind === 'ocr_retry_all') job.changedDocuments = Number(result?.changedDocuments ?? 0);
         if (Array.isArray(result?.warnings)) job.warnings = result.warnings;
         job.status = 'done';
         job.phase = 'done';
@@ -153,14 +156,20 @@ export class QualityService {
         job.finishedAt = new Date().toISOString();
         job.message = kind === 'apply'
           ? (result?.applied ? `规范化完成：${job.changedDocuments} 篇已写入，索引与缓存已更新` : (result?.message || '没有需要修改的文档'))
-          : `回滚完成：已从备份恢复 ${job.restoredDocuments} 篇`;
+          : kind === 'rollback'
+            ? `回滚完成：已从备份恢复 ${job.restoredDocuments} 篇`
+            : kind === 'ocr_retry_all'
+              ? (result?.message || '全部重新 OCR 完成')
+              : (result?.message || 'OCR 重试完成');
         return result;
       } catch (error) {
         job.status = 'error';
         job.phase = 'error';
         job.finishedAt = new Date().toISOString();
         job.error = String(error?.message || error);
-        job.message = kind === 'apply' ? '规范化未完成' : '回滚未完成';
+        job.message = kind === 'apply' ? '规范化未完成'
+          : kind === 'rollback' ? '回滚未完成'
+            : kind === 'ocr_retry_all' ? '全部重新 OCR 未完成' : 'OCR 重试未完成';
         throw error;
       } finally {
         if (this.operating === run) this.operating = null;
@@ -181,6 +190,390 @@ export class QualityService {
   startRollback({ operationId } = {}) {
     if (this.operating || this.scanning) throw Object.assign(new Error('另一项质量操作正在进行，请稍后再试'), { status: 409 });
     return this._startJob('rollback', (report) => this._rollback({ operationId, progress: report }));
+  }
+
+  /**
+   * Re-run OCR for one blocked pending import as a tracked background job.
+   * The same pending record may be requested repeatedly (double click, an old
+   * panel, a page refresh): while its job is running, return that job instead
+   * of starting another extraction. This is the idempotency boundary that
+   * prevents duplicate documents and repeated GPU work.
+   */
+  async startOcrRetry(id) {
+    const pendingId = typeof id === 'string' ? id.trim() : '';
+    if (!pendingId) throw Object.assign(new Error('缺少待审导入记录 id'), { status: 400 });
+    const sameRunning = () => (this.job?.status === 'running' && this.job.kind === 'ocr_retry' && this.job.pendingId === pendingId
+      ? this._jobSnapshot(this.job) : null);
+    if (sameRunning()) return sameRunning();
+    if (this.operating || this.scanning) throw Object.assign(new Error('另一项质量操作正在进行，请稍后再试'), { status: 409 });
+    const pending = await this.readPending(pendingId);
+    if (!pending) throw Object.assign(new Error('待审导入记录不存在或已被处理'), { status: 404 });
+    // Re-check after the await: another request may have won the slot.
+    if (sameRunning()) return sameRunning();
+    if (this.operating || this.scanning) throw Object.assign(new Error('另一项质量操作正在进行，请稍后再试'), { status: 409 });
+    return this._startJob('ocr_retry', (report) => this._runOcrRetry(pending, report), {
+      pendingId: pending.id,
+      source: pending.source || '',
+      title: pending.title || '',
+      collection: pending.collection || '',
+    });
+  }
+
+  /**
+   * Re-run OCR for every blocked pending import as one tracked background job.
+   * The list is snapshotted when the job starts and processed strictly one at
+   * a time. A record that fails (or is still blocked) does not stop the rest;
+   * per-record outcomes are kept in result.items and unresolved pending
+   * records stay on disk for a later review.
+   */
+  async startOcrRetryAll() {
+    const sameRunning = () => (this.job?.status === 'running' && this.job.kind === 'ocr_retry_all'
+      ? this._jobSnapshot(this.job) : null);
+    if (sameRunning()) return sameRunning();
+    if (this.operating || this.scanning) throw Object.assign(new Error('另一项质量操作正在进行，请稍后再试'), { status: 409 });
+    const pending = await this.pendingList();
+    if (sameRunning()) return sameRunning();
+    if (this.operating || this.scanning) throw Object.assign(new Error('另一项质量操作正在进行，请稍后再试'), { status: 409 });
+    if (pending.length === 0) throw Object.assign(new Error('当前没有待审导入记录'), { status: 400 });
+    return this._startJob('ocr_retry_all', (report) => this._runOcrRetryAll(pending, report), {
+      total: pending.length,
+      pendingIds: pending.map((item) => item.id),
+      currentPendingId: null,
+      currentTitle: '',
+    });
+  }
+
+  async _runOcrRetryAll(queue, report) {
+    const total = queue.length;
+    const items = [];
+    const warnings = [];
+    let processed = 0;
+    let changedDocuments = 0;
+    let duplicates = 0;
+    let blocked = 0;
+    let failed = 0;
+    let missing = 0;
+    let ocrSucceeded = 0;
+    let ocrFailed = 0;
+    let embedTotal = 0;
+    let embedDone = 0;
+    let embedFailed = 0;
+    let overview = null;
+    const modelRuntime = this.ingest?.modelRuntime;
+    const embedding = this.ingest?.embedding;
+    let runtimeTouched = false;
+    let ocrFinished = false;
+    let embedClosed = false;
+    let embedWake = null;
+    const embedQueue = [];
+    let embedPromise = null;
+    let currentPendingId = null;
+    let currentTitle = '';
+
+    const fields = () => ({
+      total, processed, changedDocuments,
+      currentPendingId, currentTitle,
+      ocrTotal: total, ocrProcessed: processed, ocrSucceeded, ocrFailed,
+      embedTotal, embedDone, embedFailed,
+      embedPending: Math.max(0, embedTotal - embedDone - embedFailed),
+    });
+
+    const reportOcr = (patch = {}) => {
+      const { localProgress, ...rest } = patch;
+      const local = Number.isFinite(Number(localProgress)) ? Math.max(0, Math.min(100, Number(localProgress))) : 0;
+      const progress = Math.min(82, Math.round(((processed + local / 100) / total) * 82));
+      report({ ...fields(), ...rest, progress });
+    };
+
+    const reportEmbedding = (extra = {}) => {
+      const settled = embedDone + embedFailed;
+      const progress = ocrFinished
+        ? Math.min(94, 84 + Math.round((settled / Math.max(1, embedTotal)) * 10))
+        : Math.min(82, Math.round((processed / Math.max(1, total)) * 82));
+      report({
+        ...fields(), phase: ocrFinished ? 'embedding' : 'ocr', progress,
+        ...(ocrFinished ? { message: `全部 ${total} 篇 OCR 已完成，正在同步更新语义索引（${settled} / ${embedTotal}）…` } : {}),
+        ...extra,
+      });
+    };
+
+    const drainEmbedQueue = async () => {
+      while (true) {
+        if (embedQueue.length === 0) {
+          if (embedClosed) return;
+          await new Promise((resolve) => { embedWake = resolve; });
+          continue;
+        }
+        const job = embedQueue.shift();
+        try {
+          if (!embedding || typeof embedding.embed !== 'function') throw new Error('本地语义索引不可用');
+          if (job.paths.length > 0) {
+            for (const rel of job.paths) {
+              await embedding.embed({ collection: job.collection, path: rel, limit: 5000 });
+            }
+          } else {
+            await embedding.embed({ collection: job.collection, limit: 5000 });
+          }
+          embedDone += 1;
+          job.item.embedding = 'updated';
+        } catch (error) {
+          embedFailed += 1;
+          const reason = String(error?.message || error);
+          job.item.embedding = 'failed';
+          job.item.embeddingError = reason;
+          job.item.warnings.push(`语义索引更新失败：${reason}`);
+          warnings.push(`《${job.title}》语义索引更新失败：${reason}`);
+        }
+        if (ocrFinished) reportEmbedding();
+        else report({ embedTotal, embedDone, embedFailed, embedPending: Math.max(0, embedTotal - embedDone - embedFailed) });
+      }
+    };
+
+    const enqueueEmbedding = (item, pending, result) => {
+      embedTotal += 1;
+      const paths = [...new Set((Array.isArray(result?.results) ? result.results : [])
+        .filter((row) => row && (row.action === 'imported' || row.action === 'updated') && row.path)
+        .map((row) => row.path))];
+      embedQueue.push({ item, title: item.title, collection: pending.collection, paths });
+      if (embedWake) { const wake = embedWake; embedWake = null; wake(); }
+      report({ embedTotal, embedPending: Math.max(0, embedTotal - embedDone - embedFailed) });
+    };
+
+    try {
+      if (modelRuntime && typeof modelRuntime.beginImport === 'function') {
+        runtimeTouched = true;
+        reportOcr({ phase: 'starting_ocr', localProgress: 0, message: `正在启动本地 OCR 服务（共 ${total} 篇）…` });
+        await modelRuntime.beginImport();
+      }
+      // One embedding worker runs alongside OCR. The OCR service stays up for
+      // the whole batch; only the per-document conversion and OCR wait are
+      // sequential. Extracted documents are embedded as soon as they land.
+      embedPromise = drainEmbedQueue();
+      for (let index = 0; index < total; index += 1) {
+        const item = queue[index];
+        const title = item.title || path.basename(item.source || '') || item.id;
+        currentTitle = title;
+        try {
+          const pending = await this.readPending(item.id);
+          if (!pending) {
+            missing += 1;
+            items.push({ pendingId: item.id, title, status: 'missing', changedDocuments: 0, message: '待审记录已不存在，已跳过' });
+          } else {
+            currentPendingId = pending.id;
+            reportOcr({ phase: 'ocr', localProgress: 0, message: `（第 ${index + 1} / ${total} 篇）正在重新 OCR《${title}》…关闭窗口或收起任务卡不会中止任务` });
+            const result = await this._runOcrRetry(pending, (patch = {}) => {
+              reportOcr({
+                ...patch,
+                localProgress: patch.progress,
+                message: `（第 ${index + 1} / ${total} 篇）${patch.message || `正在重新 OCR《${title}》…`}`,
+              });
+            }, { batch: true });
+            if (modelRuntime && typeof modelRuntime.noteOcrBusy === 'function' && Number(result?.ocrElapsedMs || 0) > 0) {
+              try {
+                const restarted = await modelRuntime.noteOcrBusy(result.ocrElapsedMs);
+                if (restarted?.restarted) warnings.push(`已累计 OCR 运行 20 分钟，已在《${title}》结束后自动重启本地 OCR 服务`);
+              } catch (error) {
+                warnings.push(`本地 OCR 服务定时重启失败：${String(error?.message || error)}`);
+              }
+            }
+            const changed = Number(result?.changedDocuments || 0);
+            const dup = Number(result?.duplicates || 0);
+            const blk = Number(result?.blocked || 0);
+            changedDocuments += changed;
+            duplicates += dup;
+            blocked += blk;
+            if (changed > 0) ocrSucceeded += changed;
+            const itemWarnings = Array.isArray(result?.warnings) ? result.warnings : [];
+            const entry = {
+              pendingId: pending.id, title,
+              status: changed > 0 ? 'changed' : dup > 0 ? 'duplicate' : 'blocked',
+              changedDocuments: changed, message: result?.message || '', warnings: itemWarnings,
+              embedding: changed > 0 ? 'pending' : 'skipped',
+            };
+            items.push(entry);
+            warnings.push(...itemWarnings.map((line) => `《${title}》${line}`));
+            if (changed > 0) enqueueEmbedding(entry, pending, result);
+          }
+        } catch (error) {
+          failed += 1;
+          ocrFailed += 1;
+          const reason = String(error?.message || error);
+          items.push({ pendingId: item.id, title, status: 'failed', changedDocuments: 0, error: reason, embedding: 'skipped' });
+          warnings.push(`《${title}》${reason}`);
+        }
+        processed = index + 1;
+        currentPendingId = null;
+        currentTitle = '';
+        reportOcr({
+          phase: index + 1 < total ? 'ocr' : 'embedding', localProgress: 0,
+          message: index + 1 < total
+            ? `已完成第 ${processed} / ${total} 篇，准备下一篇…`
+            : `全部 ${total} 篇 OCR 已结束，正在收尾…`,
+        });
+      }
+      ocrFinished = true;
+      // All OCR is done: shut down the OCR service exactly once, then wait for
+      // the embedding worker (which may already have most of its queue done).
+      if (runtimeTouched) {
+        runtimeTouched = false;
+        try { await modelRuntime.finishImport(); } catch (error) {
+          warnings.push(`本地 OCR 服务收尾失败：${String(error?.message || error)}`);
+        }
+      }
+      reportEmbedding({ message: `全部 ${total} 篇 OCR 已完成，正在同步更新语义索引（${embedDone + embedFailed} / ${embedTotal}）…` });
+      embedClosed = true;
+      if (embedWake) { const wake = embedWake; embedWake = null; wake(); }
+      if (embedPromise) await embedPromise;
+
+      report({ ...fields(), phase: 'cache', progress: 95, currentPendingId: null, currentTitle: '', message: '正在重建知识库浏览缓存…' });
+      try {
+        if (this.browser && typeof this.browser.ensureCache === 'function') {
+          await this.browser.ensureCache(true);
+        } else {
+          const { buildBrowserCache } = await import('../scripts/build-knowledge-browser-cache.mjs');
+          await writeTextAtomic(this.cacheFile, `${JSON.stringify(await buildBrowserCache(this.workspaceRoot))}\n`);
+        }
+      } catch (error) {
+        warnings.push(`浏览缓存重建失败：${String(error?.message || error)}`);
+      }
+      report({ ...fields(), phase: 'scanning', progress: 98, currentPendingId: null, currentTitle: '', message: '正在最后核对质量账本与待审列表…' });
+      try {
+        overview = await this.getOverview({ refresh: true });
+      } catch (error) {
+        warnings.push(`质量账本刷新失败：${String(error?.message || error)}`);
+      }
+      const remaining = (await this.pendingList().catch(() => [])).length;
+      const parts = [];
+      if (changedDocuments > 0) parts.push(`写入 ${changedDocuments} 篇`);
+      if (duplicates > 0) parts.push(`重复 ${duplicates} 篇未新增`);
+      if (blocked > 0) parts.push(`仍待审 ${blocked} 篇`);
+      if (failed > 0) parts.push(`失败 ${failed} 篇`);
+      if (missing > 0) parts.push(`已不存在 ${missing} 篇`);
+      if (embedDone > 0) parts.push(`语义索引更新 ${embedDone} 篇`);
+      if (embedFailed > 0) parts.push(`语义索引失败 ${embedFailed} 篇`);
+      const baseMessage = parts.length
+        ? `全部重新 OCR 完成：${parts.join('，')}`
+        : '全部重新 OCR 完成：没有需要处理的待审导入';
+      const message = warnings.length ? `${baseMessage}；请查看提示` : baseMessage;
+      return {
+        total, processed, changedDocuments, duplicates, blocked, failed, missing,
+        ocrSucceeded, ocrFailed, embedTotal, embedDone, embedFailed,
+        remainingPending: remaining, items, warnings, message,
+        checkedAt: overview?.generatedAt || null,
+      };
+    } finally {
+      embedClosed = true;
+      if (embedWake) { const wake = embedWake; embedWake = null; wake(); }
+      if (embedPromise) {
+        try { await embedPromise; } catch (error) { /* worker records per-item errors */ }
+      }
+      if (runtimeTouched) {
+        runtimeTouched = false;
+        try { await modelRuntime.finishImport(); } catch (error) {
+          warnings.push(`本地 OCR 服务收尾失败：${String(error?.message || error)}`);
+        }
+      }
+    }
+  }
+
+  async _runOcrRetry(pending, report, options = {}) {
+    const batchMode = options?.batch === true;
+    const title = pending.title || path.basename(pending.source || '') || pending.id;
+    let result = null;
+    let runtimeTouched = false;
+    let finalWarnings = [];
+    const warnings = [];
+    const modelRuntime = this.ingest?.modelRuntime;
+    try {
+      if (!batchMode) {
+        report({ phase: 'starting_ocr', progress: 4, message: '正在启动本地 OCR 服务…' });
+        if (modelRuntime && typeof modelRuntime.beginImport === 'function') {
+          runtimeTouched = true;
+          await modelRuntime.beginImport();
+        }
+      }
+      report({ phase: 'ocr', progress: 12, message: `正在重新 OCR《${title}》…关闭窗口或收起任务卡不会中止任务` });
+      const ocrStartedAt = Date.now();
+      result = await this.ingest.retryQualityPending(pending.id);
+      const ocrElapsedMs = Date.now() - ocrStartedAt;
+      if (Number(result?.failed || 0) > 0) {
+        const failed = (Array.isArray(result?.results) ? result.results : []).find((row) => row.action === 'failed');
+        throw new Error(failed?.reason || failed?.error || 'OCR 重新抽取失败');
+      }
+      // Standalone retry releases OCR before embedding. A batch keeps the OCR
+      // session open until every queued document has been OCR'd; the owner of
+      // the batch (startOcrRetryAll) stops it once after the loop.
+      if (runtimeTouched) await modelRuntime.endExtraction();
+      const changed = Number(result?.imported || 0) + Number(result?.updated || 0);
+      const duplicates = Number(result?.duplicates || 0);
+      const blocked = Number(result?.blocked || 0);
+      const resultWarnings = Array.isArray(result?.warnings) ? result.warnings : [];
+      if (batchMode) {
+        const batchWarnings = [...resultWarnings, ...warnings];
+        const message = changed > 0
+          ? (batchWarnings.length
+            ? `OCR 重试完成：${changed} 篇文档已重新写入，但有后续更新提示，请查看`
+            : `OCR 重试完成：${changed} 篇文档已重新写入`)
+          : duplicates > 0 ? 'OCR 重试完成：识别文本与已有文档相同，未新增重复文档'
+            : blocked > 0 ? 'OCR 重试完成，但文本仍未通过质量预检，已保留在待审导入' : 'OCR 重试完成';
+        return {
+          ...result, pendingId: pending.id, changedDocuments: changed, ocrElapsedMs,
+          message, warnings: batchWarnings, checkedAt: null,
+        };
+      }
+      if (changed > 0 || duplicates > 0) {
+        report({ phase: 'embedding', progress: 72, message: changed > 0 ? `已写入 ${changed} 篇文档，正在更新本地语义索引…` : '识别文本与已有文档相同，正在更新索引与缓存…' });
+        try {
+          if (this.ingest?.embedding && typeof this.ingest.embedding.embed === 'function') {
+            await this.ingest.embedding.embed({ collection: pending.collection, limit: 5000 });
+          }
+        } catch (error) {
+          warnings.push(`语义索引更新失败：${String(error?.message || error)}`);
+        }
+        report({ phase: 'cache', progress: 86, message: '正在重建知识库浏览缓存…' });
+        try {
+          if (this.browser && typeof this.browser.ensureCache === 'function') {
+            await this.browser.ensureCache(true);
+          } else {
+            const { buildBrowserCache } = await import('../scripts/build-knowledge-browser-cache.mjs');
+            await writeTextAtomic(this.cacheFile, `${JSON.stringify(await buildBrowserCache(this.workspaceRoot))}\n`);
+          }
+        } catch (error) {
+          warnings.push(`浏览缓存重建失败：${String(error?.message || error)}`);
+        }
+      }
+      report({ phase: 'scanning', progress: 95, message: '正在重新核对质量账本与待审列表…' });
+      let overview = null;
+      try { overview = await this.getOverview({ refresh: true }); } catch (error) {
+        warnings.push(`质量账本刷新失败：${String(error?.message || error)}`);
+      }
+      const message = changed > 0
+        ? (warnings.length
+          ? `OCR 重试完成：${changed} 篇文档已重新写入，但有后续更新提示，请查看`
+          : `OCR 重试完成：${changed} 篇文档已重新写入，索引与缓存已更新`)
+        : duplicates > 0 ? 'OCR 重试完成：识别文本与已有文档相同，未新增重复文档'
+          : blocked > 0 ? 'OCR 重试完成，但文本仍未通过质量预检，已保留在待审导入' : 'OCR 重试完成';
+      finalWarnings = [...resultWarnings, ...warnings];
+      return {
+        ...result,
+        pendingId: pending.id,
+        changedDocuments: changed,
+        message,
+        warnings: finalWarnings,
+        checkedAt: overview?.generatedAt || null,
+      };
+    } finally {
+      if (runtimeTouched) {
+        try {
+          await modelRuntime.finishImport();
+        } catch (error) {
+          // The document result (if any) is already durable; make the cleanup
+          // failure visible on the job instead of replacing a successful retry
+          // with an error.
+          finalWarnings.push(`本地 OCR 服务收尾失败：${String(error?.message || error)}`);
+        }
+      }
+    }
   }
 
   // ---- state ------------------------------------------------------------

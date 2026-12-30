@@ -1,6 +1,6 @@
 {
   "name": "dsh-workspace-library",
-  "version": "2.4.8",
+  "version": "2.4.10",
   "private": false,
   "license": "MIT",
   "author": "CaiCai",
@@ -16,7 +16,7 @@
     "access": "public"
   },
   "type": "module",
-  "description": "v2.4.8 official release (2026-12-27). DSH 0.4.0-rc.1 compatibility release: declares engines.dsh for DSH 0.3.x and 0.4.x; includes v2.4.8 beta1's quality-ledger readability and import receipts (expandable risk groups with lazy document details, read-only pending-review details, import risk accounting) and all v2.4.7 features including DYNA manual provenance. Released on GitHub; not published to npm.",
+  "description": "v2.4.10 beta4 local candidate (unreleased). Long-document OCR chunking (>300 pages) with 200-page chunks and 4-page overlap merge; MinerU timeout 3600s and API task-timeout 3600s; 20-minute busy-time restart after current document; chunk-marker-safe overlap merge.",
   "keywords": [
     "deepseek-harness",
     "dsh",

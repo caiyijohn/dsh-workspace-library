@@ -585,6 +585,10 @@ export class KnowledgeBrowser {
     return this._requireQuality().startRollback({ operationId: body.operationId });
   }
 
+  async qualityRetryAllPending() {
+    return this._requireQuality().startOcrRetryAll();
+  }
+
   qualityJobStatus(id) {
     return this._requireQuality().jobStatus(id);
   }
@@ -666,12 +670,17 @@ export class KnowledgeBrowser {
     const action = body.action;
     if (!id) fail('缺少待审导入记录 id', 400);
     if (!['accept', 'retry_ocr', 'discard'].includes(action)) fail('action 只能是 accept、retry_ocr 或 discard', 400);
+    if (action === 'retry_ocr') {
+      // Re-OCR may take minutes: it is a tracked background job with its own
+      // status endpoint, so the dialog can close without losing the task.
+      return await this.quality.startOcrRetry(id);
+    }
+    if (this.quality.currentJob()?.status === 'running') fail('后台质量任务正在进行，请等待完成后再处理待审导入', 409);
     const pending = await this.quality.readPending(id);
     if (!pending) fail('待审导入记录不存在或已被处理', 404);
     let result;
     if (action === 'discard') result = await this.ingest.discardQualityPending(id);
     if (action === 'accept') result = await this.ingest.acceptQualityPending(id);
-    if (action === 'retry_ocr') result = await this.ingest.retryQualityPending(id);
     if (action !== 'discard' && result && ((result.imported || 0) + (result.updated || 0) + (result.duplicates || 0)) > 0) {
       if (this.ingest?.embedding && typeof this.ingest.embedding.embed === 'function') {
         await this.ingest.embedding.embed({ collection: pending.collection, limit: 5000 });
@@ -1527,6 +1536,15 @@ export function registerKnowledgeBrowser(webServer, browser, logger) {
         const bad = methodAllowed(request, ['POST']); if (bad) { await sendHttpResponse(bad, reply); return; }
         const body = await nodeJsonBody(request);
         await sendHttpResponse(json(await browser.qualityRollback(body)), reply);
+      },
+    },
+    {
+      kind: 'exact', path: `${API_PREFIX}/quality-pending-all`, auth: 'required',
+      handler: async (request, reply) => {
+        const bad = methodAllowed(request, ['POST']); if (bad) { await sendHttpResponse(bad, reply); return; }
+        const body = await nodeJsonBody(request);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) throw Object.assign(new Error('请求必须是 JSON 对象'), { status: 400 });
+        await sendHttpResponse(json(await browser.qualityRetryAllPending()), reply);
       },
     },
     {

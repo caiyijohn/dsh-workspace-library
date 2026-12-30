@@ -229,11 +229,21 @@ function normalizeSourcePath(docRel, item, manifestEntry, literatureRoot) {
   return '';
 }
 
-function describeNonLiterature(collection, rel) {
-  if (collection === '实验室毕业论文') return {
-    domain: '实验室学位论文',
-    tags: ['学位论文', '实验室'],
-  };
+function describeNonLiterature(collection, rel, labThesisLabels = null) {
+  if (collection === '实验室毕业论文') {
+    // The collection mixes bachelor's, master's and doctoral theses. Display
+    // and filter them by the degree recorded in the evidence-backed registry,
+    // rather than putting every document under one meaningless label. A
+    // missing/malformed registry keeps the prior generic label so an older
+    // workspace never loses its documents.
+    const entry = labThesisLabels && typeof labThesisLabels[rel] === 'object' ? labThesisLabels[rel] : null;
+    const label = entry && typeof entry.label === 'string' && entry.label.trim()
+      ? entry.label.trim() : '实验室学位论文';
+    const tags = entry && Array.isArray(entry.tags) && entry.tags.length
+      ? entry.tags.filter((tag) => typeof tag === 'string' && tag.trim())
+      : ['学位论文', '实验室'];
+    return { domain: label, tags };
+  }
   if (collection === 'DYNA' || collection === 'DYNA2') {
     const lower = rel.toLowerCase();
     const tags = ['LS-DYNA'];
@@ -276,6 +286,13 @@ export async function buildBrowserCache(workspace = WORKSPACE_DEFAULT) {
   try { bibliographic = await readMetadataStore(stateDir); } catch { /* a damaged optional overlay must not hide documents */ }
   let classificationStore = emptyClassificationStore();
   try { classificationStore = await readClassificationStore(stateDir); } catch { /* optional overlay: fall back to legacy directories */ }
+  let labThesisLabels = null;
+  try {
+    const registry = JSON.parse(await fsp.readFile(path.join(stateDir, 'lab-thesis-labels.json'), 'utf8'));
+    if (registry && registry.collection === '实验室毕业论文' && registry.entries && typeof registry.entries === 'object') {
+      labThesisLabels = registry.entries;
+    }
+  } catch { /* optional overlay: missing or damaged labels fall back to the generic label */ }
   const legacyCatalog = new Map((catalog.categories || []).filter((c) => c && typeof c.name === 'string').map((c) => [c.name, c]));
   classificationStore = materializeLegacyCategories(classificationStore, [...legacyCatalog.keys()]);
   // Only active categories are offered to readers. Archived categories stay in
@@ -370,7 +387,7 @@ export async function buildBrowserCache(workspace = WORKSPACE_DEFAULT) {
           && Object.prototype.hasOwnProperty.call(classificationStore.assignments[rel].manual, 'categoryId')),
       };
     } else {
-      const described = describeNonLiterature(collection, rel);
+      const described = describeNonLiterature(collection, rel, labThesisLabels);
       domain = described.domain;
       tags = described.tags;
       sourceGroup = described.sourceGroup || null;

@@ -1806,6 +1806,229 @@ await check('quality ledger expands risk groups with samples and shows bounded p
   } finally { await rt.unmount(); }
 });
 
+await check('re-OCR pending import runs in the background: closing the ledger does not cancel it, progress is visible, and the ledger locks during retry', async () => {
+  const rules = [
+    { id: 'control_chars', label: '移除 C0/C1 控制字符', description: '删除不可见控制码' },
+    { id: 'cjk_spaces', label: '清理中文之间的多余空格', description: '跳过代码围栏' },
+  ];
+  const quality = {
+    generatedAt: '2026-12-27T02:10:00.000Z', rulesVersion: 'quality-rules-1.0', rules, safeRuleIds: rules.map((rule) => rule.id),
+    totals: { documents: 30, cleanDocuments: 26, noticeDocuments: 1, reviewDocuments: 3, pending: 1 },
+    checks: [{ id: 'documents', label: 'Markdown 文档数', ok: true, expected: 30, actual: 30 }],
+    issueGroups: [],
+    pendingList: [{
+      id: 'pending-1', source: 'D:\\tmp\\bad.pdf', collection: '测试集合', title: '待审样本文档',
+      issues: [{ code: 'private_use', severity: 'high', title: '公式/符号区存在大量私有区字符', count: 60 }],
+    }],
+    latestAppliedOperation: null, operations: [],
+  };
+  const startJob = {
+    id: 'job-ocr-retry-1', kind: 'ocr_retry', status: 'running', phase: 'preparing', progress: 4, total: 0, processed: 0,
+    pendingId: 'pending-1', changedDocuments: 0, restoredDocuments: 0, operationId: null,
+    message: '正在启动本地 OCR 服务…', warnings: [], error: null, result: null,
+  };
+  const progressJob = {
+    ...startJob, phase: 'ocr', progress: 40,
+    message: '正在重新 OCR《待审样本文档》…关闭窗口或收起任务卡不会中止任务',
+  };
+  const doneJob = {
+    ...startJob, status: 'done', phase: 'done', progress: 100,
+    changedDocuments: 1, message: 'OCR 重试完成：1 篇文档已重新写入，索引与缓存已更新',
+    result: { pendingId: 'pending-1', changedDocuments: 1, duplicates: 0, blocked: 0, warnings: [], checkedAt: '2026-12-29T04:00:00.000Z' },
+  };
+  const pendingCalls = [];
+  let statusCalls = 0;
+  let refreshCalls = 0;
+  let finishJob = false;
+  let embeddingPhase = false;
+  const routes = {
+    '/quality': () => jsonResponse(200, quality),
+    '/quality-pending': (entry) => {
+      pendingCalls.push(entry.body);
+      return jsonResponse(200, startJob);
+    },
+    '/quality-status': (entry) => {
+      assert.ok(String(entry.query).includes('job-ocr-retry-1'));
+      statusCalls += 1;
+      return jsonResponse(200, finishJob ? doneJob : embeddingPhase ? embeddingJob : progressJob);
+    },
+    '/refresh': () => { refreshCalls += 1; return jsonResponse(200, overview(`ocr-retry-${refreshCalls}`, [oldDoc, newDoc])); },
+  };
+  const rt = createHarness(overview('base', [oldDoc, newDoc]), routes);
+  const panel = () => byClass(rt.tree, 'wl-quality');
+  const dock = () => byClass(rt.tree, 'wl-taskdock');
+  const trigger = () => walk(rt.tree).find((node) => node.type === 'button' && textOf(node).includes('质量账本'));
+  try {
+    await rt.mount();
+    await rt.waitFor(() => trigger(), 'quality trigger');
+    trigger().props.onClick();
+    await rt.waitFor(() => panel() && textOf(panel()).includes('待审导入（1）'), 'quality panel with pending import');
+    const retryButton = button(panel(), '重新 OCR');
+    assert.ok(retryButton, 'pending row exposes a re-OCR action');
+    assert.equal(retryButton.props.disabled, false);
+    retryButton.props.onClick();
+    await rt.waitFor(() => !panel() && dock(), 'clicking re-OCR returns to the page with a background task dock');
+    assert.deepEqual(pendingCalls, [{ id: 'pending-1', action: 'retry_ocr' }], 'the pending endpoint only starts one background job');
+    assert.equal(rt.storage.get('dsh-workspace-library.quality.active'), startJob.id);
+    assert.ok(textOf(dock()).includes('后台处理中'), 'the task dock is visible immediately after the dialog closes');
+    assert.ok(textOf(byClass(rt.tree, 'wl-taskpill')).includes('后台OCR 重试中'), 'the collapsed pill shows the OCR retry job');
+
+    // Reopening the ledger while the job runs must show the live state and lock
+    // every pending action, instead of offering a second retry.
+    trigger().props.onClick();
+    await rt.waitFor(() => panel() && textOf(panel()).includes('待审导入（1）'), 'quality ledger reopened while OCR retry runs');
+    assert.ok(textOf(panel()).includes('后台OCR 重试正在进行'), 'the reopened ledger reports the background retry');
+    assert.ok(textOf(panel()).includes('关闭本窗口不会中止任务'));
+    assert.equal(button(panel(), '重新 OCR').props.disabled, true, 're-OCR is disabled while a background job runs');
+    assert.equal(button(panel(), '接受风险并入库').props.disabled, true);
+    assert.equal(button(panel(), '舍弃').props.disabled, true);
+    byClass(panel(), 'wl-close').props.onClick();
+    await rt.advance(20);
+    await rt.waitFor(() => !panel(), 'closing the reopened ledger');
+
+    // The background poll keeps running after the modal is gone.
+    await rt.advance(500);
+    await rt.waitFor(() => textOf(byClass(rt.tree, 'wl-taskpill')).includes('后台OCR 重试中 · 40%'), 'OCR retry progress is visible');
+    assert.ok(textOf(dock()).includes('正在重新 OCR 识别文档'));
+    assert.ok(textOf(dock()).includes('关闭窗口或收起任务卡不会中止任务'));
+    assert.equal(pendingCalls.length, 1, 'reopening and closing the ledger never issues a second retry');
+    button(dock(), '收起').props.onClick();
+    await rt.advance(1);
+    assert.equal(byClass(rt.tree, 'wl-taskpanel'), undefined, 'the running OCR task card can be collapsed');
+    assert.equal(rt.storage.get('dsh-workspace-library.quality.active'), startJob.id, 'collapsing the task card does not cancel OCR');
+
+    finishJob = true;
+    await rt.advance(800);
+    await rt.waitFor(() => textOf(byClass(rt.tree, 'wl-taskpill')).includes('后台OCR 重试完成 · 1 篇'), 'completed OCR retry pill');
+    assert.equal(statusCalls >= 2, true);
+    assert.equal(refreshCalls, 1, 'completion refreshes the catalogue once');
+    assert.equal(rt.storage.get('dsh-workspace-library.quality.active'), undefined);
+    byClass(rt.tree, 'wl-taskpill').props.onClick();
+    await rt.waitFor(() => dock() && textOf(dock()).includes('OCR 重试完成，1 篇文档已重新写入'), 'completed OCR retry dock summary');
+    assert.ok(textOf(dock()).includes('后台OCR 重试完成'));
+    assert.ok(textOf(dock()).includes('查看质量账本'));
+    assert.equal(rt.error, null);
+  } finally { await rt.unmount(); }
+});
+
+await check('batch re-OCR starts one background job for every pending import and reports per-item progress', async () => {
+  const quality = {
+    generatedAt: '2026-12-29T07:10:00.000Z', rulesVersion: 'quality-rules-1.0', rules: [], safeRuleIds: [],
+    totals: { documents: 30, cleanDocuments: 26, noticeDocuments: 1, reviewDocuments: 3, pending: 2 },
+    checks: [], issueGroups: [],
+    pendingList: [
+      { id: 'pending-1', source: 'D:\\tmp\\one.pdf', collection: '测试集合', title: '第一篇待审文档', issues: [{ code: 'private_use', severity: 'high', title: '公式/符号区存在大量私有区字符', count: 60 }] },
+      { id: 'pending-2', source: 'D:\\tmp\\two.pdf', collection: '测试集合', title: '第二篇待审文档', issues: [{ code: 'private_use', severity: 'high', title: '公式/符号区存在大量私有区字符', count: 61 }] },
+    ],
+    latestAppliedOperation: null, operations: [],
+  };
+  const startJob = {
+    id: 'job-ocr-retry-all-1', kind: 'ocr_retry_all', status: 'running', phase: 'preparing', progress: 0, total: 2, processed: 0,
+    pendingIds: ['pending-1', 'pending-2'], changedDocuments: 0, restoredDocuments: 0, operationId: null,
+    message: '正在准备全部重新 OCR…', warnings: [], error: null, result: null,
+  };
+  const progressJob = {
+    ...startJob, phase: 'ocr', progress: 50, processed: 1,
+    ocrProcessed: 1, ocrTotal: 2, ocrSucceeded: 1, ocrFailed: 0,
+    embedTotal: 1, embedDone: 1, embedFailed: 0, embedPending: 0,
+    message: '（第 2 / 2 篇）正在重新 OCR《第二篇待审文档》…关闭窗口或收起任务卡不会中止任务',
+  };
+  const embeddingJob = {
+    ...progressJob, phase: 'embedding', progress: 86, processed: 2,
+    ocrProcessed: 2, ocrTotal: 2, ocrSucceeded: 1, ocrFailed: 1,
+    embedTotal: 1, embedDone: 0, embedFailed: 0, embedPending: 1,
+    message: '正在更新语义索引（1 篇）…',
+  };
+  const doneJob = {
+    ...startJob, status: 'done', phase: 'done', progress: 100, processed: 2, changedDocuments: 1,
+    message: '全部重新 OCR 完成：写入 1 篇，仍待审 1 篇',
+    result: {
+      total: 2, processed: 2, changedDocuments: 1, duplicates: 0, blocked: 1, failed: 0, missing: 0, remainingPending: 1,
+      items: [{ pendingId: 'pending-1', title: '第一篇待审文档', status: 'changed', changedDocuments: 1 }, { pendingId: 'pending-2', title: '第二篇待审文档', status: 'blocked', changedDocuments: 0 }],
+      warnings: [], checkedAt: '2026-12-29T07:12:00.000Z',
+    },
+  };
+  const batchCalls = [];
+  const singleCalls = [];
+  let statusCalls = 0;
+  let refreshCalls = 0;
+  let finishJob = false;
+  let embeddingPhase = false;
+  const routes = {
+    '/quality': () => jsonResponse(200, quality),
+    '/quality-pending-all': (entry) => {
+      batchCalls.push(entry.body);
+      return jsonResponse(200, startJob);
+    },
+    '/quality-pending': (entry) => {
+      singleCalls.push(entry.body);
+      return jsonResponse(200, startJob);
+    },
+    '/quality-status': (entry) => {
+      assert.ok(String(entry.query).includes('job-ocr-retry-all-1'));
+      statusCalls += 1;
+      return jsonResponse(200, finishJob ? doneJob : embeddingPhase ? embeddingJob : progressJob);
+    },
+    '/refresh': () => { refreshCalls += 1; return jsonResponse(200, overview(`ocr-retry-all-${refreshCalls}`, [oldDoc, newDoc])); },
+  };
+  const rt = createHarness(overview('base', [oldDoc, newDoc]), routes);
+  const panel = () => byClass(rt.tree, 'wl-quality');
+  const dock = () => byClass(rt.tree, 'wl-taskdock');
+  const trigger = () => walk(rt.tree).find((node) => node.type === 'button' && textOf(node).includes('质量账本'));
+  try {
+    await rt.mount();
+    await rt.waitFor(() => trigger(), 'quality trigger');
+    trigger().props.onClick();
+    await rt.waitFor(() => panel() && textOf(panel()).includes('待审导入（2）'), 'quality panel with two pending imports');
+    const batchButton = button(panel(), '一键全部重新 OCR');
+    assert.ok(batchButton, 'pending section exposes the one-click all-pending re-OCR action');
+    assert.equal(batchButton.props.disabled, false);
+    batchButton.props.onClick();
+    await rt.waitFor(() => !panel() && dock(), 'clicking batch re-OCR returns to the page with a background task dock');
+    assert.deepEqual(batchCalls, [{}], 'the batch endpoint starts one background job without per-item ids');
+    assert.equal(singleCalls.length, 0, 'the batch button must not call the single-item retry endpoint');
+    assert.equal(rt.storage.get('dsh-workspace-library.quality.active'), startJob.id);
+    assert.ok(textOf(byClass(rt.tree, 'wl-taskpill')).includes('后台全部 OCR 重试中'), 'the collapsed pill names the batch OCR retry job');
+
+    trigger().props.onClick();
+    await rt.waitFor(() => panel() && textOf(panel()).includes('待审导入（2）'), 'quality ledger reopened while batch retry runs');
+    assert.ok(textOf(panel()).includes('后台全部 OCR 重试正在进行'));
+    assert.equal(button(panel(), '一键全部重新 OCR').props.disabled, true, 'the batch action is disabled while the batch runs');
+    assert.equal(button(panel(), '重新 OCR').props.disabled, true);
+    byClass(panel(), 'wl-close').props.onClick();
+    await rt.advance(20);
+    await rt.waitFor(() => !panel(), 'closing the reopened ledger');
+
+    await rt.advance(500);
+    await rt.waitFor(() => textOf(byClass(rt.tree, 'wl-taskpill')).includes('后台全部 OCR 重试中 · 1/2'), 'batch progress is visible in the pill');
+    assert.ok(textOf(dock()).includes('第 2 / 2 篇'));
+    assert.ok(textOf(dock()).includes('OCR 1 / 2 篇 · 语义索引 1 / 1 篇'), 'batch dock shows OCR and embedding progress together');
+    assert.ok(textOf(dock()).includes('OCR 服务在本批全部识别完成后统一关闭'));
+    assert.ok(textOf(dock()).includes('关闭窗口或收起任务卡不会中止任务'));
+    assert.equal(batchCalls.length, 1);
+    embeddingPhase = true;
+    await rt.advance(600);
+    await rt.waitFor(() => textOf(byClass(rt.tree, 'wl-taskpill')).includes('后台全部 OCR 重试中 · 嵌入 0/1'), 'embedding phase has its own progress pill');
+    assert.ok(textOf(dock()).includes('OCR 2 / 2 篇 · 语义索引 0 / 1 篇 · 待嵌入 1 篇'), 'embedding backlog is visible in the dock');
+    button(dock(), '收起').props.onClick();
+    await rt.advance(1);
+    assert.equal(byClass(rt.tree, 'wl-taskpanel'), undefined, 'the running batch task card can be collapsed');
+    assert.equal(rt.storage.get('dsh-workspace-library.quality.active'), startJob.id, 'collapsing the task card does not cancel OCR');
+
+    finishJob = true;
+    await rt.advance(800);
+    await rt.waitFor(() => textOf(byClass(rt.tree, 'wl-taskpill')).includes('后台全部 OCR 重试完成 · 1 篇'), 'completed batch OCR retry pill');
+    assert.equal(statusCalls >= 2, true);
+    assert.equal(refreshCalls, 1, 'batch completion refreshes the catalogue once');
+    assert.equal(rt.storage.get('dsh-workspace-library.quality.active'), undefined);
+    byClass(rt.tree, 'wl-taskpill').props.onClick();
+    await rt.waitFor(() => dock() && textOf(dock()).includes('全部重新 OCR 完成：写入 1 篇，仍待审 1 篇'), 'completed batch OCR retry dock summary');
+    assert.ok(textOf(dock()).includes('后台全部 OCR 重试完成'));
+    assert.ok(textOf(dock()).includes('查看质量账本'));
+    assert.equal(rt.error, null);
+  } finally { await rt.unmount(); }
+});
+
 await check('a running quality task reattaches after a page remount and stays dismissed once closed', async () => {
   let statusCalls = 0;
   let refreshes = 0;

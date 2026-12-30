@@ -1,3 +1,55 @@
+## [2.4.10-beta4] - 2026-12-29 — 本地 Beta 候选（未发布）：一键全部重新 OCR 单次 OCR 服务会话 + 并行嵌入
+
+> **本地 Beta 候选（未发布）**：用户反馈上一版“一键全部重新 OCR”仍逐篇启停 OCR，要求整批只启动一次 OCR、全部 OCR 完成后再关闭，并让已完成 OCR 的文档并行嵌入。基于 `2.4.10 beta2` 的批量入口增量优化，不新增数据写入。
+
+### Changed
+- 批量 `ocr_retry_all` 现在整批只调用一次 `modelRuntime.beginImport()` 与一次 `finishImport()`；不再在每篇 `_runOcrRetry` 后 `endExtraction()`。OCR 服务进程整批只启动/关闭一次。
+- 逐篇 OCR 完成后立即将文档加入单 worker 嵌入队列（`pendingEmbeddings`），OCR 主循环与嵌入并行推进；`embedding` 阶段显示嵌入进度/待嵌入数；全部 OCR 完成后等待嵌入队列排空，再统一停 OCR、刷新缓存与质量账本。
+- 单项 OCR 失败保留待审并继续，未完成 OCR 的条目不计入嵌入；单项嵌入失败仅记该项失败、不重跑 OCR。旧单条 `ocr_retry` 仍保持单篇独立启停语义。
+
+### Verified
+- active、release 镜像、解包 tarball 六套均 108/108（core 48、UI 24、classification 3、auto-classification 4、ingest 8、quality 21）；delivery-check 镜像/解包各 30 PASS；候选包与验证见 `_evidence/candidate-v2.4.10-beta4/`。
+- 真实库数据/向量未改；未在真实待审项上执行批量 OCR，未做真实窗口验收。
+
+## [2.4.10-beta2] - 2026-12-29 — 本地 Beta 候选（未发布）：质量账本一键全部重新 OCR
+
+> **本地 Beta 候选（未发布）**：用户 m28665 要求质量账本支持“一键全部重新 OCR”，不必逐条点击并等待单条结束。基于 `2.4.10 beta1` 的后台化与防重，仅增量新增批量入口。
+
+### Added
+- 质量账本待审区新增「一键全部重新 OCR」；`POST /api/workspace-library/quality-pending-all` 启动 `ocr_retry_all` 后台任务；按当前/总条数串行处理全部待审项，逐项记录结果，单项失败跳过并继续，结束后刷新质量账本/缓存并回填剩余待审数。
+- `ocr_retry_all` 任务沿用共享 MinerU 生命周期、任务条重连与同项/同来源防重；不自动接受风险，不自动删除既有副本。
+
+### Verified
+- active：core 48/48、UI 23/23、classification 3/3、auto-classification 4/4、ingest 8/8、quality 18/18（2026-12-29）；release 镜像、解包 tarball 与 delivery-check 结果见候选验证记录。
+- 真实库数据未改；既有重复稿清理方案仍等待用户确认后另批执行。
+
+## [2.4.10-beta1] - 2026-12-29 — 本地 Beta 候选（未发布）：按需 OCR 重试后台化、状态可见与幂等防重
+
+> **本地 Beta 候选（未发布）**：修复质量账本“重新 OCR”关闭弹窗后无进度、MinerU 状态仍显示 stopped，以及重复点击产生多份 OCR 副本的问题。用户 m27264 授权。
+
+### Fixed
+- 质量账本 `retry_ocr` 改为后台 `ocr_retry` 任务；`ModelRuntime` 以共享引用计数/锁协调正常导入与后台重试的 MinerU 生命周期，状态快照显示真实运行状态；异常路径释放。
+- 同一质量项或同一 source 正在重试时幂等返回/拒绝重复；后端/客户端互斥，避免并发重复 OCR。
+- 弹窗关闭后质量任务条仍显示进度/结果；重开可重连，完成后刷新质量账本；不再把自包含 UI 测试当真实窗口验收。
+
+### Verified
+- active：core 48/48、UI 23/23、classification 3/3、auto-classification 4/4、ingest 8/8、quality 18/18（2026-12-29）。
+- 真实库数据未改；既有 4 份重复稿清理方案 `_review-work/ocr-retry-job-fix-2026-12-29/CLEANUP-PLAN.md` 等待用户确认后另批执行。
+
+## [2.4.9-beta1] - 2026-12-28 — 本地 Beta 候选（未发布）：实验室毕业论文按学历细分标签
+
+> **本地 Beta 候选（未发布）**：按用户 m26269/m26272 要求，对「实验室毕业论文」集合的 21 篇学位论文把原先统一的「实验室学位论文」标签改为按学历区分的浏览器标签：本科毕业论文 2 篇、硕士毕业论文 6 篇、博士毕业论文 13 篇；`00_论文索引与主题归纳.md` 显示为「论文索引」。标签来自逐篇有证据的本地注册表 `DSHKnowledge/.workspace-library/lab-thesis-labels.json`（封面/原创性声明/索引核对）；注册表缺失或损坏时回退旧标签，不隐藏文档。仅修改 `scripts/build-knowledge-browser-cache.mjs`、`test/run.mjs` 与该本地数据文件；不改知识库 Markdown 正文、原始 PDF/DOCX、导入清单、分类/书目/质量账本、向量索引或原文。未提交、未推送、未打 tag、未建 Release、未上传；公开正式版仍为 **v2.4.8**。
+
+### Changed
+- 浏览器缓存构建：`describeNonLiterature()` 接收可选的实验室论文标签注册表；为「实验室毕业论文」每条文档使用 `domain`（学位标签）与 `tags`，对缺失/畸形项回退旧值；其他集合行为不变。
+- 新增带证据注册表 `DSHKnowledge/.workspace-library/lab-thesis-labels.json`：21 篇学位论文 + 1 篇索引；每项记录 `label`、`tags` 与证据摘要；无正文/源文件改动。
+- 浏览器侧沿用既有 `doc.domain` 标签筛选；没有改客户端代码、路由、数据结构或向量索引。
+
+### Verified
+- 重建真实缓存：6,800,815 B，generatedAt `2026-12-28T03:55:30.889Z`；22 篇 lab 文档 `domain` 分布为 论文索引 1 / 本科 2 / 硕士 6 / 博士 13；非 lab 分布与数量和旧缓存一致。
+- `test/run.mjs` 新增实验室学历标签回归：**48/48 通过**（含缺注册表回退旧标签）。其余回归见候选验证记录。
+- **验证边界**：未做完整退出重开后的真实 DSH 窗口逐项目视/点击验收；未做干净安装/冷启动验收；不修改任何真实知识库正文或原始文件。
+
 ## [2.4.8] - 2026-12-27 — 正式发布：质量账本可读性与导入回执 + DSH 0.4.0-rc.1 兼容
 
 > **正式发布（2026-12-27）**：用户 m25861 在实测 `2.4.8 beta2` 正常后明确批准「发布适配rc1的2.4.8正式版」。本正式版汇总本轮两条已交付本地 Beta：`2.4.8 beta1`（A+B：质量账本可读性与导入回执，只新增两个只读 GET 路由）与 `2.4.8 beta2`（DSH 0.4.0-rc.1 兼容适配：`engines.dsh` 扩为 `^0.3.0-rc.4 || ^0.4.0-rc.1`）；不含额外功能改动，未修改真实知识库 Markdown、原始 PDF、导入清单、分类/书目/质量账本、向量索引或浏览器缓存。公开仓库 `caiyijohn/dsh-workspace-library`，GitHub Release `v2.4.8`。下一轮本地修改从 `2.4.9 beta1` 起。

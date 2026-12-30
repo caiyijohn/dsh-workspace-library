@@ -121,7 +121,7 @@ export class ModelRuntime {
     return [
       'api-server', '--host', '127.0.0.1', '--port', String(port),
       '--tier', 'standard', '--disable-image-analysis', '--preload-models',
-      '--concurrency', '1', '--retention-seconds', '60', '--upload-dir', uploads,
+      '--concurrency', '1', '--task-timeout', '3600', '--retention-seconds', '60', '--upload-dir', uploads,
     ];
   }
 
@@ -398,6 +398,19 @@ export class ModelRuntime {
         this.warmBrowser().catch(() => { /* surfaced through lifecycle state */ });
       }
     }
+  }
+
+  /** Accumulate OCR-busy time; safely restart MinerU between documents after 20 minutes. */
+  async noteOcrBusy(elapsedMs) {
+    const ms = Number(elapsedMs);
+    if (!Number.isFinite(ms) || ms <= 0) return { restarted: false, busyMs: Number(this.ocrBusyMs || 0) };
+    this.ocrBusyMs = Number(this.ocrBusyMs || 0) + ms;
+    const limit = 20 * 60 * 1000;
+    if (!this.importActive || this.ocrBusyMs < limit) return { restarted: false, busyMs: this.ocrBusyMs };
+    await this._stopMineruInternal('busy-restart');
+    this.ocrBusyMs = 0;
+    await this._startMineru();
+    return { restarted: true, busyMs: 0 };
   }
 
   async _startMineru() {

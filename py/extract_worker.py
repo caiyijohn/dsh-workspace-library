@@ -28,7 +28,11 @@ MAX_CHARS = 1500000
 MAX_SHEET_ROWS = 5000
 MAX_COLS = 60
 MINERU_TIER = "standard"
-MINERU_TIMEOUT_SECONDS = 1800
+MINERU_TIMEOUT_SECONDS = 3600
+MINERU_TIMEOUT_GRACE_SECONDS = 120
+LONG_DOCUMENT_PAGES = 300
+LONG_DOC_CHUNK_PAGES = 200
+LONG_DOC_OVERLAP_PAGES = 4
 
 
 class NoTextError(Exception):
@@ -151,6 +155,27 @@ def mineru_environment(root):
     return env
 
 
+def _merge_overlap(previous, current):
+    """Drop a duplicated line suffix/prefix shared by two adjacent OCR chunks."""
+    old_lines = [line.rstrip() for line in previous.splitlines() if line.strip()]
+    new_lines = [line.rstrip() for line in current.splitlines() if line.strip()]
+    markers = []
+    while new_lines and new_lines[0].startswith("<!-- ") and new_lines[0].endswith(" -->"):
+        markers.append(new_lines.pop(0))
+    shared = 0
+    for size in range(min(len(old_lines), len(new_lines)), 1, -1):
+        if old_lines[-size:] == new_lines[:size]:
+            shared = size
+            break
+    body = "\n".join(new_lines[shared:]).strip()
+    prefix = (markers[0] + "\n\n") if markers and body else ""
+    if not shared:
+        return previous.rstrip() + "\n\n" + prefix + body
+    if not body:
+        return previous.rstrip()
+    return previous.rstrip() + "\n\n" + prefix + body
+
+
 def extract_pdf_mineru(source, warnings, mineru_dir=None, scratch_dir=None, api_url=None):
     root, executable, ready = mineru_paths(mineru_dir)
     if not ready:
@@ -159,48 +184,81 @@ def extract_pdf_mineru(source, warnings, mineru_dir=None, scratch_dir=None, api_
         )
     work_parent = Path(scratch_dir) if scratch_dir else root / ".cache" / "tmp"
     work_parent.mkdir(parents=True, exist_ok=True)
+    import pymupdf
     with tempfile.TemporaryDirectory(prefix="mineru-", dir=str(work_parent)) as td:
-        output = Path(td) / "result.md"
-        command = [
-            str(executable), "parse", str(Path(source).resolve()), "-o", str(output),
-            "-f", "markdown", "--tier", MINERU_TIER, "--ocr-mode", "ocr", "--disable-image-analysis",
-        ]
-        if api_url:
-            command.extend(["--remote-url", str(api_url)])
+        td_path = Path(td)
+        probe = pymupdf.open(source)
         try:
-            completed = subprocess.run(
-                command, cwd=str(root), env=mineru_environment(root), capture_output=True,
-                text=True, encoding="utf-8", errors="replace", timeout=MINERU_TIMEOUT_SECONDS,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-        except subprocess.TimeoutExpired as exc:
-            raise RuntimeError(f"MinerU OCR 超过 {MINERU_TIMEOUT_SECONDS} 秒未完成") from exc
-        except OSError as exc:
-            raise RuntimeError(f"无法启动 MinerU OCR：{exc}") from exc
-        if completed.returncode != 0:
-            detail = (completed.stderr or completed.stdout or "").strip()[-1600:]
-            raise RuntimeError(f"MinerU OCR 失败（退出码 {completed.returncode}）：{detail}")
-        if not output.is_file():
-            raise RuntimeError(f"MinerU OCR 未生成预期的 Markdown 输出：{output.name}")
-        raw = output.read_text(encoding="utf-8", errors="replace")
-    text = clean_text(raw)
+            info = probe.metadata or {}
+            pages = probe.page_count
+            total_pages = pages
+            long_document = pages > LONG_DOCUMENT_PAGES
+            ranges = []
+            if long_document:
+                first = 1
+                while first <= total_pages:
+                    last = min(total_pages, first + LONG_DOC_CHUNK_PAGES - 1)
+                    ranges.append((first, last))
+                    if last == total_pages:
+                        break
+                    first = last - LONG_DOC_OVERLAP_PAGES + 1
+                warnings.append(
+                    f"长稿识别：共 {total_pages} 页，超过 {LONG_DOCUMENT_PAGES} 页阈值，"
+                    f"按每片最多 {LONG_DOC_CHUNK_PAGES} 页、重叠 {LONG_DOC_OVERLAP_PAGES} 页分 {len(ranges)} 片 OCR"
+                )
+            else:
+                ranges = [(1, total_pages)]
+            parsed = []
+            for seq, (first, last) in enumerate(ranges, 1):
+                source_for_chunk = Path(source).resolve()
+                if long_document:
+                    source_for_chunk = td_path / f"chunk-{seq}-{first}-{last}.pdf"
+                    part = pymupdf.open(source)
+                    try:
+                        part.select(list(range(first - 1, last)))
+                        part.save(source_for_chunk)
+                    finally:
+                        part.close()
+                output = td_path / f"result-{seq}.md"
+                command = [
+                    str(executable), "parse", str(source_for_chunk), "-o", str(output),
+                    "-f", "markdown", "--tier", MINERU_TIER, "--ocr-mode", "ocr", "--disable-image-analysis",
+                ]
+                if api_url:
+                    command.extend(["--remote-url", str(api_url)])
+                try:
+                    completed = subprocess.run(
+                        command, cwd=str(root), env=mineru_environment(root), capture_output=True,
+                        text=True, encoding="utf-8", errors="replace",
+                        timeout=MINERU_TIMEOUT_SECONDS + MINERU_TIMEOUT_GRACE_SECONDS,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    )
+                except subprocess.TimeoutExpired as exc:
+                    raise RuntimeError(
+                        f"MinerU OCR 超过 {MINERU_TIMEOUT_SECONDS} 秒未完成（另留 {MINERU_TIMEOUT_GRACE_SECONDS} 秒收尾宽限）"
+                        + (f"（第 {seq}/{len(ranges)} 片，第 {first}-{last} 页）" if long_document else "")
+                    ) from exc
+                except OSError as exc:
+                    raise RuntimeError(f"无法启动 MinerU OCR：{exc}") from exc
+                if completed.returncode != 0:
+                    detail = (completed.stderr or completed.stdout or "").strip()[-1600:]
+                    raise RuntimeError(f"MinerU OCR 失败（退出码 {completed.returncode}）：{detail}")
+                if not output.is_file():
+                    raise RuntimeError(f"MinerU OCR 未生成预期的 Markdown 输出：{output.name}")
+                part_text = clean_text(output.read_text(encoding="utf-8", errors="replace"))
+                if long_document:
+                    part_text = f"<!-- 第 {first}–{last} 页 OCR 分片 -->\n\n{part_text}"
+                parsed.append(part_text)
+            if len(parsed) == 1:
+                text = parsed[0]
+            else:
+                text = parsed[0]
+                for part_text in parsed[1:]:
+                    text = _merge_overlap(text, part_text)
+        finally:
+            probe.close()
     if len(re.sub(r"\s+", "", text)) < 20:
         raise RuntimeError("MinerU OCR 执行成功，但没有识别出足够的文字")
-    info = {}
-    pages = None
-    try:
-        import pymupdf
-        doc = pymupdf.open(source)
-        try:
-            info = doc.metadata or {}
-            pages = doc.page_count
-        finally:
-            doc.close()
-    except Exception as exc:
-        warnings.append(f"读取 PDF 元数据失败：{type(exc).__name__}: {exc}")
-    # OCR prose frequently starts mid-article (or with a long abstract); an
-    # arbitrary first line makes a poor document title. Use explicit metadata
-    # when present, otherwise the filename chosen by the user/librarian.
     title = meaningful_title(info.get("title")) or fallback_title(source)
     return text, {
         "title": title,
@@ -209,8 +267,9 @@ def extract_pdf_mineru(source, warnings, mineru_dir=None, scratch_dir=None, api_
         "created": compact(info.get("creationDate")),
         "extractor": f"MinerU 4.4.6 local OCR ({MINERU_TIER})",
         "ocr": True,
+        "longDocument": bool(long_document),
+        "ocrChunks": len(ranges),
     }
-
 
 def decode_bytes(data, warnings):
     if data.startswith(b"\xef\xbb\xbf"):
